@@ -59,7 +59,7 @@ struct PlaylistDetailView: View {
 
     var body: some View {
         onlineContent
-            .detailArtworkBackground(model.detail?.coverImgUrl)
+            .detailArtworkBackground(heroCoverURL)
             .task(id: "\(playlistID):\(account.offlineScope ?? ""):\(downloads.network.isKnown):\(downloads.network.connected)") {
                 await loadPlaylist()
             }
@@ -234,6 +234,16 @@ struct PlaylistDetailView: View {
         #endif
     }
 
+    /// The cover the page shows. The liked list's server cover is NetEase's
+    /// white-heart art, so the page uses the first song's album cover
+    /// instead (precedent: HomeViewModel.dailyFirstCover).
+    private var heroCoverURL: String? {
+        guard isLikedList, let first = playable.first?.album.picUrl else {
+            return model.detail?.coverImgUrl
+        }
+        return first
+    }
+
     // MARK: - Compact (Mobile) Header
 
     // Coda-style hero: search bar above a large centred cover, creator row,
@@ -241,7 +251,7 @@ struct PlaylistDetailView: View {
     private func compactHeader(_ detail: PlaylistDetail) -> some View {
         PlaylistHeader(filter: $model.filter, placeholder: String(localized: "在歌单中搜索")) {
             PlaylistDetailHero(
-                coverURL: detail.coverImgUrl,
+                coverURL: heroCoverURL,
                 title: isLikedList ? String(localized: "我喜欢的音乐") : detail.name,
                 subtitle: detail.creator?.nickname ?? String(localized: "网易云音乐"),
                 avatarURL: detail.creator?.avatarUrl,
@@ -340,7 +350,7 @@ struct PlaylistDetailView: View {
 
     private func regularHeader(_ detail: PlaylistDetail) -> some View {
         HStack(alignment: .bottom, spacing: 24) {
-            CachedAsyncImage(url: detail.coverImgUrl?.resizedImageURL(512))
+            CachedAsyncImage(url: heroCoverURL?.resizedImageURL(512))
                 .frame(width: 200, height: 200)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
                 .shadow(color: .black.opacity(0.25), radius: 16, y: 8)

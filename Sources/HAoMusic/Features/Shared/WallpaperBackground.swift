@@ -40,7 +40,24 @@ struct WallpaperBackgroundView: View {
 
     /// The veil washes the photo out just enough for text to stay readable
     /// in both schemes; the photo is still visible through it.
-    private var veil: Color {
+    /// A vertical gradient, not a flat wash: full strength at the top
+    /// (where titles sit) fading toward the bottom. The stops are
+    /// fractions of the old flat opacity (1.0 / 0.6 / 0.35) — the top
+    /// keeps exactly the value that was already proven readable, and the
+    /// fade itself needs a real photo on device to judge.
+    private var veil: some View {
+        LinearGradient(
+            stops: [
+                .init(color: veilColor.opacity(veilOpacity), location: 0),
+                .init(color: veilColor.opacity(veilOpacity * 0.6), location: 0.4),
+                .init(color: veilColor.opacity(veilOpacity * 0.35), location: 1),
+            ],
+            startPoint: .top, endPoint: .bottom
+        )
+        .ignoresSafeArea()
+    }
+
+    private var veilColor: Color {
         colorScheme == .dark ? .black : .white
     }
 
@@ -56,8 +73,6 @@ struct WallpaperBackgroundView: View {
                     .scaledToFill()
                     .ignoresSafeArea()
                 veil
-                    .opacity(veilOpacity)
-                    .ignoresSafeArea()
             }
         }
         .allowsHitTesting(false)

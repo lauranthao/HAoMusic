@@ -483,28 +483,15 @@ struct RecentPlay: Decodable, Hashable {
 // MARK: - Formatting helpers
 
 enum Formatters {
-    private static var usesChineseUnits: Bool {
-        Locale.current.language.languageCode?.identifier == "zh"
-    }
-
+    /// The UI is Chinese; counts always render in Chinese units even
+    /// when the device locale is English (25.5B / 195.3K on a Chinese
+    /// UI is a locale leak, not a feature).
     static func playCount(_ count: Int) -> String {
-        if usesChineseUnits {
-            switch count {
-            case 100_000_000...:
-                return String(format: "%.1f亿", Double(count) / 100_000_000)
-            case 10_000...:
-                return String(format: "%.1f万", Double(count) / 10_000)
-            default:
-                return String(count)
-            }
-        }
         switch count {
-        case 1_000_000_000...:
-            return String(format: "%.1fB", Double(count) / 1_000_000_000)
-        case 1_000_000...:
-            return String(format: "%.1fM", Double(count) / 1_000_000)
+        case 100_000_000...:
+            return String(format: "%.1f亿", Double(count) / 100_000_000)
         case 10_000...:
-            return String(format: "%.1fK", Double(count) / 1_000)
+            return String(format: "%.1f万", Double(count) / 10_000)
         default:
             return String(count)
         }

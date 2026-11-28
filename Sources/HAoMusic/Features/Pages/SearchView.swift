@@ -220,7 +220,7 @@ struct SearchView: View {
             }
         }
         #endif
-        .navigationTitle(searchText.isEmpty ? "搜索" : String(localized: "搜索：\(searchText)"))
+        .navigationTitle("搜索")
         .task(id: model.tab) {
             await model.load(tab: model.tab)
         }
@@ -314,7 +314,7 @@ struct SearchView: View {
             if history.records.isEmpty {
                 VStack(spacing: 16) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 48, weight: .light))
+                        .font(.system(size: 40, weight: .light))
                         .foregroundStyle(.tertiary)
                         .padding(.top, 60)
                     Text("探索海量华语流行与经典音乐")

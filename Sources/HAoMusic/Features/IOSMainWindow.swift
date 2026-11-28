@@ -735,19 +735,19 @@ struct IOSLibraryView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("新建歌单")
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.Layout.contentInset)
 
                     playlistShelf(phoneCreatedPlaylists)
 
                     SectionHeader(title: "收藏的歌单") {
                         openDestination(.librarySection(.subscribedPlaylists))
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.Layout.contentInset)
                     if account.subscribedPlaylists.isEmpty {
                         Text("暂无收藏歌单")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, Theme.Layout.contentInset)
                     } else {
                         playlistShelf(account.subscribedPlaylists)
                     }
@@ -755,12 +755,12 @@ struct IOSLibraryView: View {
                     SectionHeader(title: "收藏的专辑") {
                         openDestination(.collections(.albums))
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.Layout.contentInset)
                     if account.likedAlbums.isEmpty {
                         Text("还没有收藏专辑")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, Theme.Layout.contentInset)
                     } else {
                         albumShelf(account.likedAlbums)
                     }
@@ -768,12 +768,12 @@ struct IOSLibraryView: View {
                     SectionHeader(title: "收藏的歌手") {
                         openDestination(.collections(.artists))
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.Layout.contentInset)
                     if account.likedArtists.isEmpty {
                         Text("还没有收藏歌手")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, Theme.Layout.contentInset)
                     } else {
                         artistShelf(account.likedArtists)
                     }
@@ -819,7 +819,7 @@ struct IOSLibraryView: View {
             canSave: true,
             canPlay: true,
             isSaving: false,
-            onToggleSaved: { openDestination(.cloud) },
+            onToggleSaved: { openDestination(.likedSongs) },
             onPlayAll: {
                 if account.hasAuthCookie {
                     openDestination(.recents)
@@ -827,12 +827,14 @@ struct IOSLibraryView: View {
                     showLogin = true
                 }
             },
-            leadingIcon: "icloud.fill",
             primaryTitle: account.hasAuthCookie ? LocalizedStringKey("最近") : LocalizedStringKey("我喜欢的音乐"),
             primaryIcon: account.hasAuthCookie ? "clock.fill" : "heart.fill",
-            saveAccessibilityLabel: String(localized: "云盘")
+            saveAccessibilityLabel: String(localized: "我喜欢的音乐")
         ) {
             Menu {
+                Button { openDestination(.cloud) } label: {
+                    Label("云盘", systemImage: "icloud.fill")
+                }
                 Button { openDestination(.collections(.albums)) } label: {
                     Label("我的收藏", systemImage: "star")
                 }
@@ -873,7 +875,7 @@ struct IOSLibraryView: View {
                     .buttonStyle(.interactiveCard)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Layout.contentInset)
         }
     }
 
@@ -891,7 +893,7 @@ struct IOSLibraryView: View {
                     .buttonStyle(.interactiveCard)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Layout.contentInset)
         }
     }
 
@@ -913,7 +915,7 @@ struct IOSLibraryView: View {
                     .buttonStyle(.interactiveCard)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Layout.contentInset)
         }
     }
 }

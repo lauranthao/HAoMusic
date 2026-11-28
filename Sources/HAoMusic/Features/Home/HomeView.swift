@@ -470,9 +470,7 @@ struct HomeView: View {
                         FeatureCard(
                             title: "私人漫游",
                             subtitle: "从喜欢的歌开始漫游",
-                            icon: "wave.3.right.circle.fill",
-                            gradient: [Color(red: 0.16, green: 0.20, blue: 0.42),
-                                       Color(red: 0.36, green: 0.24, blue: 0.62)]
+                            icon: "wave.3.right.circle.fill"
                         )
                     }
                     .buttonStyle(.interactiveCard)
@@ -483,9 +481,7 @@ struct HomeView: View {
                         FeatureCard(
                             title: "心动模式",
                             subtitle: "你的红心歌曲和相似推荐",
-                            icon: "heart.circle.fill",
-                            gradient: [Color(red: 0.85, green: 0.19, blue: 0.41),
-                                       Color(red: 0.98, green: 0.42, blue: 0.34)]
+                            icon: "heart.circle.fill"
                         )
                     }
                     .buttonStyle(.interactiveCard)
@@ -691,8 +687,6 @@ struct FeatureCard: View {
     let subtitle: LocalizedStringKey
     let icon: String
     var coverURL: URL?
-    var gradient: [Color] = [Color(red: 0.75, green: 0.16, blue: 0.22),
-                             Color(red: 0.95, green: 0.35, blue: 0.28)]
     var showsDate = false
 
     var body: some View {
@@ -703,9 +697,9 @@ struct FeatureCard: View {
                 LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.68)],
                                startPoint: .top, endPoint: .bottom)
             } else {
-                LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
-                RadialGradient(colors: [.white.opacity(0.18), .clear],
-                               center: .topLeading, startRadius: 0, endRadius: 220)
+                // No cover: the shared red accent gradient, no hue faces,
+                // no white halo (the halo was the only light on the card).
+                Theme.accentGradient
             }
 
             VStack(alignment: .leading, spacing: 3) {

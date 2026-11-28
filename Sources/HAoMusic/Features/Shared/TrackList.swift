@@ -381,7 +381,7 @@ struct TrackRow: View {
                 VStack(alignment: .center, spacing: 3) {
                     Text(String(rank))
                         .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .foregroundStyle(rank <= 3 ? Color.red : Color.secondary)
+                        .foregroundStyle(rank <= 3 ? Theme.accent : Color.secondary)
                     chartMovement(rank: rank)
                 }
             }
@@ -400,7 +400,7 @@ struct TrackRow: View {
                 Text("\(abs(ratio).formatted(.number.precision(.fractionLength(0...1))))%")
                     .font(.system(size: 10).monospacedDigit())
             }
-            .foregroundStyle(ratio > 0 ? Color.red : ratio < 0 ? Color.green : Color.secondary)
+            .foregroundStyle(ratio > 0 ? Theme.accent : ratio < 0 ? Color.green : Color.secondary)
             .accessibilityLabel("涨跌幅 \(ratio.formatted())%")
         } else if let previousChartRank {
             if previousChartRank <= 0 {
@@ -418,7 +418,7 @@ struct TrackRow: View {
                     Text(change == 0 ? "—" : String(abs(change)))
                         .font(.system(size: 10).monospacedDigit())
                 }
-                .foregroundStyle(change > 0 ? Color.red : change < 0 ? Color.green : Color.secondary)
+                .foregroundStyle(change > 0 ? Theme.accent : change < 0 ? Color.green : Color.secondary)
                 .accessibilityLabel(change == 0 ? "排名不变" : "\(change > 0 ? "上升" : "下降") \(abs(change)) 名")
             }
         } else {

@@ -7,6 +7,7 @@ struct DailySongsView: View {
 
     private let player = PlayerService.shared
     @EnvironmentObject private var account: AccountStore
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let displayed = isLoading || errorMessage != nil ? [] : tracks
@@ -71,8 +72,6 @@ struct DailySongsView: View {
                         .font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
-                Text("每日推荐")
-                    .font(.system(size: 26, weight: .bold))
                 Text("根据你的音乐口味 · 每天 6:00 更新")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -102,8 +101,6 @@ struct DailySongsView: View {
                             .font(.system(size: 14, weight: .medium))
                             .opacity(0.85)
                     }
-                    Text("每日推荐")
-                        .font(.system(size: 30, weight: .bold))
                     Text("根据你的音乐口味 · 每天 6:00 更新")
                         .font(.system(size: 12))
                         .opacity(0.7)
@@ -120,25 +117,27 @@ struct DailySongsView: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
     }
 
+    /// Same play capsule as the detail pages (PlaylistPrimaryActions):
+    /// white/black capsule, 56pt, 15pt semibold — the red-gradient
+    /// capsule was a second "play" style for the same action.
     private var playAllButton: some View {
         Button {
             player.play(tracks: tracks, source: .daily, context: .daily)
         } label: {
             Label("播放全部", systemImage: "play.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 9)
-                .background(Theme.accentGradient, in: Capsule())
-                .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+                .font(.system(size: 15, weight: .semibold))
+                .frame(minWidth: 116)
+                .frame(height: 56)
+                .foregroundStyle(colorScheme == .dark ? .black : .white)
+                .background(colorScheme == .dark ? Color.white : Color.black, in: Capsule())
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.plain)
         .disabled(tracks.isEmpty)
     }
 
     private var dateString: String {
         let fmt = DateFormatter()
-        fmt.locale = .current
+        fmt.locale = Locale(identifier: "zh_CN")
         fmt.setLocalizedDateFormatFromTemplate("MMMdEEEE")
         return fmt.string(from: .now)
     }
