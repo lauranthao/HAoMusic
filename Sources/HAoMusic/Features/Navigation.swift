@@ -101,6 +101,7 @@ enum Destination: Hashable {
     case artistSection(Int, ArtistSection)
     case librarySection(LibrarySection)
     case daily
+    case likedSongs
     case toplists
     case trending([Track])
     case recents
@@ -146,6 +147,19 @@ struct DestinationsModifier: ViewModifier {
                     LibrarySectionView(section: section)
                 case .daily:
                     DailySongsView()
+                case .likedSongs:
+                    if let playlist = AccountStore.shared.likedSongsPlaylist {
+                        PlaylistDetailView(playlistID: playlist.id, isLikedList: true)
+                    } else {
+                        VStack(spacing: 16) {
+                            Image(systemName: "heart.circle")
+                                .font(.system(size: 40))
+                                .foregroundStyle(.tertiary)
+                            Text("登录后查看你喜欢的音乐")
+                                .font(.headline)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 case .toplists:
                     ToplistsView()
                 case .trending(let tracks):
