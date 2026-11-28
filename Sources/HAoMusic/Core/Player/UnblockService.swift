@@ -51,8 +51,9 @@ enum UnblockService {
         return Resolution(source: nil, attemptedSources: attempted)
     }
 
-    /// Mirrors first, in listed order; then platforms with a saved account
-    /// before anonymous ones.
+    /// User-imported custom sources first (when any is enabled), then
+    /// mirrors, then platforms with a saved account before anonymous ones.
+    /// With no enabled custom source the order is exactly what it was.
     private static func orderedSources(
         enabledSources: Set<AudioSourceID>,
         excluding: Set<AudioSourceID>
@@ -60,6 +61,9 @@ enum UnblockService {
         let usable = { (provider: any AudioSourceProvider) in
             enabledSources.contains(provider.id) && !excluding.contains(provider.id)
         }
+        let customs: [any AudioSourceProvider] =
+            await CustomSourceStore.shared.hasEnabledSources && !excluding.contains(.custom)
+            ? [CustomAudioSourceProvider()] : []
         let mirrors = mirrorProviders.filter(usable)
         let qqSignedIn = await MainActor.run { QQMusicAuth.shared.isLoggedIn }
         var signedIn: [any AudioSourceProvider] = []
@@ -71,7 +75,7 @@ enum UnblockService {
                 anonymous.append(provider)
             }
         }
-        return mirrors + signedIn + anonymous
+        return customs + mirrors + signedIn + anonymous
     }
 
     private enum State { case pending, failed, found(ResolvedAudioSource) }
@@ -245,6 +249,13 @@ actor UnblockFailureMemory {
 
     func removeAll() {
         misses.removeAll()
+    }
+
+    /// Forgets every miss for one source — used when a custom source is
+    /// enabled, so a newly imported script gets tried even if an earlier
+    /// script already missed the same song.
+    func remove(source: AudioSourceID) {
+        misses = misses.filter { $0.key.source != source }
     }
 }
 

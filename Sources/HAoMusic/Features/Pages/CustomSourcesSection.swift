@@ -1,0 +1,161 @@
+import SwiftUI
+
+/// The import/export/reorder state for the 自定义音源 section. It lives on
+/// `AudioSourcesPage`, not on the section: a Form section re-renders on
+/// every settings change, and a presentation hosted inside it (fileImporter,
+/// alert, sheet) would be dismissed by that re-render.
+@MainActor
+final class CustomSourcesPresentation: ObservableObject {
+    @Published var isImportingFile = false
+    @Published var showsLinkSheet = false
+    @Published var linkText = ""
+    @Published var importError: String?
+    @Published var pendingDeletion: CustomSource?
+}
+
+/// The user-imported scripts, listed with their status. HAo Music ships no
+/// scripts; every row here is one the user imported. (Coda's
+/// CustomSourcesSection, rewritten for HAo Music.)
+struct CustomSourcesSection: View {
+    @ObservedObject var store: CustomSourceStore
+    @ObservedObject var presentation: CustomSourcesPresentation
+
+    private static let platformNames = [
+        "wy": "网易云", "tx": "QQ 音乐", "kg": "酷狗音乐", "kw": "酷我音乐", "mg": "咪咕音乐",
+    ]
+    private static let qualityNames = [
+        "128k": "标准", "320k": "高音质", "flac": "无损", "flac24bit": "Hi-Res",
+    ]
+
+    var body: some View {
+        Section("自定义音源") {
+            if store.sources.isEmpty {
+                Text("还没有导入音源。导入 LX Music 音源脚本后，会在歌曲无法播放时优先尝试。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(store.sources) { source in
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(statusColor(for: source))
+                        .frame(width: 8, height: 8)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(source.name)
+                        if !source.version.isEmpty || !source.author.isEmpty {
+                            Text([source.version.isEmpty ? nil : "v\(source.version)",
+                                  source.author.isEmpty ? nil : source.author]
+                                .compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(statusText(for: source))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if let notice = store.updateNotices[source.id], !notice.log.isEmpty {
+                            Text(notice.log)
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { source.isEnabled },
+                        set: { store.setEnabled(source.id, $0) }
+                    ))
+                    .labelsHidden()
+                }
+                .contextMenu {
+                    Button("重新加载") {
+                        Task { await store.reload(source.id) }
+                    }
+                    if source.sourceURL != nil {
+                        Button("重新下载") {
+                            Task { _ = try? await store.importOnline(source.sourceURL!) }
+                        }
+                    }
+                    Button("上移") { store.moveSource(source.id, by: -1) }
+                        .disabled(store.sources.first?.id == source.id)
+                    Button("下移") { store.moveSource(source.id, by: 1) }
+                        .disabled(store.sources.last?.id == source.id)
+                    Divider()
+                    Button("删除", role: .destructive) {
+                        presentation.pendingDeletion = source
+                    }
+                }
+            }
+            .onMove { store.move(fromOffsets: $0, toOffset: $1) }
+
+            Button("从文件导入") { presentation.isImportingFile = true }
+            Button("从链接导入") {
+                presentation.linkText = ""
+                presentation.showsLinkSheet = true
+            }
+            Button("从剪贴板导入") {
+                Task {
+                    guard let text = Platform.pasteboardString(),
+                          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    else {
+                        presentation.importError = String(localized: "剪贴板为空")
+                        return
+                    }
+                    do {
+                        let count = try await store.importData(text)
+                        ToastCenter.shared.show(count == 1 ? "已导入 1 个音源" : "已导入 \(count) 个音源")
+                    } catch {
+                        presentation.importError = error.localizedDescription
+                    }
+                }
+            }
+            Button("导出到剪贴板") {
+                do {
+                    Platform.copyToPasteboard(string: try store.exportData())
+                    ToastCenter.shared.show("已复制到剪贴板")
+                } catch {
+                    presentation.importError = error.localizedDescription
+                }
+            }
+            .disabled(store.sources.isEmpty)
+
+            Text("HAo Music 不提供、也不推荐任何音源；脚本来自第三方，导入即代表你自行承担风险。导入的脚本只在本地运行，不会上传。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func statusColor(for source: CustomSource) -> Color {
+        switch store.statuses[source.id] ?? .idle {
+        case .idle: .gray
+        case .loading: .gray
+        case .ready: .green
+        case .failed: .red
+        }
+    }
+
+    private func statusText(for source: CustomSource) -> String {
+        switch store.statuses[source.id] ?? .idle {
+        case .idle:
+            capabilitySummary(for: source) ?? String(localized: "未加载")
+        case .loading:
+            String(localized: "加载中…")
+        case .ready:
+            capabilitySummary(for: source) ?? String(localized: "已就绪")
+        case .failed(let message):
+            message
+        }
+    }
+
+    /// "网易云、QQ 音乐 · 最高 flac" from the last successful load.
+    private func capabilitySummary(for source: CustomSource) -> String? {
+        guard let capabilities = source.capabilities, !capabilities.isEmpty else { return nil }
+        let platforms = capabilities.keys.sorted()
+            .map { Self.platformNames[$0] ?? $0 }
+            .joined(separator: "、")
+        let tokens = Set(capabilities.values.flatMap { $0 })
+        let highest = ["flac24bit", "flac", "320k", "128k"].first { tokens.contains($0) }
+        if let highest, let quality = Self.qualityNames[highest] {
+            return "\(platforms) · 最高 \(quality)"
+        }
+        return platforms
+    }
+}

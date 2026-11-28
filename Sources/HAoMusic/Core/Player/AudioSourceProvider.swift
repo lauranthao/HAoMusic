@@ -6,6 +6,14 @@ enum AudioSourceID: String, CaseIterable, Hashable {
     case kugou
     case kuwo
     case qq
+    /// User-imported LX Music scripts. Never part of the built-in set:
+    /// it is enabled by importing a script, not by a toggle.
+    case custom
+
+    /// The built-in providers, shown on the 音源 page. Built-ins
+    /// are always on (SettingsManager forces this set at launch);
+    /// only user-imported custom sources can be toggled.
+    static let builtinDefaults: [AudioSourceID] = [.pyncmd, .parser, .qq, .kugou, .kuwo]
 
     var displayName: String {
         switch self {
@@ -14,6 +22,7 @@ enum AudioSourceID: String, CaseIterable, Hashable {
         case .kugou: return String(localized: "酷狗音乐")
         case .kuwo: return String(localized: "酷我音乐")
         case .qq: return String(localized: "QQ 音乐")
+        case .custom: return String(localized: "自定义音源")
         }
     }
 }
@@ -25,6 +34,9 @@ enum UnblockMatch: Hashable, Sendable {
     case kugou(hash: String, albumID: String)
     case kuwo(rid: String)
     case qq(mid: String, mediaMid: String?)
+    /// A NetEase song id found by searching — cached for the custom
+    /// provider so a repeat tap skips the search.
+    case netease(id: Int)
     case direct(url: URL)
 }
 

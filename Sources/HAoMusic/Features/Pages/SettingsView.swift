@@ -35,6 +35,8 @@ struct SettingsSheet: View {
                             dismiss()
                             openDestination(.downloaded)
                         }
+                    case .audioSources:
+                        AudioSourcesPage()
                     case .soundEffects:
                         SoundEffectsPage()
                     case .licenses:
@@ -53,6 +55,7 @@ struct SettingsView: View {
     @EnvironmentObject private var account: AccountStore
     @Environment(\.openDestination) private var openDestination
     @State private var showsDisclaimer = false
+    @StateObject private var customSources = CustomSourceStore.shared
     #if os(macOS)
     @AppStorage(SettingsManager.Keys.menuBarPlayer) private var showMenuBarPlayer = false
     @State private var navigationPath: [SettingsPage] = []
@@ -60,6 +63,7 @@ struct SettingsView: View {
 
     enum SettingsPage: Hashable {
         case storage
+        case audioSources
         case licenses
         #if os(iOS)
         case soundEffects
@@ -121,6 +125,15 @@ struct SettingsView: View {
                 Text("无版权或下架歌曲将自动从音源中匹配播放")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                NavigationLink(value: SettingsPage.audioSources) {
+                    HStack {
+                        Text("音源")
+                        Spacer()
+                        Text(audioSourcesSummary)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("settingsAudioSourcesButton")
             }
             #if os(macOS)
 
@@ -269,6 +282,8 @@ struct SettingsView: View {
                     StorageSpaceView {
                         openDestination(.downloaded)
                     }
+                case .audioSources:
+                    AudioSourcesPage()
                 case .shortcuts:
                     ShortcutSettingsView()
                 case .licenses:
@@ -281,6 +296,7 @@ struct SettingsView: View {
                 ToolbarItem(placement: .principal) {
                     switch page {
                     case .storage: Text("存储空间").font(.headline)
+                    case .audioSources: Text("音源").font(.headline)
                     case .shortcuts: Text("快捷键").font(.headline)
                     case .licenses: Text("开源许可与致谢").font(.headline)
                     }
@@ -288,6 +304,14 @@ struct SettingsView: View {
             }
         }
         #endif
+    }
+
+    /// "已开启 5 个" / "内置 3 个 · 自定义 2 个" for the 音源 row.
+    private var audioSourcesSummary: String {
+        let builtin = settings.enabledAudioSourceIDs.count
+        let custom = customSources.enabledSources.count
+        if custom == 0 { return "已开启 \(builtin) 个" }
+        return "内置 \(builtin) 个 · 自定义 \(custom) 个"
     }
 
     /// "已开启" / "已关闭" / "未设置" for the wallpaper row.
