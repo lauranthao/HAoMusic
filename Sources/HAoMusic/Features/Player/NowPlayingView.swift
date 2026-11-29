@@ -2544,7 +2544,7 @@ private struct MinimalTransportControls: View {
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, minHeight: 44, alignment: .leading)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             }
             .accessibilityLabel("播放列表")
             .accessibilityIdentifier("immersivePlaylistButton")
@@ -2589,7 +2589,7 @@ private struct MinimalTransportControls: View {
                 Image(systemName: playbackModeIcon)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(playbackModeTint)
-                    .frame(width: 44, minHeight: 44, alignment: .trailing)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(playbackModeLabel)
