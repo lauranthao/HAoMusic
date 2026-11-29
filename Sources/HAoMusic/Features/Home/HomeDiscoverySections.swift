@@ -21,7 +21,7 @@ struct HomeDiscoverySections: View {
     private func section(_ slot: HomeDiscoverySlot) -> some View {
         if slot.requiresLogin(on: provider), !isLoggedIn {
             VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-                SectionHeader(title: slot.title)
+                SectionHeader(title: LocalizedStringKey(slot.title))
                     .padding(.horizontal, Theme.Layout.contentInset)
                 HStack(spacing: 8) {
                     Text("登录后查看")
@@ -41,7 +41,7 @@ struct HomeDiscoverySections: View {
             }
         } else if model.failedSlots.contains(slot) {
             VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-                SectionHeader(title: slot.title)
+                SectionHeader(title: LocalizedStringKey(slot.title))
                     .padding(.horizontal, Theme.Layout.contentInset)
                 HStack(spacing: 8) {
                     Text("加载失败")
@@ -56,7 +56,7 @@ struct HomeDiscoverySections: View {
             }
         } else if model.loadingSlots.contains(slot) {
             VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-                SectionHeader(title: slot.title)
+                SectionHeader(title: LocalizedStringKey(slot.title))
                     .padding(.horizontal, Theme.Layout.contentInset)
                 HStack {
                     Spacer()
@@ -69,7 +69,7 @@ struct HomeDiscoverySections: View {
     }
 
     private func playlistShelf(title: String, lists: [PlaylistSummary]) -> some View {
-        Shelf(title: title, rowHeight: Theme.Layout.coverShelfHeight) {
+        Shelf(title: LocalizedStringKey(title), rowHeight: Theme.Layout.coverShelfHeight) {
             ForEach(Array(lists.prefix(12).enumerated()), id: \.element.id) { index, playlist in
                 NavigationLink(value: Destination.playlist(playlist.id)) {
                     CoverCardBody(
@@ -97,7 +97,7 @@ struct HomeDiscoverySections: View {
         let width = UIScreen.main.bounds.width
         let columnWidth = max(240, (width - Theme.Layout.contentInset * 2) * 0.86)
         return VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-            SectionHeader(title: title)
+            SectionHeader(title: LocalizedStringKey(title))
                 .padding(.horizontal, Theme.Layout.contentInset)
             SectionShelfScroll(edgeInset: Theme.Layout.trackListInset) {
                 ForEach(columns.indices, id: \.self) { index in
