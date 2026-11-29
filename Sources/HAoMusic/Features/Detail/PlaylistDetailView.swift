@@ -82,6 +82,7 @@ struct PlaylistDetailView: View {
                 }
             }
         }
+        .detailArtworkBackground(heroCoverURL)
     }
 
     private func loadPlaylist() async {
@@ -95,12 +96,10 @@ struct PlaylistDetailView: View {
             if isCompact {
                 compactHeader(detail)
                     .padding(.top, Theme.Layout.pageTopPadding)
-                    .detailArtworkBackground(heroCoverURL)
             } else {
                 regularHeader(detail)
                     .padding(.horizontal, Theme.Layout.contentInset)
                     .padding(.top, Theme.Spacing.component)
-                    .detailArtworkBackground(heroCoverURL)
             }
 
             #if os(iOS)

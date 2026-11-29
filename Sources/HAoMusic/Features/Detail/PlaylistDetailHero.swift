@@ -3,10 +3,9 @@ import SwiftUI
 /// Shared collection header (layout follows the reference design, with
 /// chen's approval; code written for HAo Music's types).
 /// Phone only: iPad/desktop keep their own wide headers (DetailWideHeader).
-/// Cover color bleeds behind the header only: the detail tint is a
-/// header-background layer (.detailArtworkBackground, applied to the header),
-/// never a page background — the lists below sit on the plain system
-/// background, and the scheme flip applies to header content only.
+/// Cover color bleeds behind the whole page: the detail tint is a
+/// page-background layer (.detailArtworkBackground, applied to the page),
+/// and the scheme flip applies to the whole page.
 struct PlaylistDetailHero<Actions: View>: View {
     let coverURL: String?
     let title: String

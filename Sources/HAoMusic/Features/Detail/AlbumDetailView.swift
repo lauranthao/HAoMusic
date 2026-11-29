@@ -69,12 +69,10 @@ struct AlbumDetailView: View {
                 if isCompact {
                     compactHeader(album)
                         .padding(.top, Theme.Layout.pageTopPadding)
-                        .detailArtworkBackground(album.picUrl)
                 } else {
                     regularHeader(album)
                         .padding(.horizontal, Theme.Layout.contentInset)
                         .padding(.top, Theme.Spacing.component)
-                        .detailArtworkBackground(album.picUrl)
                 }
             } else if isLoading {
                 if isCompact {
@@ -126,6 +124,7 @@ struct AlbumDetailView: View {
         #else
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .detailArtworkBackground(album?.picUrl)
     }
 
     private func load() async {

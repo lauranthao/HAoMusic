@@ -35,12 +35,10 @@ struct ArtistDetailView: View {
                     if isCompact {
                         compactHeader(artist)
                             .padding(.top, Theme.Layout.pageTopPadding)
-                            .detailArtworkBackground(artist.picUrl)
                     } else {
                         regularHeader(artist)
                             .padding(.horizontal, Theme.Layout.contentInset)
                             .padding(.top, Theme.Spacing.component)
-                            .detailArtworkBackground(artist.picUrl)
                     }
                     if !hotSongs.isEmpty {
                         SectionHeader(title: "热门单曲") {
@@ -130,6 +128,7 @@ struct ArtistDetailView: View {
         .task(id: artistID) {
             await load()
         }
+        .detailArtworkBackground(artist?.picUrl)
     }
 
     private func load() async {

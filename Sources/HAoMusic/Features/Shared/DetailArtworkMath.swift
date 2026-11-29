@@ -1,8 +1,8 @@
-/// Pure color math for artwork-driven header backgrounds.
+/// Pure color math for artwork-driven page backgrounds.
 ///
-/// The DetailArtworkBackground approach, as a formula: a detail header takes
+/// The DetailArtworkBackground approach, as a formula: a detail page takes
 /// its background from the hero artwork's average color, mixed toward neutral so
-/// text stays readable, and the header's foreground scheme flips dark/light by
+/// text stays readable, and the page's foreground scheme flips dark/light by
 /// the artwork's luminance. Import-free on purpose, so the formula can be
 /// harness-tested on Linux.
 enum DetailArtworkMath {
@@ -17,7 +17,7 @@ enum DetailArtworkMath {
 
     /// Mixes an average artwork color toward neutral: dark art keeps 38% of
     /// its color over a near-black neutral, light art 30% over a near-white
-    /// neutral. The result is the header background color.
+    /// neutral. The result is the page background color.
     static func mixed(red: Double, green: Double, blue: Double) -> (red: Double, green: Double, blue: Double) {
         let dark = isDark(red: red, green: green, blue: blue)
         let sourceWeight = dark ? 0.38 : 0.30

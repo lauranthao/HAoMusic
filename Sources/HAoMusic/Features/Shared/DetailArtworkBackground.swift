@@ -5,15 +5,14 @@ import CoreGraphics
 import AppKit
 #endif
 
-/// Artwork-driven header background: a detail header takes its background
+/// Artwork-driven page background: a detail page takes its background
 /// from its hero artwork — artist avatar, album or playlist cover, or the
 /// first track's cover. The average color, mixed toward neutral, fills the
-/// header only; the blurred artwork floats over it at low opacity under a
-/// top-to-bottom scrim; and the header's foreground scheme flips dark/light
-/// by the artwork's luminance, so the header text stays readable on any
-/// cover. The page below the header keeps the plain system background and
-/// its own color scheme — the tint and the flip never touch the lists,
-/// the navigation bar or the tab bar.
+/// page; the blurred artwork floats over it at low opacity under a
+/// top-to-bottom scrim; and the page's foreground scheme flips dark/light
+/// by the artwork's luminance, so the page text stays readable on any
+/// cover. The tint and the flip run edge to edge — the lists, the
+/// navigation bar and the tab bar all take the page's scheme.
 ///
 /// Cheap by design: one 160px download per artwork URL, one 1x1 average,
 /// results cached (80 entries / 12 MB), all loading off the main thread;
@@ -147,7 +146,7 @@ struct DetailArtworkBackground: ViewModifier {
         assets ?? .fallback(dark: systemScheme == .dark)
     }
 
-    /// No artwork, no background: the header keeps its existing surface.
+    /// No artwork, no background: the page keeps its existing surface.
     private var isActive: Bool { enabled && artworkURL != nil }
 
     func body(content: Content) -> some View {
@@ -160,18 +159,24 @@ struct DetailArtworkBackground: ViewModifier {
                             DetailArtworkAssets.fallback(dark: systemScheme == .dark).background
                             artworkLayer(palette, size: geometry.size)
                                 .id(backgroundID)
-                                .transition(reduceMotion ? .identity : .opacity)
+                                .transition(reduceMotion ? .identity : .asymmetric(
+                                    insertion: .opacity,
+                                    removal: .opacity.animation(.linear(duration: 0.001).delay(0.55))))
                                 .zIndex(Double(backgroundID))
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
+                        .ignoresSafeArea()
                     }
                     .accessibilityHidden(true)
                 }
             }
-            // Scoped to the header this modifier is attached to: the lists
-            // below keep the system scheme.
+            // The page takes the artwork's scheme: the lists, the navigation
+            // bar and the tab bar all follow it.
             .environment(\.colorScheme, isActive ? (foregroundScheme ?? systemScheme) : systemScheme)
+            #if os(iOS)
+            .toolbarColorScheme(isActive ? (foregroundScheme ?? systemScheme) : systemScheme, for: .navigationBar, .tabBar)
+            #endif
             .task(id: artworkURL ?? "") {
                 guard isActive,
                       let url = artworkURL.flatMap(URL.init(string:)) else { return }
@@ -188,8 +193,9 @@ struct DetailArtworkBackground: ViewModifier {
                 }
                 guard !Task.isCancelled, let loaded else { return }
                 // A cache hit on first presentation needs no delayed reveal.
-                // One curve only (spring, 0.35s): no bespoke timing curve,
-                // no half-second dissolve.
+                // One curve only (spring, 0.35s) for the reveal: no bespoke
+                // timing curve. The outgoing layer lingers 0.55s so the new
+                // artwork dissolves over it instead of flashing the fallback.
                 let animation: Animation? = reduceMotion || (assets == nil && fromCache)
                     ? nil : AppAnimation.spring
                 withAnimation(animation) {
@@ -218,8 +224,8 @@ struct DetailArtworkBackground: ViewModifier {
                     .opacity(0.22)
             }
             LinearGradient(colors: palette.isDark
-                ? [.black.opacity(0.08), .black.opacity(0.20), .black.opacity(0.32)]
-                : [.white.opacity(0.06), .white.opacity(0.14), .white.opacity(0.24)],
+                ? [.black.opacity(0.08), .black.opacity(0.24), .black.opacity(0.40)]
+                : [.white.opacity(0.06), .white.opacity(0.16), .white.opacity(0.30)],
                 startPoint: .top, endPoint: .bottom)
         }
         .frame(width: size.width, height: size.height)
@@ -228,9 +234,8 @@ struct DetailArtworkBackground: ViewModifier {
 }
 
 extension View {
-    /// Tints a detail header from its hero artwork. Attach to the header
-    /// view, not the page: the tint and the scheme flip stay inside the
-    /// header. Pass nil and the header is untouched.
+    /// Tints a detail page from its hero artwork. Attach to the page.
+    /// Pass nil and the page is untouched.
     func detailArtworkBackground(_ artworkURL: String?) -> some View {
         modifier(DetailArtworkBackground(artworkURL: artworkURL))
     }
