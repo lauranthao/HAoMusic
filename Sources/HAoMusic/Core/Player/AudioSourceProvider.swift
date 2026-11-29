@@ -1,38 +1,23 @@
 import Foundation
 
 enum AudioSourceID: String, CaseIterable, Hashable {
-    case pyncmd
-    case parser
-    case kugou
-    case kuwo
-    case qq
-    /// User-imported LX Music scripts. Never part of the built-in set:
-    /// it is enabled by importing a script, not by a toggle.
+    /// User-imported LX Music scripts. The only source kind left: the app
+    /// ships no built-in source, and a script is enabled by importing it,
+    /// not by a toggle.
     case custom
-
-    /// The built-in providers, shown on the 音源 page. Built-ins
-    /// are always on (SettingsManager forces this set at launch);
-    /// only user-imported custom sources can be toggled.
-    static let builtinDefaults: [AudioSourceID] = [.pyncmd, .parser, .qq, .kugou, .kuwo]
 
     var displayName: String {
         switch self {
-        case .pyncmd: return String(localized: "备用音源")
-        case .parser: return String(localized: "备用音源")
-        case .kugou: return String(localized: "酷狗音乐")
-        case .kuwo: return String(localized: "酷我音乐")
-        case .qq: return String(localized: "QQ 音乐")
         case .custom: return String(localized: "自定义音源")
         }
     }
 }
 
 /// A search result a provider can turn into a stream URL without searching
-/// again (Coda's UnblockMatchCache, 10-minute lifetime). Mirrors and parsers
-/// answer with a verified stream directly, so they cache the URL itself.
+/// again (Coda's UnblockMatchCache, 10-minute lifetime). A direct URL is
+/// cached as-is; platform matches are re-resolved by the custom provider.
 enum UnblockMatch: Hashable, Sendable {
     case kugou(hash: String, albumID: String)
-    case kuwo(rid: String)
     case qq(mid: String, mediaMid: String?)
     /// A NetEase song id found by searching — cached for the custom
     /// provider so a repeat tap skips the search.

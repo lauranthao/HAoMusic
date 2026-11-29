@@ -10,7 +10,8 @@ import Foundation
 /// the minimum bitrate or shorter than the track is a preview or placeholder
 /// and does not count. Errors move on to the next script or platform — the
 /// last error is thrown only if every attempt errored, so a clean miss
-/// returns `nil` and lets the built-in providers try.
+/// returns `nil` and the track stays unplayable — there is no built-in
+/// source left to fall back on.
 struct CustomAudioSourceProvider: AudioSourceProvider {
     var id: AudioSourceID { .custom }
     var displayName: String { AudioSourceID.custom.displayName }
@@ -109,12 +110,50 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
             }
             return try await searchQQ(track)
         case "kg":
-            guard let match = try await KugouAudioSourceProvider().searchMatch(track: track) else { return nil }
+            guard let match = try await Self.searchKugouMatch(track: track) else { return nil }
             await UnblockMatchCache.shared.store(.kugou(hash: match.hash, albumID: match.albumID), for: .custom, trackID: track.id)
             return ["hash": match.hash, "album_id": match.albumID]
         default:
             return nil
         }
+    }
+
+    /// Searches Kugou for the track's hash/albumID, so a script that
+    /// declares the `kg` platform can resolve it. Moved here from the
+    /// deleted Kugou provider: only the search is needed — the
+    /// script itself turns the match into a stream URL. Uses URLSession
+    /// directly (this file already probes streams with it), so no
+    /// separate HTTP client type is needed. Does not touch the match cache;
+    /// the caller stores the match for `.custom`.
+    private static func searchKugouMatch(track: Track) async throws -> (hash: String, albumID: String)? {
+        let query = AudioSourceTrackMatcher.keyword(for: track)
+            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        guard let searchURL = URL(string: "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=\(query)&page=1&pagesize=10") else { return nil }
+        let (data, response) = try await URLSession.shared.data(from: searchURL)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw AudioSourceProviderError.invalidResponse
+        }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let dataObject = object["data"] as? [String: Any],
+              let info = dataObject["info"] as? [[String: Any]]
+        else { throw AudioSourceProviderError.invalidResponse }
+
+        let matches = info.prefix(5).compactMap { item -> (hash: String, albumID: String)? in
+            guard let hash = item["hash"] as? String,
+                  let title = item["songname"] as? String,
+                  let artist = item["singername"] as? String,
+                  let duration = item["duration"] as? Int,
+                  AudioSourceTrackMatcher.matches(
+                    track: track,
+                    title: title,
+                    artist: artist,
+                    durationMS: duration * 1_000
+                  )
+            else { return nil }
+            let albumID = (item["album_id"] as? String) ?? String(item["album_id"] as? Int ?? 0)
+            return (hash, albumID)
+        }
+        return matches.first
     }
 
     private static func searchNetEase(_ track: Track) async throws -> [String: Any]? {

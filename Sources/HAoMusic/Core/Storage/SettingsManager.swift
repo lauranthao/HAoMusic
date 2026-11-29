@@ -130,7 +130,6 @@ final class SettingsManager: ObservableObject {
         static let volume = "settings.volume"
         static let fmMode = "settings.fmMode"
         static let unblock = "settings.enableUnblock"
-        static let unblockSources = "settings.enabledUnblockSources"
         static let autoCheckUpdates = "settings.autoCheckUpdates"
         static let desktopLyrics = "settings.showDesktopLyrics"
         #if os(macOS)
@@ -258,18 +257,11 @@ final class SettingsManager: ObservableObject {
         didSet { UserDefaults.standard.set(enableUnblock, forKey: Keys.unblock) }
     }
 
-    /// Built-in third-party sources eligible for gray-track resolution.
-    @Published var enabledAudioSourceIDs: Set<AudioSourceID> {
-        didSet {
-            UserDefaults.standard.set(
-                enabledAudioSourceIDs.map(\.rawValue).sorted(),
-                forKey: Keys.unblockSources
-            )
-        }
-    }
-
+    /// Gray tracks can be resolved only when unlock is on and at least
+    /// one imported custom source is enabled — there is no built-in
+    /// source left to fall back on.
     var canResolveUnblockedTracks: Bool {
-        enableUnblock && !enabledAudioSourceIDs.isEmpty
+        enableUnblock && CustomSourceStore.shared.hasEnabledSources
     }
 
     /// Floating desktop lyrics window (LyricsX-style).
@@ -472,10 +464,6 @@ final class SettingsManager: ObservableObject {
             ?? (defaults.bool(forKey: Keys.showRomaji) ? .romaji : .off)
         verbatimLyrics = defaults.object(forKey: Keys.verbatimLyrics) as? Bool ?? true
         enableUnblock = defaults.object(forKey: Keys.unblock) as? Bool ?? true
-        // 音源全部常开，不再让用户关闭：旧版本存过的子集直接丢弃。
-        // builtinDefaults 是 5 个内置音源；`.custom` 不在这里——自定义音源
-        // 靠导入脚本启用，不靠这个集合。
-        enabledAudioSourceIDs = Set(AudioSourceID.builtinDefaults)
         autoCheckUpdates = defaults.object(forKey: Keys.autoCheckUpdates) as? Bool ?? true
         showDesktopLyrics = defaults.object(forKey: Keys.desktopLyrics) as? Bool ?? false
         #if os(macOS)

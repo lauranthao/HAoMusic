@@ -733,10 +733,9 @@ enum MusicAPI {
         // failed as "unavailable" — the manager only retries the former —
         // so skip the race and report the connectivity error instead.
         if let connectivityError { throw connectivityError }
-        let enabledSources = await MainActor.run { SettingsManager.shared.enabledAudioSourceIDs }
-        if !enabledSources.isEmpty {
+        if await CustomSourceStore.shared.hasEnabledSources {
             do {
-                return try await unlockDownloadResource(track: track, enabledSources: enabledSources, accountScope: accountScope)
+                return try await unlockDownloadResource(track: track, accountScope: accountScope)
             } catch {
                 if error is CancellationError { throw error }
                 // No address from any unlock source.
@@ -751,9 +750,9 @@ enum MusicAPI {
     /// while verifying. Quality is the conservative "standard" floor — the
     /// source does not say what it served, so nothing above standard is
     /// ever claimed (a FLAC file is relabelled lossless when finalized).
-    private static func unlockDownloadResource(track: Track, enabledSources: Set<AudioSourceID>,
+    private static func unlockDownloadResource(track: Track,
                                                accountScope: String) async throws -> OfflineAudioResource {
-        let resolution = await UnblockService.resolve(track, enabledSources: enabledSources, excluding: [])
+        let resolution = await UnblockService.resolve(track, excluding: [])
         guard let source = resolution.source, !isStreamURL(source.url) else { throw OfflineAudioError.unavailable }
         return try await provisionalDownloadResource(url: source.url, track: track, source: source.displayName,
                                                      quality: AudioQuality.standard.rawValue, accountScope: accountScope)

@@ -1103,15 +1103,10 @@ final class PlayerService: ObservableObject {
         if let urlString = data?.url {
             url = URL(string: urlString.replacingOccurrences(of: "http://", with: "https://"))
         }
-        // The service refused — try third-party sources (unblock-style).
-        // #104 made the source list configurable; resolve through the enabled
-        // sources (single-shot here, so nothing is excluded).
+        // The service refused — try the user's imported custom sources
+        // (unblock-style; single-shot here, so nothing is excluded).
         if url == nil || data?.freeTrialInfo != nil, SettingsManager.shared.enableUnblock {
-            let resolution = await UnblockService.resolve(
-                track,
-                enabledSources: SettingsManager.shared.enabledAudioSourceIDs,
-                excluding: []
-            )
+            let resolution = await UnblockService.resolve(track, excluding: [])
             if let unblocked = resolution.source {
                 url = unblocked.url
                 unblock = unblocked.displayName

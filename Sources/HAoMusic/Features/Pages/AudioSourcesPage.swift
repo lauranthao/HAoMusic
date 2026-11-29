@@ -1,9 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings → 音源: the built-in providers with enable toggles, and the
-/// user-imported custom sources. Opening this page is where a user first
-/// sees which sources the app has — built-ins listed, customs ready to import.
+/// Settings → 音源: only the user-imported custom sources. The app ships
+/// no built-in source — a song the platform will not play can only be
+/// unlocked by an imported script, and with none imported it stays unplayable.
 struct AudioSourcesPage: View {
     @StateObject private var customSources = CustomSourceStore.shared
     @StateObject private var presentation = CustomSourcesPresentation()
@@ -11,25 +11,6 @@ struct AudioSourcesPage: View {
 
     var body: some View {
         Form {
-            Section("平台音源") {
-                // Read-only: built-in sources are always on
-                // ("音源全部常开，不再让用户关闭"), so this list only shows
-                // what the app has — no toggle, no delete.
-                ForEach(AudioSourceID.builtinDefaults, id: \.self) { source in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(source.displayName)
-                        if source == .pyncmd || source == .parser {
-                            Text(source == .pyncmd ? "镜像音源" : "解析音源")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                Text("内置音源始终开启；需要更多音源时，在下面导入自定义音源。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             CustomSourcesSection(store: customSources, presentation: presentation)
         }
         .navigationTitle("音源")

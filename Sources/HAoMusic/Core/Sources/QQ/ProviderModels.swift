@@ -1,6 +1,54 @@
 // Adapted from XIaodou0416/Beans-Music (MIT); see ThirdPartyNotices/Beans-Music.md.
 import Foundation
 
+// MARK: - Coda helpers carried over with the QQ platform
+
+/// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/Storage/MusicProvider.swift.
+func providerLocalized(_ chinese: String, _ english: String) -> String {
+    Locale.preferredLanguages.first?.hasPrefix("zh") == true ? chinese : english
+}
+
+/// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/QishuiMusicAPI.swift.
+/// Only the reference structs are needed here — ProviderPlaylist carries an
+/// optional Qishui playlist reference; the Qishui platform itself is NOT copied.
+struct QishuiTrackReference: Codable, Hashable, Sendable {
+    let trackID: String
+    var albumID: String? = nil
+    var artists: [ProviderArtist]? = nil
+}
+
+struct QishuiPlaylistReference: Codable, Hashable, Sendable {
+    let playlistID: String
+    let type: Int
+    var radio: QishuiRadioReference? = nil
+}
+
+struct QishuiRadioReference: Codable, Hashable, Sendable {
+    let flowType: Int
+    let triggerInfo: String
+}
+
+/// Minimal stand-in for Coda's AudioQualityOption: QQMusicAPI only uses
+/// `estimatedBitrate` to estimate a probed stream's bitrate.
+struct AudioQualityOption {
+    static func estimatedBitrate(byteCount: Double?, durationSeconds: Double?) -> Double? {
+        guard let byteCount, let durationSeconds, byteCount.isFinite, durationSeconds.isFinite,
+              byteCount > 0, durationSeconds > 0 else { return nil }
+        let bitrate = byteCount * 8 / durationSeconds
+        return bitrate.isFinite && bitrate > 0 ? bitrate : nil
+    }
+}
+
+/// Catalog search kind for QQMusicAPI.catalogSearch (Coda used
+/// NeteaseAPI.SearchType here; HAo Music defines its own so the QQ code
+/// does not depend on Coda's NetEase client).
+enum QQCatalogSearchType {
+    case songs
+    case artists
+    case albums
+    case playlists
+}
+
 /// 音质等级。
 enum ProviderAudioQuality: String, CaseIterable, Identifiable {
     case standard

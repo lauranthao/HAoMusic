@@ -113,6 +113,11 @@ actor AudioCache {
     static let shared = AudioCache()
     static let defaultMaximumSizeMB = 500
 
+    /// Size of the Kuwo placeholder clip ("use Kuwo Music", 11 seconds)
+    /// the deleted Kuwo provider used to refuse: copies cached before
+    /// that stay behind and must still be dropped on sight.
+    private static let legacyKuwoPlaceholderByteCount: Int64 = 181_521
+
     private let fileManager: FileManager
     private let cacheDirectory: URL
     private let partialDirectory: URL
@@ -374,7 +379,7 @@ actor AudioCache {
         // The source is stored by its display name, which follows the app
         // language, so the clip is known by its size alone.
         if metadata.source.requiresUnblockEnabled,
-           metadata.byteCount == KuwoAudioSourceProvider.placeholderByteCount {
+           metadata.byteCount == Self.legacyKuwoPlaceholderByteCount {
             try removeEntry(entry)
             print("Audio cache removed Kuwo's placeholder clip for track \(trackID).")
             return nil

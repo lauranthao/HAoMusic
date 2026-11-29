@@ -900,8 +900,7 @@ final class PlayerService: ObservableObject {
         requiresActivePlayback: Bool = false,
         resumeAt: TimeInterval = 0
     ) async -> Bool {
-        let enabledSources = SettingsManager.shared.enabledAudioSourceIDs
-        guard !enabledSources.isEmpty else { return false }
+        guard await CustomSourceStore.shared.hasEnabledSources else { return false }
 
         guard generation == resolveGeneration,
               !requiresActivePlayback || isPlaying
@@ -909,7 +908,6 @@ final class PlayerService: ObservableObject {
 
         let resolution = await UnblockService.resolve(
             track,
-            enabledSources: enabledSources,
             excluding: attemptedUnblockSources
         )
         attemptedUnblockSources.formUnion(resolution.attemptedSources)

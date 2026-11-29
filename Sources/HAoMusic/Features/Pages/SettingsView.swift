@@ -122,7 +122,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settingsSoundEffectsButton")
                 #endif
                 Toggle("灰色歌曲解锁", isOn: $settings.enableUnblock)
-                Text("无版权或下架歌曲将自动从音源中匹配播放")
+                Text("无版权或下架歌曲用已导入的自定义音源匹配播放；未导入音源时无法播放")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 NavigationLink(value: SettingsPage.audioSources) {
@@ -306,12 +306,11 @@ struct SettingsView: View {
         #endif
     }
 
-    /// "已开启 5 个" / "内置 3 个 · 自定义 2 个" for the 音源 row.
+    /// "自定义 2 个" / "未导入" for the 音源 row.
     private var audioSourcesSummary: String {
-        let builtin = settings.enabledAudioSourceIDs.count
         let custom = customSources.enabledSources.count
-        if custom == 0 { return "已开启 \(builtin) 个" }
-        return "内置 \(builtin) 个 · 自定义 \(custom) 个"
+        if custom == 0 { return "未导入" }
+        return "自定义 \(custom) 个"
     }
 
     /// "已开启" / "已关闭" / "未设置" for the wallpaper row.

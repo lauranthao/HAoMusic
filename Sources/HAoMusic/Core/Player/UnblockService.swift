@@ -2,31 +2,18 @@ import Foundation
 import os.log
 
 /// Finds a full-length stream for a track the NetEase service will not play,
-/// Coda-style: the mirror and parsing services first, then the other
-/// platforms (signed-in ones first), racing in parallel with 8s per source
-/// and a 15s total deadline. The winner is the earliest source in priority
-/// order that succeeded, so the result does not depend on timing.
+/// through the user's imported custom sources (Coda-style race with 8s per
+/// source and a 15s total deadline). With no enabled custom source there is
+/// nothing to try and the track stays unplayable.
 ///
 /// (Ported from Coda, Wow-CaiCai/Coda, AGPL-3.0,
 /// Sources/Coda/Core/Player/Unblock/UnblockResolver.swift.)
 enum UnblockService {
     private static let log = Logger(subsystem: "sb.moe.kumone", category: "audio-source")
-    private static let httpClient = AudioSourceClient.shared
 
     /// Per-source cap, and the total cap for the whole race (Coda's values).
     static let sourceTimeout: TimeInterval = 8
     static let totalTimeout: TimeInterval = 15
-
-    /// Mirrors and parsing services, in priority order.
-    private static let mirrorProviders: [any AudioSourceProvider] = [
-        PyncmdAudioSourceProvider(),
-        ParserAudioSourceProvider(),
-    ]
-    private static let platformProviders: [any AudioSourceProvider] = [
-        QQAudioSourceProvider(),
-        KugouAudioSourceProvider(),
-        KuwoAudioSourceProvider(),
-    ]
 
     struct Resolution {
         let source: ResolvedAudioSource?
@@ -35,11 +22,10 @@ enum UnblockService {
 
     static func resolve(
         _ track: Track,
-        enabledSources: Set<AudioSourceID>,
         excluding attemptedSources: Set<AudioSourceID>
     ) async -> Resolution {
         guard !Task.isCancelled else { return Resolution(source: nil, attemptedSources: []) }
-        let ordered = await orderedSources(enabledSources: enabledSources, excluding: attemptedSources)
+        let ordered = await orderedSources(excluding: attemptedSources)
         guard !ordered.isEmpty else { return Resolution(source: nil, attemptedSources: []) }
 
         let (winner, failed) = await race(ordered, track: track)
@@ -51,31 +37,13 @@ enum UnblockService {
         return Resolution(source: nil, attemptedSources: attempted)
     }
 
-    /// User-imported custom sources first (when any is enabled), then
-    /// mirrors, then platforms with a saved account before anonymous ones.
-    /// With no enabled custom source the order is exactly what it was.
+    /// User-imported custom sources are the only unlock path now: no
+    /// built-in mirror or platform provider remains.
     private static func orderedSources(
-        enabledSources: Set<AudioSourceID>,
         excluding: Set<AudioSourceID>
     ) async -> [any AudioSourceProvider] {
-        let usable = { (provider: any AudioSourceProvider) in
-            enabledSources.contains(provider.id) && !excluding.contains(provider.id)
-        }
-        let customs: [any AudioSourceProvider] =
-            await CustomSourceStore.shared.hasEnabledSources && !excluding.contains(.custom)
+        await CustomSourceStore.shared.hasEnabledSources && !excluding.contains(.custom)
             ? [CustomAudioSourceProvider()] : []
-        let mirrors = mirrorProviders.filter(usable)
-        let qqSignedIn = await MainActor.run { QQMusicAuth.shared.isLoggedIn }
-        var signedIn: [any AudioSourceProvider] = []
-        var anonymous: [any AudioSourceProvider] = []
-        for provider in platformProviders where usable(provider) {
-            if provider.id == .qq, qqSignedIn {
-                signedIn.append(provider)
-            } else {
-                anonymous.append(provider)
-            }
-        }
-        return customs + mirrors + signedIn + anonymous
     }
 
     private enum State { case pending, failed, found(ResolvedAudioSource) }
@@ -184,38 +152,6 @@ enum UnblockService {
         log.error(
             "source=\(source.rawValue, privacy: .public) operation=\(operation, privacy: .public) error=\(error.localizedDescription, privacy: .public)"
         )
-    }
-}
-
-/// The pyncmd mirror as a provider, so it can race with the others instead
-/// of running first and alone.
-struct PyncmdAudioSourceProvider: AudioSourceProvider {
-    var id: AudioSourceID { .pyncmd }
-    var displayName: String { AudioSourceID.pyncmd.displayName }
-
-    private let httpClient = AudioSourceClient.shared
-
-    func resolve(track: Track) async throws -> ResolvedAudioSource? {
-        let urlString = "https://music-api.gdstudio.xyz/api.php?types=url&source=\(Upstream.tag)&id=\(track.id)&br=320"
-        let data = try await httpClient.data(
-            from: urlString,
-            source: .pyncmd,
-            operation: "resolve"
-        )
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw AudioSourceProviderError.invalidResponse
-        }
-        guard let bitrate = object["br"] as? Int, bitrate > 0 else {
-            throw AudioSourceProviderError.missingBitrate
-        }
-        guard let urlValue = object["url"] as? String else {
-            throw AudioSourceProviderError.missingStreamURL
-        }
-        guard let url = URL(string: urlValue.replacingOccurrences(of: "http://", with: "https://")) else {
-            throw AudioSourceProviderError.invalidURL
-        }
-        await UnblockMatchCache.shared.store(.direct(url: url), for: .pyncmd, trackID: track.id)
-        return ResolvedAudioSource(id: .pyncmd, displayName: displayName, url: url)
     }
 }
 

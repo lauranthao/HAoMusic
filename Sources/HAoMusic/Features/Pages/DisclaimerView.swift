@@ -3,7 +3,7 @@ import SwiftUI
 /// Full disclaimer text. Bump `version` whenever the terms change in substance:
 /// every user is asked to accept again on next launch.
 enum Disclaimer {
-    static let version = 3
+    static let version = 4
     static let acceptedVersionKey = "disclaimer.acceptedVersion"
 
     struct Clause: Identifiable {
@@ -16,11 +16,11 @@ enum Disclaimer {
 
     static let clauses: [Clause] = [
         Clause(id: 1, title: "软件性质",
-               body: "HAo Music 是开源的非官方第三方音乐客户端，与网易云音乐、QQ 音乐、酷狗音乐、酷我音乐及其关联公司均无隶属、合作、授权或背书关系。上述名称与商标归各自权利人所有，仅用于说明兼容的服务。"),
+               body: "HAo Music 是开源的非官方第三方音乐客户端，与网易云音乐、QQ 音乐及其关联公司均无隶属、合作、授权或背书关系。上述名称与商标归各自权利人所有，仅用于说明兼容的服务。"),
         Clause(id: 2, title: "内容与版权",
                body: "HAo Music 不存储、上传或分发任何音频内容。歌曲、歌词、封面、评论等均由你登录的音乐平台实时提供，版权归原权利人所有。请支持正版音乐，通过平台会员获取相应权益。"),
         Clause(id: 3, title: "第三方音源",
-               body: "当前平台无法播放某首歌时，HAo Music 会自动从第三方镜像、解析服务及其他音乐平台匹配同一首歌播放，并使用你在这些平台保存的账号。这些音源不由 HAo Music 提供或控制，其可用性、准确性与合法性均无法保证，请自行判断，并遵守所在地法律法规。"),
+               body: "当前平台无法播放某首歌时，HAo Music 会用你自己导入的自定义音源脚本匹配同一首歌播放。HAo Music 不提供、也不推荐任何音源脚本；导入的脚本来自第三方，不由 HAo Music 提供或控制，其可用性、准确性与合法性均无法保证，请自行判断，并遵守所在地法律法规。未导入音源脚本时，无法播放的歌曲将保持无法播放。"),
         Clause(id: 4, title: "账号风险",
                body: "HAo Music 通过非官方接口访问平台服务，可能不符合相关平台的用户协议。由此可能导致登录失效、功能受限，甚至账号被限制或封禁，相关风险由你自行承担。请勿用于批量、自动化或其他异常访问。"),
         Clause(id: 5, title: "数据与隐私",

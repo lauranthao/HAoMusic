@@ -55,8 +55,6 @@
 		164F15F389F2B8B020A7CDC0 = {isa = PBXBuildFile; fileRef = 1B97C7CC3F03CE0EE350D481; };
 		B00ACD4C0F177BB624BFE4F5 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioOutputController.swift; sourceTree = "<group>"; };
 		B456F4EB0054478421808CC9 = {isa = PBXBuildFile; fileRef = B00ACD4C0F177BB624BFE4F5; };
-		5017F585E29BE2D470563F9E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSourceHTTPClient.swift; sourceTree = "<group>"; };
-		110606EE2471ADEA2E63CBB0 = {isa = PBXBuildFile; fileRef = 5017F585E29BE2D470563F9E; };
 		324CC9D5C5F290405381A582 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSourceProvider.swift; sourceTree = "<group>"; };
 		4C408C29001ED9298F377DC9 = {isa = PBXBuildFile; fileRef = 324CC9D5C5F290405381A582; };
 		3E1F62C86AD50C16029366D7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSpectrum.swift; sourceTree = "<group>"; };
@@ -73,13 +71,11 @@
 		FB7DB69A6252F811AA53286E = {isa = PBXBuildFile; fileRef = 22CCBFD97C5743C78F26ED53; };
 		86AA8C31903A24DFDD151807 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineAudioCache.swift; sourceTree = "<group>"; };
 		BC4EAF787343C40198ED82A1 = {isa = PBXBuildFile; fileRef = 86AA8C31903A24DFDD151807; };
-		6E91A647EEFE6503537582B1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KugouAudioSourceProvider.swift; sourceTree = "<group>"; };
 		9EFDE50F0FD447183EE70187 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomSourceLogic.swift; sourceTree = "<group>"; };
 		42A1934EF8B909CA40B2E15C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LXScriptRuntime.swift; sourceTree = "<group>"; };
 		6FE7C9F0771F4CC071F32E4A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LXHostPreload.swift; sourceTree = "<group>"; };
 		DCE032F7CE4C497A890637AB = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomSourceStore.swift; sourceTree = "<group>"; };
 		ACA27BD69002F9819606B768 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomAudioSourceProvider.swift; sourceTree = "<group>"; };
-		1CAD7EF37A38F421B0DBF30A = {isa = PBXBuildFile; fileRef = 6E91A647EEFE6503537582B1; };
 		DF6719E20CD61EEEBD2F108C = {isa = PBXBuildFile; fileRef = 9EFDE50F0FD447183EE70187; };
 		C75CD69ADC3B4D5F451B96C6 = {isa = PBXBuildFile; fileRef = 42A1934EF8B909CA40B2E15C; };
 		46438C0C1DA330CE0437B1B4 = {isa = PBXBuildFile; fileRef = 6FE7C9F0771F4CC071F32E4A; };
@@ -87,14 +83,10 @@
 		9878B45139D58766FFE2D873 = {isa = PBXBuildFile; fileRef = ACA27BD69002F9819606B768; };
 		94EB18D71C13D55D3FAF6D81 = {isa = PBXBuildFile; fileRef = 86CFA1A3BBBE4674D354D660; };
 		2FF52E00C6BB4D6596852EDE = {isa = PBXBuildFile; fileRef = DF17D59DC8F6062EE2DD98C0; };
-		E0592E0CAF83C002154BF8BE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KuwoAudioSourceProvider.swift; sourceTree = "<group>"; };
-		025DAC30CA39E925039D331E = {isa = PBXBuildFile; fileRef = E0592E0CAF83C002154BF8BE; };
 		F5AB302AC1D4FF0551519DD0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsSidecar.swift; sourceTree = "<group>"; };
 		B78082B387DD23F29A0461E6 = {isa = PBXBuildFile; fileRef = F5AB302AC1D4FF0551519DD0; };
 		2705D15D42B3F5E596712E60 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingManager.swift; sourceTree = "<group>"; };
 		01621772E60307728D352BD1 = {isa = PBXBuildFile; fileRef = 2705D15D42B3F5E596712E60; };
-		95F893372FDFB5998EBD0025 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParserAudioSourceProvider.swift; sourceTree = "<group>"; };
-		F4162B75376E75E4A6C2DDF5 = {isa = PBXBuildFile; fileRef = 95F893372FDFB5998EBD0025; };
 		A495DBADA42B978A057A419B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackQueuePlan.swift; sourceTree = "<group>"; };
 		C6E21AB0F079AFCDCC474E9A = {isa = PBXBuildFile; fileRef = A495DBADA42B978A057A419B; };
 		320647F476907C03A686E4CB = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackState.swift; sourceTree = "<group>"; };
@@ -191,8 +183,6 @@
 		4445CEF81A4A719401A8A8D9 = {isa = PBXBuildFile; fileRef = 8D46EF397438D910C840EE14; };
 		E29641660DA19D394A04E2CE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderRequestError.swift; sourceTree = "<group>"; };
 		BB0EA312C8F1CAC8E795B098 = {isa = PBXBuildFile; fileRef = E29641660DA19D394A04E2CE; };
-		25526303268994D22F82F804 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QQAudioSourceProvider.swift; sourceTree = "<group>"; };
-		19589A9433FD94DCCE64B561 = {isa = PBXBuildFile; fileRef = 25526303268994D22F82F804; };
 		AB31B358D6E9337CA99356E9 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QQMusicAPI.swift; sourceTree = "<group>"; };
 		11E281DC60853B3F37E2B88A = {isa = PBXBuildFile; fileRef = AB31B358D6E9337CA99356E9; };
 		EE4BB5B292956CAE0EC39DE9 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QQMusicAuth.swift; sourceTree = "<group>"; };
@@ -587,7 +577,6 @@
 				A52C926A77B4C7ABDC13FF8F,
 				8D46EF397438D910C840EE14,
 				E29641660DA19D394A04E2CE,
-				25526303268994D22F82F804,
 				AB31B358D6E9337CA99356E9,
 				EE4BB5B292956CAE0EC39DE9,
 				13F68EA8D22160BDB9C2D1D0,
@@ -680,7 +669,6 @@
 				9786DD7CB4C5418249FEA50F,
 				F3A186CD106025A0014CA994,
 				B00ACD4C0F177BB624BFE4F5,
-				5017F585E29BE2D470563F9E,
 				324CC9D5C5F290405381A582,
 				3E1F62C86AD50C16029366D7,
 				C52CBD9354D3A4D33CB54E9B,
@@ -689,11 +677,8 @@
 				8514819DC28749280BC608EF,
 				22CCBFD97C5743C78F26ED53,
 				86AA8C31903A24DFDD151807,
-				6E91A647EEFE6503537582B1,
-				E0592E0CAF83C002154BF8BE,
 				F5AB302AC1D4FF0551519DD0,
 				2705D15D42B3F5E596712E60,
-				95F893372FDFB5998EBD0025,
 				A495DBADA42B978A057A419B,
 				320647F476907C03A686E4CB,
 				AAEF810D2F3443CC33FD20D7,
@@ -1065,7 +1050,6 @@
 				DE27543CED1DECF8724E0A27,
 				7F61E1B33FB8D40D2D2B9ED0,
 				B456F4EB0054478421808CC9,
-				110606EE2471ADEA2E63CBB0,
 				4C408C29001ED9298F377DC9,
 				5512569949849FA29E682640,
 				15F097EA09E1F0D5A24D9331,
@@ -1098,11 +1082,8 @@
 				C831EDA749C51C93CC40803E,
 				F4866E9878421E61B2B19C86,
 				BC4EAF787343C40198ED82A1,
-				1CAD7EF37A38F421B0DBF30A,
-				025DAC30CA39E925039D331E,
 				B78082B387DD23F29A0461E6,
 				01621772E60307728D352BD1,
-				F4162B75376E75E4A6C2DDF5,
 				C6E21AB0F079AFCDCC474E9A,
 				1361CB01BF7DF726AE3669C4,
 				3215A33B9582598FEDC8B0B5,
@@ -1121,7 +1102,6 @@
 				8D4311F989EAE4A80CB4D0EA,
 				4445CEF81A4A719401A8A8D9,
 				BB0EA312C8F1CAC8E795B098,
-				19589A9433FD94DCCE64B561,
 				11E281DC60853B3F37E2B88A,
 				6E386F92B3550AE7D3043C9E,
 				4BA7DC93B9D6135FE0482AE1,
