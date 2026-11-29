@@ -293,7 +293,7 @@ struct SearchView: View {
     }
 
     private var emptySearchPrompt: some View {
-        VStack(alignment: .leading, spacing: Theme.Layout.group) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.group) {
             if !history.records.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Spacing.control) {
                     HStack {

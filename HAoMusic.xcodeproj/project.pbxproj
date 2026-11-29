@@ -315,8 +315,6 @@
 		A3873F18D52E1C5FBAC45308 = {isa = PBXBuildFile; fileRef = F9390773188FB7ABAF4745AA; };
 		55E631090F4C93DAD7DAFCFD = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistDetailView.swift; sourceTree = "<group>"; };
 		3B02EBA40A78ACC681F9E215 = {isa = PBXBuildFile; fileRef = 55E631090F4C93DAD7DAFCFD; };
-		CAD99C548B09D7C59D7B2D1F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistSearchField.swift; sourceTree = "<group>"; };
-		2295934E88A7A749ECACF85E = {isa = PBXBuildFile; fileRef = CAD99C548B09D7C59D7B2D1F; };
 		C2FBB0757CFF91D4C018E956 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistSearchScrollGesture.swift; sourceTree = "<group>"; };
 		48A33A688804D4E3F9584F36 = {isa = PBXBuildFile; fileRef = C2FBB0757CFF91D4C018E956; };
 		68917EE63187B39CEBEB8F2F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistTrackSort.swift; sourceTree = "<group>"; };
@@ -790,7 +788,6 @@
 				17ACCBDDF14F3C9743174FD2,
 				F9390773188FB7ABAF4745AA,
 				55E631090F4C93DAD7DAFCFD,
-				CAD99C548B09D7C59D7B2D1F,
 				C2FBB0757CFF91D4C018E956,
 				68917EE63187B39CEBEB8F2F,
 			);
@@ -1257,7 +1254,6 @@
 				838B4271E3EB2FE4930FAD06,
 				A3873F18D52E1C5FBAC45308,
 				3B02EBA40A78ACC681F9E215,
-				2295934E88A7A749ECACF85E,
 				48A33A688804D4E3F9584F36,
 				27DB85E6DE4464FC10F668BA,
 				D8B789AC6AB7DEDA73EC8F59,
