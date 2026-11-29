@@ -1044,7 +1044,7 @@ struct NowPlayingView: View {
     /// row either way.
     private func onTapImmersiveArtwork() {
         if settings.openAlbumOnArtworkClick,
-           let album = player.currentTrack?.album, album.id > 0, !album.name.isEmpty {
+           let album = player.currentTrack?.album, album.id != 0, !album.name.isEmpty {
             onOpenDestination(.album(album.id))
         } else {
             showImmersiveLyrics()
@@ -1184,7 +1184,7 @@ struct NowPlayingView: View {
     ) -> some View {
         Group {
             if settings.openAlbumOnArtworkClick,
-               let album = player.currentTrack?.album, album.id > 0, !album.name.isEmpty {
+               let album = player.currentTrack?.album, album.id != 0, !album.name.isEmpty {
                 Button {
                     onOpenDestination(.album(album.id))
                 } label: {

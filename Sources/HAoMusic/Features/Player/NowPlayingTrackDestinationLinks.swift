@@ -9,7 +9,7 @@ struct NowPlayingTrackDestinationLinks: View {
     let onOpenDestination: (Destination) -> Void
 
     private var artists: [ArtistRef] {
-        track.artists.filter { $0.id > 0 && !$0.name.isEmpty }
+        track.artists.filter { $0.id != 0 && !$0.name.isEmpty }
     }
 
     var body: some View {
@@ -33,7 +33,7 @@ struct NowPlayingTrackDestinationLinks: View {
                 }
             }
 
-            if track.album.id > 0, !track.album.name.isEmpty {
+            if track.album.id != 0, !track.album.name.isEmpty {
                 if !track.artistNames.isEmpty {
                     Text(" — ")
                 }

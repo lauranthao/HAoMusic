@@ -530,16 +530,63 @@ enum Formatters {
 }
 
 extension String {
-    /// Image CDN resize convention: `<picUrl>?param=<W>y<H>`.
-    /// Also upgrades `http:` to `https:`.
+    /// Resize the source CDN resource as well as bounding its local decode.
+    /// Qishui covers and account avatars come from signed ByteDance CDNs;
+    /// changing their query (NetEase's `param=`) invalidates the signature.
+    static func isByteDanceImageHost(_ host: String) -> Bool {
+        ["douyinpic.com", "byteimg.com", "byteacctimg.com", "douyincdn.com", "bytecdn.cn", "pstatp.com"]
+            .contains { host == $0 || host.hasSuffix("." + $0) }
+    }
     func resizedImageURL(_ size: Int) -> URL? {
-        guard var components = URLComponents(string: self) else { return nil }
+        guard size > 0, var components = URLComponents(string: self) else { return nil }
         if components.scheme == "http" { components.scheme = "https" }
-        // Replacing a previous size keeps the CDN and local decoder in sync;
-        // appending a second `param` can leave the original large size active.
-        var items = components.queryItems?.filter { $0.name != "param" } ?? []
-        items.append(URLQueryItem(name: "param", value: "\(size)y\(size)"))
-        components.queryItems = items
+        let host = components.host?.lowercased() ?? ""
+        if host == "kugou.com" || host.hasSuffix(".kugou.com") {
+            var segments = components.path.components(separatedBy: "/")
+            if segments.count > 3, ["stdmusic", "softhead", "custom"].contains(segments[1]), Int(segments[2]) != nil {
+                segments[2] = String(size)
+                components.path = segments.joined(separator: "/")
+            }
+            components.path = components.path.replacingOccurrences(of: "{size}", with: String(size))
+        } else if host == "y.gtimg.cn" || host.hasSuffix(".qpic.cn") {
+            // QQ CDN supports the original T00xM000 resource; bound the local
+            // decode rather than asking for unsupported arbitrary R sizes.
+            components.path = components.path.replacingOccurrences(
+                of: #"(T00[12])R\d+x\d+(M000)"#, with: "$1$2", options: .regularExpression)
+        }
+        if Self.isByteDanceImageHost(host) {
+            #if os(macOS)
+            // Keep the CDN path and query intact; ImageCache uses the local
+            // fragment to distinguish decoded sizes of the same response.
+            components.fragment = "coda-image-pixels=\(size)"
+            #endif
+            return components.url
+        }
+        // NetEase's imageView pipeline embeds '=' inside query values.
+        // Rebuilding queryItems escapes those separators and some covers
+        // then return HTTP 400. Preserve the CDN pipeline byte for byte.
+        var items = components.percentEncodedQuery?.components(separatedBy: "&").filter {
+            $0.components(separatedBy: "=").first?.removingPercentEncoding != "param"
+        } ?? []
+        items.append("param=\(size)y\(size)")
+        components.percentEncodedQuery = items.joined(separator: "&")
         return components.url
+    }
+}
+
+extension URL {
+    var localImagePixelLimit: Int? {
+        let prefix = "coda-image-pixels="
+        guard String.isByteDanceImageHost(host?.lowercased() ?? ""),
+              let fragment, fragment.hasPrefix(prefix),
+              let limit = Int(fragment.dropFirst(prefix.count)), limit > 0 else { return nil }
+        return limit
+    }
+
+    var imageSourceURL: URL {
+        guard localImagePixelLimit != nil,
+              var components = URLComponents(url: self, resolvingAgainstBaseURL: false) else { return self }
+        components.fragment = nil
+        return components.url ?? self
     }
 }

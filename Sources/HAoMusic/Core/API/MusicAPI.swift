@@ -152,7 +152,9 @@ enum MusicAPI {
     }
 
     static func userPlaylists(uid: Int, limit: Int = 2000, offset: Int = 0) async throws -> [PlaylistSummary] {
-        try await eapi(UserPlaylistsResponse.self, "/user/playlist",
+        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.userPlaylists() }
+        try MusicProviderContext.shared.requireNetease()
+        return try await eapi(UserPlaylistsResponse.self, "/user/playlist",
                        ["uid": uid, "limit": limit, "offset": offset, "includeVideo": true]).playlist
     }
 
@@ -161,13 +163,18 @@ enum MusicAPI {
     }
 
     static func likedTrackIDs(uid: Int) async throws -> [Int] {
-        try await eapi(LikelistResponse.self, "/song/like/get", ["uid": uid]).ids
+        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.favorites().map(\.id) }
+        try MusicProviderContext.shared.requireNetease()
+        return try await eapi(LikelistResponse.self, "/song/like/get", ["uid": uid]).ids
     }
 
     /// Through the eapi as the desktop client likes a
     /// song: the web API answers "当前环境异常，已取消喜欢" to a client its
     /// risk control does not recognize, and the heart goes back.
     static func likeTrack(id: Int, like: Bool) async throws {
+        if MusicProviderContext.shared.current != .netease { try await PlatformMusicAPI.shared.like(id: id, liked: like); return }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
         _ = try await eapi(CodeOnly.self, "/radio/like",
                            ["alg": "itembased", "trackId": String(id), "like": like ? "true" : "false", "time": "3"])
     }
@@ -179,12 +186,23 @@ enum MusicAPI {
     }
 
     static func likedAlbums(limit: Int = 500, offset: Int = 0) async throws -> [AlbumSummary] {
-        try await eapi(SublistResponse<AlbumSummary>.self, "/album/sublist",
+        if MusicProviderContext.shared.current == .qq { return try await PlatformMusicAPI.shared.likedQQAlbums() }
+        if MusicProviderContext.shared.current == .qishui { return try await PlatformMusicAPI.shared.qishuiLikedAlbums() }
+        if MusicProviderContext.shared.current == .bodian { return try await PlatformMusicAPI.shared.bodianCollectedAlbums() }
+        if MusicProviderContext.shared.current != .netease { return [] }
+        try MusicProviderContext.shared.requireNetease()
+        return try await eapi(SublistResponse<AlbumSummary>.self, "/album/sublist",
                        ["limit": limit, "offset": offset, "total": true]).data
     }
 
     static func likedArtists(limit: Int = 500, offset: Int = 0) async throws -> [ArtistSummary] {
-        try await eapi(SublistResponse<ArtistSummary>.self, "/artist/sublist",
+        if MusicProviderContext.shared.current == .qq { return try await PlatformMusicAPI.shared.followedQQArtists() }
+        if MusicProviderContext.shared.current == .qishui { return try await PlatformMusicAPI.shared.qishuiFollowedArtists() }
+        if MusicProviderContext.shared.current == .kugou { return try await PlatformMusicAPI.shared.followedKugouArtists() }
+        if MusicProviderContext.shared.current == .bodian { return try await PlatformMusicAPI.shared.bodianFollowedArtists() }
+        if MusicProviderContext.shared.current != .netease { return [] }
+        try MusicProviderContext.shared.requireNetease()
+        return try await eapi(SublistResponse<ArtistSummary>.self, "/artist/sublist",
                        ["limit": limit, "offset": offset, "total": true]).data
     }
 
@@ -194,6 +212,9 @@ enum MusicAPI {
     }
 
     static func playRecords(uid: Int, week: Bool) async throws -> [PlayRecordItem] {
+        if MusicProviderContext.shared.current == .qq { return try await PlatformMusicAPI.shared.qqListeningRank(period: week ? 2 : 4) }
+        if MusicProviderContext.shared.current == .kugou { return try await PlatformMusicAPI.shared.playRecords(week: week) }
+        try MusicProviderContext.shared.requireNetease()
         let resp = try await eapi(PlayRecordResponse.self, "/v1/play/record",
                                   ["uid": uid, "type": week ? 1 : 0])
         return (week ? resp.weekData : resp.allData) ?? []
@@ -226,6 +247,7 @@ enum MusicAPI {
     /// on any device of the account. `/v1/play/record` (`playRecords`) is the
     /// listening ranking instead, ordered by play count (#198).
     static func recentSongs(limit: Int = 300, using client: MusicClient = .shared) async throws -> [RecentPlay] {
+        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.recentSongs(limit: limit) }
         let data = try await client.eapi("/play-record/song/list", ["limit": limit])
         let resp = try client.decoded(RecentSongsResponse.self, from: data)
         var seen: Set<Int> = []
@@ -259,10 +281,14 @@ enum MusicAPI {
     }
 
     static func cloudSongs(limit: Int = 1000, offset: Int = 0) async throws -> CloudResponse {
-        try await eapi(CloudResponse.self, "/v1/cloud/get", ["limit": limit, "offset": offset])
+        if [.kugou, .qq].contains(MusicProviderContext.shared.current) { return try await PlatformMusicAPI.shared.cloudSongs() }
+        try MusicProviderContext.shared.requireNetease()
+        return try await eapi(CloudResponse.self, "/v1/cloud/get", ["limit": limit, "offset": offset])
     }
 
     static func cloudDelete(id: Int) async throws {
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
         _ = try await eapi(CodeOnly.self, "/cloud/del", ["songIds": "[\(id)]"])
     }
 
@@ -359,7 +385,12 @@ enum MusicAPI {
     /// Works without login; the endpoint returns the legacy song shape
     /// (`artists`/`album`/`duration`), which Track decodes.
     static func homeTopSongs(areaID: Int) async throws -> [Track] {
-        try await eapi(HomeTopSongsResponse.self, "/v1/discovery/new/songs",
+        if MusicProviderContext.shared.current != .netease {
+            guard areaID == 0 else { throw MusicProviderError.unsupported }
+            return try await PlatformMusicAPI.shared.recommendations()
+        }
+        try MusicProviderContext.shared.requireNetease()
+        return try await eapi(HomeTopSongsResponse.self, "/v1/discovery/new/songs",
                        ["areaId": areaID, "total": true]).data.filter { $0.id > 0 }
     }
 
@@ -423,6 +454,10 @@ enum MusicAPI {
     /// page its hot comments too.
     static func songComments(songID: Int, limit: Int = 20, offset: Int = 0,
                              using client: MusicClient = .shared) async throws -> SongCommentsPage {
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.comments(id: songID, offset: offset, limit: limit)
+        }
+        try MusicProviderContext.shared.requireNetease()
         guard songID > 0 else {
             throw MusicAPIError.business(code: 400, message: String(localized: "无法识别这首歌曲"))
         }
@@ -434,6 +469,7 @@ enum MusicAPI {
     /// Likes a comment for the signed-in listener, or takes the like back.
     static func likeComment(threadID: String, commentID: Int, like: Bool,
                             using client: MusicClient = .shared) async throws {
+        try MusicProviderContext.shared.requireNetease()
         guard client.isLoggedIn else { throw MusicAPIError.needLogin }
         guard commentID > 0 else {
             throw MusicAPIError.business(code: 400, message: String(localized: "无法识别这条评论"))
@@ -471,7 +507,9 @@ enum MusicAPI {
     /// Lightweight name + cover fetch (used for the personalized radar playlists,
     /// whose title/artwork are generated per account).
     static func playlistBrief(id: Int) async throws -> PlaylistBrief.Body {
-        try await eapi(PlaylistBrief.self, "/v6/playlist/detail", ["id": id, "n": 1, "s": 0]).playlist
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
+        return try await eapi(PlaylistBrief.self, "/v6/playlist/detail", ["id": id, "n": 1, "s": 0]).playlist
     }
 
     struct SongDetailResponse: Decodable {
@@ -483,6 +521,8 @@ enum MusicAPI {
     /// API's privileges call some VIP songs taken down (`st` -100) for
     /// subscribers, whom the eapi streams them to.
     static func songDetails(ids: [Int]) async throws -> SongDetailResponse {
+        if MusicProviderContext.shared.current != .netease { return .init(songs: try await MainActor.run { try ids.map { try PlatformMusicAPI.shared.register(PlatformMusicAPI.shared.song($0)) } }, privileges: nil) }
+        try MusicProviderContext.shared.requireNetease()
         guard !ids.isEmpty else { return SongDetailResponse(songs: [], privileges: []) }
         let c = "[" + ids.map { "{\"id\":\($0)}" }.joined(separator: ",") + "]"
         return try await eapi(SongDetailResponse.self, "/v3/song/detail", ["c": c])
@@ -496,7 +536,12 @@ enum MusicAPI {
 
     static func topPlaylists(category: String, order: String = "hot",
                              limit: Int = 50, offset: Int = 0) async throws -> TopPlaylistResponse {
-        try await eapi(TopPlaylistResponse.self, "/playlist/list",
+        if MusicProviderContext.shared.current != .netease {
+            guard ["全部", "推荐歌单"].contains(category) else { throw MusicProviderError.unsupported }
+            return .init(playlists: offset == 0 ? try await PlatformMusicAPI.shared.recommendedPlaylists(limit: limit) : [], total: nil, more: false)
+        }
+        try MusicProviderContext.shared.requireNetease()
+        return try await eapi(TopPlaylistResponse.self, "/playlist/list",
                        ["cat": category, "order": order, "limit": limit, "offset": offset, "total": true])
     }
 
@@ -607,19 +652,35 @@ enum MusicAPI {
 
     @discardableResult
     static func createPlaylist(name: String, isPrivate: Bool) async throws -> Int? {
-        // Playlist creation on other platforms needs their own endpoints,
-        // which are not ported yet. Refuse here rather than silently
-        // creating the list on the wrong account.
+        if MusicProviderContext.shared.current == .kugou { return try await PlatformMusicAPI.shared.createKugouPlaylist(name: name, isPrivate: isPrivate) }
+        if MusicProviderContext.shared.current == .qq { return try await PlatformMusicAPI.shared.createQQPlaylist(name: name, isPrivate: isPrivate) }
+        if MusicProviderContext.shared.current == .qishui { return try await PlatformMusicAPI.shared.createQishuiPlaylist(name: name, isPrivate: isPrivate) }
+        if MusicProviderContext.shared.current == .bodian { return try await PlatformMusicAPI.shared.createBodianPlaylist(name: name, isPrivate: isPrivate) }
         try MusicProviderContext.shared.requireNetease()
         return try await eapi(PlaylistCreateResponse.self, "/playlist/create",
                        ["name": name, "privacy": isPrivate ? 10 : 0, "type": "NORMAL"]).id
     }
 
     static func deletePlaylist(id: Int) async throws {
+        if MusicProviderContext.shared.current == .qq { try await PlatformMusicAPI.shared.deleteQQPlaylist(id: id); return }
+        if MusicProviderContext.shared.current == .qishui { try await PlatformMusicAPI.shared.deleteQishuiPlaylist(id: id); return }
+        if MusicProviderContext.shared.current == .bodian { try await PlatformMusicAPI.shared.deleteBodianPlaylist(id: id); return }
+        if MusicProviderContext.shared.current == .kugou {
+            try await PlatformMusicAPI.shared.deleteKugouPlaylist(id: id)
+            return
+        }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
         _ = try await eapi(CodeOnly.self, "/playlist/remove", ["ids": "[\(id)]"])
     }
 
     static func subscribePlaylist(id: Int, subscribe: Bool) async throws {
+        if MusicProviderContext.shared.current == .kugou { try await PlatformMusicAPI.shared.subscribeKugouPlaylist(id: id, subscribe: subscribe); return }
+        if MusicProviderContext.shared.current == .qq { try await PlatformMusicAPI.shared.subscribeQQPlaylist(id: id, subscribe: subscribe); return }
+        if MusicProviderContext.shared.current == .qishui { try await PlatformMusicAPI.shared.setQishuiCollection(.playlist, id: id, saved: subscribe); return }
+        if MusicProviderContext.shared.current == .bodian { try await PlatformMusicAPI.shared.setBodianCollection(.playlist, id: id, saved: subscribe); return }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
         _ = try await eapi(CodeOnly.self, "/playlist/\(subscribe ? "subscribe" : "unsubscribe")", ["id": id])
     }
 
@@ -628,6 +689,31 @@ enum MusicAPI {
     }
 
     static func playlistTracks(op: String, playlistID: Int, trackIDs: [Int]) async throws {
+        if MusicProviderContext.shared.current == .qq {
+            guard op == "add" || op == "del" else { throw MusicProviderError.unsupported }
+            try await PlatformMusicAPI.shared.updateQQPlaylistTracks(id: playlistID, trackIDs: trackIDs, adding: op == "add")
+            return
+        }
+        if MusicProviderContext.shared.current == .qishui {
+            guard op == "add" || op == "del" else { throw MusicProviderError.unsupported }
+            try await PlatformMusicAPI.shared.updateQishuiPlaylistTracks(id: playlistID, trackIDs: trackIDs, adding: op == "add")
+            return
+        }
+        if MusicProviderContext.shared.current == .bodian {
+            guard op == "add" || op == "del" else { throw MusicProviderError.unsupported }
+            try await PlatformMusicAPI.shared.updateBodianPlaylistTracks(id: playlistID, trackIDs: trackIDs, adding: op == "add")
+            return
+        }
+        if MusicProviderContext.shared.current == .kugou {
+            guard op == "add" || op == "del" else { throw MusicProviderError.unsupported }
+            if op == "add" {
+                try await PlatformMusicAPI.shared.addKugouPlaylistTracks(id: playlistID, trackIDs: trackIDs)
+            } else {
+                try await PlatformMusicAPI.shared.removeKugouPlaylistTracks(id: playlistID, trackIDs: trackIDs)
+            }
+            return
+        }
+        try MusicProviderContext.shared.requireNetease()
         let ids = "[" + trackIDs.map(String.init).joined(separator: ",") + "]"
         let data = try await client.eapi("/playlist/manipulate/tracks",
                                          ["op": op, "pid": playlistID, "trackIds": ids, "imme": "true"])
@@ -655,6 +741,7 @@ enum MusicAPI {
 
     /// 心动模式 — generates a heartbeat-mode queue from a seed song in a playlist.
     static func intelligenceList(songID: Int, playlistID: Int) async throws -> [Track] {
+        try MusicProviderContext.shared.requireNetease()
         let resp = try await eapi(IntelligenceResponse.self, "/playmode/intelligence/list",
                                   ["songId": songID, "type": "fromPlayOne",
                                    "playlistId": playlistID, "startMusicId": songID, "count": 1])
@@ -894,6 +981,8 @@ enum MusicAPI {
     }
 
     static func lyric(id: Int) async throws -> LyricResponse {
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
         // `/song/lyric/v1` also returns verbatim (word-by-word) `yrc`. Fall back
         // to the classic endpoint if it yields nothing usable, so plain lyrics
         // never regress.
@@ -933,14 +1022,20 @@ enum MusicAPI {
     }
 
     static func similarSongs(id: Int, limit: Int = 30) async throws -> [Track] {
-        try await eapi(SimiSongResponse.self, "/v1/discovery/simiSong",
+        if MusicProviderContext.shared.current == .qq { return try await PlatformMusicAPI.shared.qqSimilarSongs(id: id, limit: limit) }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
+        return try await eapi(SimiSongResponse.self, "/v1/discovery/simiSong",
                        ["songid": id, "limit": limit, "offset": 0]).songs
     }
 
     // MARK: - Albums
 
     static func album(id: Int) async throws -> AlbumDetailResponse {
-        try await eapi(AlbumDetailResponse.self, "/v1/album/\(id)")
+        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.album(id: id) }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
+        return try await eapi(AlbumDetailResponse.self, "/v1/album/\(id)")
     }
 
     struct NewAlbumsResponse: Decodable {
@@ -962,10 +1057,23 @@ enum MusicAPI {
     }
 
     static func albumDynamic(id: Int) async throws -> AlbumDynamicResponse {
-        try await eapi(AlbumDynamicResponse.self, "/album/detail/dynamic", ["id": id])
+        if MusicProviderContext.shared.current == .qq {
+            return .init(isSub: try await PlatformMusicAPI.shared.qqAlbumSubscribed(id: id), subCount: nil)
+        }
+        if MusicProviderContext.shared.current == .bodian {
+            return .init(isSub: try await PlatformMusicAPI.shared.bodianAlbumCollected(id: id), subCount: nil)
+        }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
+        return try await eapi(AlbumDynamicResponse.self, "/album/detail/dynamic", ["id": id])
     }
 
     static func subscribeAlbum(id: Int, subscribe: Bool) async throws {
+        if MusicProviderContext.shared.current == .qq { try await PlatformMusicAPI.shared.subscribeQQAlbum(id: id, subscribe: subscribe); return }
+        if MusicProviderContext.shared.current == .qishui { try await PlatformMusicAPI.shared.setQishuiCollection(.album, id: id, saved: subscribe); return }
+        if MusicProviderContext.shared.current == .bodian { try await PlatformMusicAPI.shared.setBodianCollection(.album, id: id, saved: subscribe); return }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
         _ = try await eapi(CodeOnly.self, "/album/\(subscribe ? "sub" : "unsub")", ["id": id])
     }
 
@@ -977,7 +1085,10 @@ enum MusicAPI {
     }
 
     static func artist(id: Int) async throws -> ArtistResponse {
-        try await eapi(ArtistResponse.self, "/v1/artist/\(id)")
+        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.artist(id: id) }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
+        return try await eapi(ArtistResponse.self, "/v1/artist/\(id)")
     }
 
     struct ArtistAlbumsResponse: Decodable {
@@ -986,11 +1097,21 @@ enum MusicAPI {
     }
 
     static func artistAlbums(id: Int, limit: Int = 100, offset: Int = 0) async throws -> ArtistAlbumsResponse {
-        try await eapi(ArtistAlbumsResponse.self, "/artist/albums/\(id)",
+        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.artistAlbums(id: id, limit: limit, offset: offset) }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
+        return try await eapi(ArtistAlbumsResponse.self, "/artist/albums/\(id)",
                        ["limit": limit, "offset": offset, "total": true])
     }
 
     static func subscribeArtist(id: Int, subscribe: Bool) async throws {
+        if MusicProviderContext.shared.current == .qq { try await PlatformMusicAPI.shared.followQQArtist(id: id, follow: subscribe); return }
+        if MusicProviderContext.shared.current == .qishui { try await PlatformMusicAPI.shared.setQishuiCollection(.artist, id: id, saved: subscribe); return }
+        if MusicProviderContext.shared.current == .bodian { try await PlatformMusicAPI.shared.setBodianCollection(.artist, id: id, saved: subscribe); return }
+        if MusicProviderContext.shared.current == .kugou { try await PlatformMusicAPI.shared.followKugouArtist(id: id, follow: subscribe); return }
+        try MusicProviderContext.shared.requireNetease()
+        guard client.isLoggedIn else { throw MusicAPIError.needLogin }
+        guard id > 0 else { throw MusicAPIError.business(code: -1, message: String(localized: "歌手信息无效，请重新打开页面")) }
         // Through the web API: through the eapi, following is refused with
         // -460, though unfollowing is not.
         let data = try await client.api("/artist/\(subscribe ? "sub" : "unsub")",
@@ -1020,7 +1141,10 @@ enum MusicAPI {
     }
 
     static func similarArtists(id: Int) async throws -> [ArtistSummary] {
-        try await eapi(SimiArtistResponse.self, "/discovery/simiArtist", ["artistid": id]).artists
+        if MusicProviderContext.shared.current == .qq { return try await PlatformMusicAPI.shared.qqSimilarArtists(id: id) }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
+        return try await eapi(SimiArtistResponse.self, "/discovery/simiArtist", ["artistid": id]).artists
     }
 
     // MARK: - Search

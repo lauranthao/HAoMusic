@@ -143,7 +143,7 @@ struct TrackRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if style == .full && !isCompact {
-                if track.album.id > 0, !track.album.name.isEmpty {
+                if track.album.id != 0, !track.album.name.isEmpty {
                     Button {
                         openDestination(.album(track.album.id))
                     } label: {
@@ -235,7 +235,7 @@ struct TrackRow: View {
         .disabled(!isPlayable)
         .accessibilityLabel("播放：\(track.name)")
         #else
-        if track.album.id > 0, !track.album.name.isEmpty {
+        if track.album.id != 0, !track.album.name.isEmpty {
             Button {
                 openDestination(.album(track.album.id))
             } label: {
@@ -282,7 +282,7 @@ struct TrackRow: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
         #else
-        let artists = track.artists.filter { $0.id > 0 && !$0.name.isEmpty }
+        let artists = track.artists.filter { $0.id != 0 && !$0.name.isEmpty }
         if artists.isEmpty {
             Text(track.artistNames)
                 .font(isCompact ? .footnote : .system(size: 11.5))
@@ -480,12 +480,12 @@ struct TrackRow: View {
             commentsTrack = track
         }
         Divider()
-        if track.album.id > 0 {
+        if track.album.id != 0 {
             Button("查看专辑") {
                 openDestination(.album(track.album.id))
             }
         }
-        ForEach(track.artists.filter { $0.id > 0 && !$0.name.isEmpty }.prefix(3)) { artist in
+        ForEach(track.artists.filter { $0.id != 0 && !$0.name.isEmpty }.prefix(3)) { artist in
             Button("查看歌手：\(artist.name)") {
                 openDestination(.artist(artist.id))
             }

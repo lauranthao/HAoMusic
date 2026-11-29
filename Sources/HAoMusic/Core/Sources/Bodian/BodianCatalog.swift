@@ -167,6 +167,123 @@ extension BodianMusicAPI {
         let data = try await data("ucenter/users/pub/\(uid)", account: credentials, signed: true)
         return MusicMembership.bodian(data["payInfo"] as? [String: Any])
     }
+
+    // MARK: 歌单写操作
+
+    func createPlaylist(name: String, isPrivate: Bool) async throws -> ProviderPlaylist {
+        let uid = try requireAccount()
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw ProviderRequestError.unknown("歌单名称不能为空") }
+        let json = try await call("/api/service/playlist", body: ["name": trimmed, "private": isPrivate],
+                                  method: "POST", signed: true)
+        guard let id = Self.idString((json["data"] as? [String: Any])?["id"]) else { throw BodianError.invalidResponse }
+        var item = ProviderPlaylist(id: Int(id) ?? 0, name: trimmed, coverURL: nil, source: .bodian)
+        item.bodian = BodianPlaylistReference(playlistID: id, source: 5)
+        item.ownerID = uid
+        item.isOwned = true
+        return item
+    }
+
+    func deletePlaylist(_ id: String) async throws {
+        _ = try requireAccount()
+        guard let number = Int64(id) else { throw BodianError.invalidResponse }
+        try await call("/api/service/playlist", body: ["playlistIds": [number]], method: "DELETE", signed: true)
+    }
+
+    /// The edit endpoint rewrites every field, so the current description,
+    /// cover and tags are read back and sent unchanged.
+    /// No UI in HAo calls rename yet; ported for completeness of the edit API.
+    func renamePlaylist(_ id: String, name: String) async throws -> String {
+        _ = try requireAccount()
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let number = Int64(id) else { throw ProviderRequestError.unknown("歌单名称不能为空") }
+        let info = try await data("service/playlist/info/\(id)", [("source", "5")], signed: true)
+        guard Self.idString(info["id"]) == id else { throw MusicProviderError.missingTrack }
+        let tags = (info["categories"] as? [[String: Any]] ?? []).compactMap { Self.int($0["id"]) }
+        try await call("/api/service/playlist", body: ["id": number, "name": trimmed, "description": Self.string(info["description"]),
+                                                       "pic": Self.string(info["pic"]), "categoryList": tags],
+                       method: "PUT", signed: true)
+        return trimmed
+    }
+
+    // MARK: 收藏
+
+    enum CollectionKind: Int { case playlist = 4, album = 6, artist = 7 }
+
+    /// `op` names the target state (1 save, 2 remove); following an artist
+    /// also carries the session token in the body.
+    func setCollected(_ kind: CollectionKind, id: String, source: Int? = nil, saved: Bool) async throws {
+        let uid = try requireAccount()
+        guard let target = Int64(id), let user = Int64(uid) else { throw BodianError.invalidResponse }
+        var body: [String: Any] = ["source": source ?? kind.rawValue, "sourceId": [target], "op": saved ? 1 : 2, "uid": user]
+        if kind == .artist { body["token"] = credentials["token"] ?? "" }
+        try await call("/api/service/collect", body: body, method: "POST", signed: true)
+    }
+
+    func isAlbumCollected(_ id: String) async throws -> Bool? {
+        guard isLoggedIn else { return nil }
+        let data = try await data("service/collect/multipleState", [("source", "6"), ("sourceIds", id)], signed: true)
+        let match = (data["result"] as? [[String: Any]] ?? []).first { Self.idString($0["id"]) == id }
+        return match.map { ($0["collect"] as? Bool) ?? (Self.int($0["collect"]) == 1) }
+    }
+
+    // MARK: 评论
+
+    struct Comment {
+        let id: Int
+        let content: String
+        let nickname: String
+        let avatarURL: URL?
+        let time: Date
+        let likedCount: Int
+    }
+
+    nonisolated static let commentPageSize = 30
+
+    /// Comments are served to the Android client headers. Pages are fixed at
+    /// 30: smaller sizes come back short (10 returns 5).
+    /// HAo has no comment-sort type; page 1 reads hot comments, later pages
+    /// read latest (Coda's `PlatformMusicAPI.comments` picks the same two
+    /// sorts by offset).
+    func comments(musicID: String, page: Int) async throws -> (comments: [Comment], total: Int, more: Bool) {
+        let path = page <= 1 ? "comments/v3/hot" : "comments/v3/new"
+        let data = try await data(path, [("moduleType", "2"), ("moduleId", musicID), ("pn", String(max(1, page))),
+                                         ("rn", String(Self.commentPageSize))], platform: "android")
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        let comments = (data["comment_list"] as? [[String: Any]] ?? []).compactMap { row -> Comment? in
+            guard let id = Self.int(row["id"]) else { return nil }
+            let user = row["userInfo"] as? [String: Any] ?? [:]
+            let created = Self.string(row["createTime"])
+            formatter.dateFormat = created.count > 10 ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd"
+            return Comment(id: id, content: Self.string(row["content"]),
+                           nickname: Self.string(row["nickname"]).isEmpty ? Self.string(user["nickname"]) : Self.string(row["nickname"]),
+                           avatarURL: Self.coverURL(row["headImg"] ?? user["headImg"]),
+                           time: formatter.date(from: created) ?? Date(timeIntervalSince1970: 0),
+                           likedCount: Self.int(row["likeCount"]) ?? 0)
+        }
+        return (comments, Self.int(data["comment_total"]) ?? comments.count, (data["more"] as? Bool) ?? false)
+    }
+
+    // MARK: 最近播放
+
+    /// The account's synced history (the mobile app's 最近播放), newest first.
+    /// Entries carry no play time and the server keeps at most 500.
+    func recentPlays(limit: Int = 500) async throws -> [ProviderSong] {
+        _ = try requireAccount()
+        var songs: [ProviderSong] = []
+        var page = 1
+        while songs.count < limit {
+            let data = try await data("playlist/history/page", [("sourceType", "1"), ("pn", String(page)), ("rn", "200")], signed: true)
+            let rows = data["list"] as? [[String: Any]] ?? []
+            songs += rows.compactMap(Self.song)
+            let total = Self.int(data["total"]) ?? 0
+            guard rows.count == 200, page * 200 < total else { break }
+            page += 1
+        }
+        return Array(songs.prefix(limit))
+    }
 }
 
 extension MusicMembership {

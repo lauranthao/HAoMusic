@@ -264,8 +264,7 @@ final class AccountStore: ObservableObject {
     }
 
     func refreshSublists() async {
-        // 汽水收藏的专辑/歌手接口这版未移植，栏目清空。
-        guard provider != .qishui, isLoggedIn else { likedAlbums = []; likedArtists = []; return }
+        guard isLoggedIn else { likedAlbums = []; likedArtists = []; return }
         let scope = offlineScope
         let albums: [AlbumSummary]?
         let artists: [ArtistSummary]?

@@ -1142,7 +1142,7 @@ final class KugouMusicAPI {
 
     /// 收藏歌单没有创建者信息时，从官网歌单页解析 canonical global ID，
     /// 再问公开接口拿创建者编号。
-    private func collectionSource(_ playlist: ProviderPlaylist) async throws -> ProviderPlaylist {
+    func collectionSource(_ playlist: ProviderPlaylist) async throws -> ProviderPlaylist {
         if !(playlist.kugouCreateUserID ?? "").isEmpty, !(playlist.kugouCreateListID ?? "").isEmpty { return playlist }
         var globalID = playlist.kugouGlobalCollectionID ?? ""
         // 官网歌单链接里是编码后的分享 ID（gcid_*），收藏接口只认
@@ -2364,6 +2364,571 @@ final class KugouMusicAPI {
               let key = SecKeyCreateWithData(keyData as CFData, [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic] as CFDictionary, nil) else { return nil }
         var padded = data; padded.append(Data(count: 128 - data.count))
         return SecKeyCreateEncryptedData(key, .rsaEncryptionRaw, padded as CFData, nil) as Data?
+    }
+
+    // MARK: - 歌单创建 / 取消收藏
+
+    static func createdPlaylistID(_ json: [String: Any]) throws -> Int {
+        try validatePlaylistMutation(json)
+        let data = json["data"] as? [String: Any] ?? json
+        let info = data["info"] as? [String: Any] ?? (data["info"] as? [[String: Any]])?.first ?? data
+        let id = int(info["listid"] ?? info["id"])
+        guard id > 0 else { throw ProviderRequestError.unknown("酷狗未返回新歌单编号，请刷新歌单列表") }
+        return id
+    }
+
+    func createPlaylist(name: String, isPrivate: Bool, source: ProviderPlaylist? = nil) async throws -> ProviderPlaylist {
+        try await preparePlaylistDevice()
+        let auth = playlistIdentity
+        var body: [String: Any] = [
+            "userid": Int(auth.userId) ?? 0, "token": auth.token, "total_ver": 0,
+            "name": name, "type": source == nil ? 0 : 1, "source": 1,
+            "is_pri": isPrivate ? 1 : 0, "from_shupinmv": 0,
+            "list_create_userid": source?.kugouCreateUserID ?? auth.userId,
+            "list_create_listid": source?.kugouCreateListID ?? "0",
+            "list_create_gid": source?.kugouCreateGID ?? ""
+        ]
+        if source != nil { body["is_pri"] = 0 }
+        let json = try await cloudlistRequest("/v5/add_list",
+            params: ["last_time": "\(Int(Date().timeIntervalSince1970))", "last_area": "gztx"], data: body)
+        try Self.validatePlaylistMutation(json)
+        let id = try Self.createdPlaylistID(json)
+        var item = ProviderPlaylist(id: id, name: name, coverURL: source?.coverURL, trackCount: source?.trackCount ?? 0, source: .kugou)
+        item.ownerID = auth.userId
+        item.isOwned = source == nil
+        item.isSubscribed = source != nil
+        item.kugouGlobalCollectionID = source?.kugouGlobalCollectionID
+        item.kugouCreateUserID = source?.kugouCreateUserID ?? auth.userId
+        item.kugouCreateListID = source?.kugouCreateListID ?? String(id)
+        item.kugouCreateGID = source?.kugouCreateGID
+        return item
+    }
+
+    func unsubscribePlaylist(listID: Int) async throws {
+        try await preparePlaylistDevice()
+        let auth = playlistIdentity
+        guard let password = Self.randomLower(6) else { throw ProviderRequestError.network }
+        let data = try JSONSerialization.data(withJSONObject: ["listid": listID, "total_ver": 0, "type": 1])
+        let credentials = try JSONSerialization.data(withJSONObject: ["aes": password, "uid": Int(auth.userId) ?? 0, "token": auth.token])
+        let key = rsaPublicKeyBase64
+        guard let encrypted = Self.aesCBCEncrypt(data, password: password),
+              let rsa = Self.rsaEncryptPKCS1(credentials, publicKeyBase64: key) else { throw ProviderRequestError.network }
+        let timestamp = "\(Int(Date().timeIntervalSince1970))"
+        let response = try await playlistRequest("/v2/delete_list",
+            params: ["clienttime": timestamp, "key": "\(appid)\(androidSignKey)\(clientver)\(timestamp)".kgMD5Hex, "last_area": "gztx", "last_time": timestamp, "p": rsa.kgHexString.uppercased()],
+            // The endpoint accepts a base64 ciphertext body, not a JSON string.
+            dataRaw: Data(encrypted.base64EncodedString().utf8),
+            headers: ["x-router": "cloudlist.service.kugou.com", "Content-Type": "application/json"])
+        let json = (Self.aesCBCDecrypt(response.rawData, password: password)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? response.json
+        try Self.validatePlaylistMutation(json)
+    }
+
+    // MARK: - 歌手歌曲 / 专辑歌曲
+
+    func artistSongs(authorID: String, page: Int = 1, limit: Int = 100) async throws -> [ProviderSong] {
+        let target = min(max(limit, 1), 100)
+        var songs: [ProviderSong] = []
+        var seen = Set<String>()
+
+        let upstream = (try? await upstreamArtistSongs(authorID: authorID, page: page, limit: target)) ?? []
+        for song in upstream where seen.insert(song.identityKey).inserted {
+            songs.append(song)
+        }
+
+        if songs.count < target {
+            let singer = (try? await officialArtistSongs(authorID: authorID, page: page, limit: target)) ?? []
+            if !singer.isEmpty {
+                for song in singer where seen.insert(song.identityKey).inserted {
+                    songs.append(song)
+                }
+            }
+        }
+
+        if songs.count < target {
+            let legacy = (try? await legacyArtistSongs(authorID: authorID, page: page, limit: target)) ?? []
+            if !legacy.isEmpty {
+                for song in legacy where seen.insert(song.identityKey).inserted {
+                    songs.append(song)
+                }
+            }
+        }
+
+        return Array(songs.prefix(target))
+    }
+
+    private func upstreamArtistSongs(authorID: String, page: Int, limit: Int) async throws -> [ProviderSong] {
+        let target = min(max(limit, 1), 100)
+        let response = try await upstreamRequest(
+            "/openapi/kmr/v2/audio_group/author",
+            params: [
+                "author_id": authorID,
+                "area_code": "all",
+                "sort": "1",
+                "page": "\(max(page, 1))",
+                "pagesize": "\(target)",
+                "replace_api_version": "1",
+                "mvdata_need": "1",
+                "show_audio_honor": "1",
+                "show_audio_tag": "1",
+                "replace_need": "1",
+            ],
+            headers: ["kg-tid": "36"]
+        )
+        let rows = Self.deepArrays(
+            response.json,
+            names: ["songs", "songlist", "list", "info", "audio", "data"]
+        )
+        return rows.compactMap(Self.mapCompleteTrack)
+    }
+
+    /// 酷狗移动端歌手歌曲列表，通常比作者接口更完整。
+    private func officialArtistSongs(authorID: String, page: Int, limit: Int) async throws -> [ProviderSong] {
+        let target = min(max(limit, 1), 100)
+        var components = URLComponents(string: "https://mobilecdn.kugou.com/api/v3/singer/song")!
+        components.queryItems = [
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "singerid", value: authorID),
+            URLQueryItem(name: "page", value: "\(max(page, 1))"),
+            URLQueryItem(name: "pagesize", value: "\(target)"),
+            URLQueryItem(name: "sorttype", value: "2"),
+            URLQueryItem(name: "sort", value: "1"),
+            URLQueryItem(name: "with_res_tag", value: "1"),
+            URLQueryItem(name: "identity", value: "3"),
+            URLQueryItem(name: "plat", value: "0"),
+            URLQueryItem(name: "area_code", value: "1"),
+            URLQueryItem(name: "version", value: "9108"),
+        ]
+        guard let url = components.url else { return [] }
+        let json = try await getJSON(url, ua: Self.browserUA)
+        let rows = Self.deepArrays(json, names: ["info", "songs", "songlist", "list", "data"])
+        let songs = rows.compactMap(Self.mapCompleteTrack)
+        if !songs.isEmpty {
+        }
+        return songs
+    }
+
+    /// 老版作者歌曲接口作为分页补充，避免新版接口固定只返回 19 首。
+    private func legacyArtistSongs(authorID: String, page: Int, limit: Int) async throws -> [ProviderSong] {
+        let auth = KugouMusicAuth.shared
+        let clientTime = Int(Date().timeIntervalSince1970)
+        var data: [String: Any] = [
+            "appid": upstreamAppID,
+            "clientver": upstreamClientVersion,
+            "mid": auth.mid,
+            "clienttime": clientTime,
+            "key": upstreamParamsKey("\(clientTime)"),
+            "author_id": authorID,
+            "pagesize": min(max(limit, 1), 100),
+            "page": max(page, 1),
+            "sort": 1,
+            "area_code": "all",
+        ]
+        if !auth.userId.isEmpty {
+            data["userid"] = Int(auth.userId) ?? 0
+            data["kguid"] = Int(auth.userId) ?? 0
+        }
+        if !auth.token.isEmpty { data["token"] = auth.token }
+        let body = try JSONSerialization.data(withJSONObject: data)
+        let bodyString = String(data: body, encoding: .utf8) ?? ""
+        var params = upstreamBaseParams()
+        params["clienttime"] = "\(clientTime)"
+        params["signature"] = upstreamAndroidSignature(params: params, data: bodyString)
+        let response = try await request(
+            "/kmr/v1/audio_group/author",
+            baseURL: "https://openapi.kugou.com",
+            method: "POST",
+            params: params,
+            body: body,
+            headers: upstreamHeaders(extra: [
+                "x-router": "openapi.kugou.com",
+                "kg-tid": "220",
+                "clienttime": "\(clientTime)",
+                "Content-Type": "application/json",
+            ])
+        )
+        let rows = Self.deepArrays(response.json, names: ["songs", "songlist", "list", "info", "audio", "data"])
+        return rows.compactMap(Self.mapCompleteTrack)
+    }
+
+    /// 基于酷狗官方歌曲搜索结果聚合专辑，保留官方专辑名、歌手与封面。
+    func albumSongs(album: ProviderAlbum) async throws -> [ProviderSong] {
+        var albumID = Int64(album.id)
+        if albumID == nil {
+            let candidates = try await searchSongs(keyword: "\(album.artistName) \(album.name)", limit: 100)
+            let ids = Set(candidates.filter {
+                $0.album.trimmingCharacters(in: .whitespacesAndNewlines).localizedCaseInsensitiveCompare(album.name.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame &&
+                !$0.artists.isEmpty && $0.artists.localizedCaseInsensitiveCompare(album.artistName) == .orderedSame
+            }.compactMap { $0.kugouAlbumId.flatMap(Int64.init) })
+            guard ids.count == 1 else { throw ProviderRequestError.unknown("无法确定此专辑的唯一编号，请重新搜索专辑") }
+            albumID = ids.first
+        }
+        guard let albumID, albumID > 0 else { throw ProviderRequestError.unknown("专辑编号无效") }
+        var result: [ProviderSong] = []
+        var seen = Set<String>()
+        for page in 1...100 {
+            let response = try await upstreamRequest("/v1/album_audio/lite", method: "POST",
+                data: ["album_id": albumID, "is_buy": "", "page": page, "pagesize": 30],
+                headers: ["x-router": "openapi.kugou.com", "kg-tid": "255"])
+            guard Self.int(response.json["status"]) == 1,
+                  let data = response.json["data"] as? [String: Any],
+                  let rows = data["songs"] as? [[String: Any]] else {
+                throw ProviderRequestError.unknown("专辑曲目加载失败")
+            }
+            var added = 0
+            for row in rows {
+                guard let song = Self.mapAlbumTrack(row, albumID: String(albumID)),
+                      seen.insert(song.identityKey).inserted else { continue }
+                result.append(song); added += 1
+            }
+            let total = Self.int(data["total"])
+            if rows.count < 30 || (total > 0 && result.count >= total) { return result }
+            guard added > 0 else { throw ProviderRequestError.unknown("专辑分页没有返回新的曲目") }
+        }
+        throw ProviderRequestError.unknown("专辑曲目超出分页范围")
+    }
+
+    static func mapAlbumTrack(_ raw: [String: Any], albumID: String) -> ProviderSong? {
+        guard let base = raw["base"] as? [String: Any], string(base["album_id"]) == albumID,
+              let audio = raw["audio_info"] as? [String: Any] else { return nil }
+        let album = raw["album_info"] as? [String: Any] ?? [:]
+        var flat = raw
+        flat["hash"] = audio["hash_128"] ?? audio["hash"]
+        flat["320hash"] = audio["hash_320"]
+        flat["sqhash"] = audio["hash_flac"]
+        flat["hrhash"] = audio["hash_high"]
+        flat["songname"] = base["audio_name"]
+        flat["singername"] = base["author_name"]
+        flat["album_audio_id"] = base["album_audio_id"]
+        flat["album_id"] = albumID
+        flat["album_name"] = album["album_name"]
+        flat["pic"] = album["cover"]
+        flat["duration"] = audio["duration"]
+        return mapTrack(flat)
+    }
+
+    // MARK: - 评论
+
+    struct KugouCommentPage {
+        let comments: [ProviderSongComment]
+        let total: Int
+    }
+
+    /// 酷狗官方移动评论接口。评论读取不依赖会员权限。
+    func comments(mixSongID: String, hash: String?, page: Int = 1, limit: Int = 30) async throws -> KugouCommentPage {
+        var commentID = mixSongID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if commentID.isEmpty || Int(commentID) == nil {
+            commentID = try await commentAudioID(hash: hash) ?? commentID
+        }
+        guard !commentID.isEmpty else {
+            throw ProviderRequestError.unknown("酷狗评论缺少歌曲 ID")
+        }
+        let params = [
+            "mixsongid": commentID,
+            "need_show_image": "1",
+            "p": "\(max(page, 1))",
+            "pagesize": "\(min(max(limit, 1), 30))",
+            "show_classify": "1",
+            "show_hotword_list": "1",
+            "extdata": "0",
+            "code": "fc4be23b4e972707f36b8a828a93ba8a",
+        ]
+        let json: [String: Any]
+        do {
+            let response = try await gatewayRequest(
+                "/mcomment/v1/cmtlist",
+                baseURL: gateway,
+                method: "POST",
+                params: params,
+                headers: ["x-router": "mcomment.service.kugou.com"]
+            )
+            json = response.json
+        } catch {
+            do {
+                json = try await gatewayCommentJSON(params: params)
+            } catch {
+                json = try await legacyCommentJSON(childrenID: commentID, page: page, limit: limit)
+            }
+        }
+        let parsed = Self.parseComments(json: json, page: page, songName: commentID)
+        if parsed.comments.isEmpty, let legacy = try? await legacyCommentJSON(childrenID: commentID, page: page, limit: limit) {
+            return Self.parseComments(json: legacy, page: page, songName: commentID)
+        }
+        return parsed
+    }
+
+    private func gatewayCommentJSON(params: [String: String]) async throws -> [String: Any] {
+        do {
+            let response = try await gatewayRequest(
+                "/mcomment/v1/cmtlist",
+                baseURL: gateway,
+                method: "GET",
+                params: params,
+                headers: ["x-router": "mcomment.service.kugou.com"]
+            )
+            return response.json
+        } catch {
+            let response = try await gatewayRequest(
+                "/m.comment.service/v1/cmtlist",
+                baseURL: gateway,
+                method: "GET",
+                params: params,
+                headers: ["x-router": "m.comment.service.kugou.com"]
+            )
+            return response.json
+        }
+    }
+
+    private func legacyCommentJSON(childrenID: String, page: Int, limit: Int) async throws -> [String: Any] {
+        var components = URLComponents(string: "http://m.comment.service.kugou.com/index.php")!
+        components.queryItems = [
+            URLQueryItem(name: "r", value: "commentsv2/getCommentWithLike"),
+            URLQueryItem(name: "childrenid", value: childrenID),
+            URLQueryItem(name: "code", value: "fc4be23b4e972707f36b8a828a93ba8a"),
+            URLQueryItem(name: "extdata", value: "0"),
+            URLQueryItem(name: "p", value: "\(max(page, 1))"),
+            URLQueryItem(name: "pagesize", value: "\(min(max(limit, 1), 30))"),
+        ]
+        guard let url = components.url else { throw ProviderRequestError.network }
+        return try await getJSON(url, ua: Self.browserUA)
+    }
+
+    private func commentAudioID(hash: String?) async throws -> String? {
+        guard let hash, !hash.isEmpty else { return nil }
+        var components = URLComponents(string: "https://wwwapi.kugou.com/yy/index.php")!
+        components.queryItems = [
+            URLQueryItem(name: "r", value: "play/getdata"),
+            URLQueryItem(name: "hash", value: hash.uppercased()),
+            URLQueryItem(name: "appid", value: "1014"),
+            URLQueryItem(name: "platid", value: "4"),
+        ]
+        guard let url = components.url else { return nil }
+        let json = try await getJSON(url, ua: Self.browserUA)
+        let value = Self.deepString(json, names: ["album_audio_id", "audio_id", "mixsongid", "songid", "id"])
+        return value.isEmpty ? nil : value
+    }
+
+    private static func parseComments(json: [String: Any], page: Int, songName: String) -> KugouCommentPage {
+        let rows = Self.deepArrays(
+            json,
+            names: ["commentlist", "comments", "list", "comment", "hot_comment", "hot_comments"]
+        )
+        var seen = Set<Int>()
+        let comments = rows.compactMap { raw -> ProviderSongComment? in
+            let rawID = Self.string(raw["commentid"] ?? raw["comment_id"] ?? raw["id"] ?? raw["cid"])
+            let content = Self.clean(Self.string(
+                raw["content"] ?? raw["comment_content"] ?? raw["commentContent"] ?? raw["text"]
+            ))
+            guard !content.isEmpty else { return nil }
+            let nickname = Self.clean(Self.string(
+                raw["nick"] ?? raw["nickname"] ?? raw["username"] ?? raw["user_name"] ?? raw["author"]
+            ))
+            let avatar = Self.string(
+                raw["avatarurl"] ?? raw["avatar_url"] ?? raw["avatar"] ?? raw["user_pic"] ?? raw["headurl"]
+            )
+            let timestamp = Self.double(
+                raw["addtime"] ?? raw["add_time"] ?? raw["time"] ?? raw["timestamp"] ?? raw["created_at"]
+            )
+            let seconds = timestamp > 10_000_000_000 ? timestamp / 1000 : timestamp
+            let id = rawID.isEmpty ? abs(content.hashValue) : abs(rawID.hashValue)
+            guard seen.insert(id).inserted else { return nil }
+            return ProviderSongComment(
+                id: id,
+                content: content,
+                nickname: nickname.isEmpty ? "酷狗用户" : nickname,
+                avatarURL: avatar.isEmpty ? nil : URL(string: avatar),
+                time: seconds > 0 ? Date(timeIntervalSince1970: seconds) : Date(),
+                likedCount: Self.int(raw["praisenum"] ?? raw["like_count"] ?? raw["liked_count"] ?? raw["likes"]),
+                isHot: page == 1
+            )
+        }
+        let total = Self.deepInt(json, names: ["total", "commenttotal", "comment_total", "count"])
+        return KugouCommentPage(comments: comments, total: total)
+    }
+
+    // MARK: - 最近播放 / 听歌排行 / 云盘
+
+    struct HistoryEntry {
+        let song: ProviderSong
+        let playedAt: Date
+    }
+    struct ListeningEntry {
+        let song: ProviderSong
+        let count: Int
+    }
+    struct CloudLibrary {
+        let songs: [ProviderSong]
+        let usedBytes: Int64?
+        let maxBytes: Int64?
+    }
+
+    func recentSongPlays(limit: Int = 500) async throws -> [HistoryEntry] {
+        let identity = try libraryIdentity()
+        let target = min(max(limit, 1), 500)
+        var entries: [HistoryEntry] = []
+        var seenSongs = Set<String>(), cursors = Set<String>()
+        var cursor: String?
+        for _ in 0..<20 {
+            try Task.checkCancellation()
+            var body: [String: Any] = ["userid": Int64(identity.uid) ?? 0, "token": identity.token,
+                                      "source_classify": "app", "to_subdivide_sr": 1]
+            if let cursor { body["bp"] = cursor }
+            let json = try await libraryRequest("/playhistory/v1/get_songs", data: body)
+            let data = json["data"] as! [String: Any]
+            guard let rows = data["songs"] as? [[String: Any]] else { throw ProviderRequestError.unknown("酷狗历史记录格式无法识别") }
+            for row in rows {
+                guard var info = row["info"] as? [String: Any] else { continue }
+                if info["mixsongid"] == nil { info["mixsongid"] = row["mxid"] }
+                guard let song = Self.mapAccountSong(info),
+                      let hash = song.kugouHash, seenSongs.insert(hash.lowercased()).inserted else { continue }
+                let time = Self.double(row["ot"])
+                guard time > 0 else { continue }
+                entries.append(.init(song: song, playedAt: Date(timeIntervalSince1970: time > 10_000_000_000 ? time / 1000 : time)))
+            }
+            if entries.count >= target || Self.int(data["has_more"]) != 1 { break }
+            let next = Self.string(data["bp"])
+            guard !rows.isEmpty, !next.isEmpty, cursors.insert(next).inserted else { break }
+            cursor = next
+        }
+        return Array(entries.sorted { $0.playedAt > $1.playedAt }.prefix(target))
+    }
+
+    func listeningRanking(week: Bool) async throws -> [ListeningEntry] {
+        let identity = try libraryIdentity()
+        let timestamp = Int(Date().timeIntervalSince1970)
+        let message = try JSONSerialization.data(withJSONObject: ["clienttime": timestamp, "token": identity.token], options: [.sortedKeys])
+        guard let encrypted = Self.rsaEncryptRaw(message, publicKeyBase64: rsaPublicKeyBase64) else { throw ProviderRequestError.network }
+        let json = try await libraryRequest("/v2/get_list", baseURL: "https://listenservice.kugou.com",
+            params: ["clienttime": String(timestamp), "plat": "0"],
+            data: ["t_userid": identity.uid, "userid": identity.uid, "list_type": week ? 0 : 1,
+                   "area_code": 1, "cover": 2, "p": encrypted.kgHexString.uppercased()])
+        let data = json["data"] as! [String: Any]
+        guard let rows = data["lists"] as? [[String: Any]] else { throw ProviderRequestError.unknown("酷狗听歌排行格式无法识别") }
+        var seen = Set<String>()
+        return rows.compactMap { row in
+            guard let song = Self.mapAccountSong(row), let hash = song.kugouHash,
+                  seen.insert(hash.lowercased()).inserted else { return nil }
+            return ListeningEntry(song: song, count: max(0, Self.int(row["listen_count"])))
+        }
+    }
+
+    func cloudLibrary() async throws -> CloudLibrary {
+        let identity = try libraryIdentity()
+        var songs: [ProviderSong] = [], seen = Set<String>()
+        var used: Int64?, maximum: Int64?
+        for page in 1...100 {
+            try Task.checkCancellation()
+            let decoded = try await cloudServiceRequest("/v1/get_list", payload: ["page": page, "pagesize": 100, "getkmr": 1],
+                                                        uid: Int64(identity.uid) ?? 0, identity: identity)
+            try Self.validateLibraryResponse(decoded)
+            let data = decoded["data"] as! [String: Any]
+            used = Int64(Self.string(data["used_size"]))
+            maximum = Int64(Self.string(data["max_size"]))
+            let rows: [[String: Any]]
+            if let list = data["list"] as? [[String: Any]] { rows = list }
+            else if Self.int(data["list_count"]) == 0 { rows = [] }
+            else { throw ProviderRequestError.unknown("酷狗云盘列表格式无法识别") }
+            let previousCount = songs.count
+            for row in rows {
+                guard let song = Self.mapCloudSong(row, ownerID: identity.uid),
+                      let hash = song.kugouHash, seen.insert(hash.lowercased()).inserted else { continue }
+                songs.append(song)
+            }
+            if rows.count < 100 || page * 100 >= Self.int(data["list_count"]) { break }
+            guard songs.count > previousCount else { throw ProviderRequestError.unknown("酷狗云盘分页未继续，请重试") }
+            if page == 100 { throw ProviderRequestError.unknown("云盘歌曲过多，暂无法完整载入") }
+        }
+        return CloudLibrary(songs: songs, usedBytes: used, maxBytes: maximum)
+    }
+
+    func userCloudURL(song: ProviderSong) async throws -> String {
+        let identity = try libraryIdentity()
+        guard let cloud = song.kugouCloud, cloud.ownerID == identity.uid, let hash = song.kugouHash else { throw MusicProviderError.missingTrack }
+        let lower = hash.lowercased()
+        let json = try await libraryRequest("/bsstrackercdngz/v2/query_musicclound_url", method: "GET", params: [
+            "hash": lower, "ssa_flag": "is_fromtrack", "version": "20102", "ssl": "1", "pid": "20026",
+            "album_audio_id": song.kugouAlbumAudioId ?? "0", "audio_id": cloud.audioID,
+            "kv_id": "2", "key": "musicclound\(lower)20026ebd1ac3134c880bda6a2194537843caa0162e2e7".kgMD5Hex,
+            "bucket": "musicclound", "name": cloud.name, "with_res_tag": "0"])
+        let data = json["data"] as! [String: Any]
+        let address = Self.string(data["url"] ?? data["backup_url"])
+        guard let url = URL(string: address), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { throw OfflineAudioError.unavailable }
+        return address
+    }
+
+    /// mcloudservice 请求：AES-CBC 加密请求体，RSA 信封携带 AES 口令与账号凭证。
+    private func cloudServiceRequest(_ path: String, payload: [String: Any], uid: Any,
+                                     identity: (credentials: [String: String], uid: String, token: String)) async throws -> [String: Any] {
+        guard let password = Self.randomLower(6),
+              let body = Self.aesCBCEncrypt(try JSONSerialization.data(withJSONObject: payload), password: password),
+              let envelope = Self.rsaEncryptPKCS1(try JSONSerialization.data(withJSONObject: ["aes": password, "uid": uid, "token": identity.token]), publicKeyBase64: rsaPublicKeyBase64) else { throw ProviderRequestError.network }
+        let timestamp = String(Int(Date().timeIntervalSince1970))
+        let response = try await request(path, baseURL: "https://mcloudservice.kugou.com", method: "POST",
+            params: ["clienttime": timestamp, "mid": identity.credentials["KUGOU_API_MID"] ?? "-",
+                     "key": "\(appid)\(androidSignKey)\(clientver)\(timestamp)".kgMD5Hex,
+                     "clientver": clientver, "appid": appid, "p": envelope.kgHexString.uppercased()], body: body,
+            headers: ["User-Agent": androidUA, "Content-Type": "application/octet-stream"])
+        return Self.aesCBCDecrypt(response.rawData, password: password).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? response.json
+    }
+
+    static func mapAccountSong(_ raw: [String: Any]) -> ProviderSong? {
+        var normalized = raw
+        if raw["listen_count"] != nil, raw["songname"] == nil {
+            let name = string(raw["name"]), artist = string(raw["singername"])
+            let prefix = artist + " - "
+            if !artist.isEmpty, name.hasPrefix(prefix) { normalized["songname"] = String(name.dropFirst(prefix.count)) }
+        }
+        if let album = raw["albuminfo"] as? [String: Any] { normalized["album_name"] = album["name"]; normalized["album_id"] = album["id"] }
+        guard let song = mapTrack(normalized) else { return nil }
+        let duration = (raw["duration"] ?? raw["timelen"]).map { double($0) / 1000 } ?? song.duration
+        return ProviderSong(id: song.id, name: song.name, artists: song.artists, album: song.album, coverURL: song.coverURL,
+            duration: duration, source: .kugou, kugouHash: song.kugouHash, kugouAlbumAudioId: song.kugouAlbumAudioId,
+            kugouMixSongID: song.kugouMixSongID, kugouAlbumId: song.kugouAlbumId, kugouQualityHashes: song.kugouQualityHashes, fee: song.fee)
+    }
+
+    static func mapCloudSong(_ raw: [String: Any], ownerID: String) -> ProviderSong? {
+        var row = raw
+        let album = raw["album_info"] as? [String: Any] ?? [:]
+        row["album_name"] = album["album_name"]; row["album_id"] = album["album_id"]
+        row["sizable_cover"] = album["sizable_cover"]
+        row["hash"] = raw["hash"] ?? raw["hash_std"]
+        let name = string(raw["name"] ?? raw["audio_name"])
+        let ext = (name as NSString).pathExtension.lowercased()
+        row["name"] = ["mp3", "flac", "ape", "wav", "aac", "m4a", "ogg", "wma", "opus"].contains(ext) ? (name as NSString).deletingPathExtension : name
+        if let authors = raw["authors"] as? [[String: Any]], !authors.isEmpty {
+            row["singername"] = authors.map { string($0["author_name"]) }.filter { !$0.isEmpty }.joined(separator: " / ")
+        }
+        guard let song = mapAccountSong(row) else { return nil }
+        return ProviderSong(id: song.id, name: song.name, artists: song.artists, album: song.album, coverURL: song.coverURL,
+            duration: song.duration, source: .kugou, kugouHash: song.kugouHash, kugouAlbumAudioId: song.kugouAlbumAudioId,
+            kugouAlbumId: song.kugouAlbumId, kugouCloud: .init(ownerID: ownerID, fileID: string(raw["kv_id"]),
+                audioID: string(raw["audio_id"]), name: name, byteCount: Int64(string(raw["size"])) ?? 0))
+    }
+
+    // MARK: - 关注歌手
+
+    /// `cryptoAesEncrypt`: key = MD5(random 16 lowercase), IV = key's last 16 chars, hex output.
+    static func followEnvelope(_ object: [String: Any], tempKey: String) -> (params: String, key: String)? {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
+        let key = tempKey.kgMD5Hex
+        guard let encrypted = crypt(data, op: CCOperation(kCCEncrypt), key: Data(key.utf8),
+                                    iv: Data(key.suffix(16).utf8), keySize: kCCKeySizeAES256) else { return nil }
+        return (encrypted.kgHexString, tempKey)
+    }
+
+    // Uses the account's 3116 identity, matching the RSA key the payload is encrypted with.
+    func setFollowed(singerID: Int, follow: Bool) async throws {
+        let identity = try libraryIdentity()
+        guard singerID > 0, let tempKey = Self.randomLower(16),
+              let envelope = Self.followEnvelope(["singerid": singerID, "token": identity.token], tempKey: tempKey) else {
+            throw MusicProviderError.missingTrack
+        }
+        let clientTime = Int(Date().timeIntervalSince1970)
+        let portrait = try JSONSerialization.data(withJSONObject: ["clienttime": clientTime, "key": envelope.key], options: [.sortedKeys])
+        guard let rsa = Self.rsaEncryptPKCS1(portrait, publicKeyBase64: rsaPublicKeyBase64) else { throw ProviderRequestError.network }
+        _ = try await libraryRequest("/followservice/v3/\(follow ? "follow_singer" : "unfollow_singer")",
+            params: ["clienttime": String(clientTime)],
+            data: ["plat": 0, "userid": Int(identity.uid) ?? 0, "singerid": singerID, "source": 7,
+                   "p": rsa.kgHexString, "params": envelope.params], requiresData: false)
     }
 }
 

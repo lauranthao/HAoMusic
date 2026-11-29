@@ -724,4 +724,56 @@ final class BodianMusicAPI {
         guard let id = idString(item["id"]) else { return nil }
         return ProviderArtist(id: id, name: string(item["name"]), coverURL: coverURL(item["pic"]), source: .bodian)
     }
+
+    // MARK: - 专辑 / 歌手详情
+
+    func albumDetail(_ id: String) async throws -> (album: ProviderAlbum?, artist: ProviderArtist?, description: String, songs: [ProviderSong]) {
+        async let info = data("service/album/\(id)")
+        async let rows = allPages("service/album/music/\(id)", field: "resultList", firstPage: 0)
+        let (metadata, tracks) = try await (try? info, rows)
+        let album = (metadata?["albumInfo"] as? [String: Any]) ?? metadata
+        let artist = album.flatMap { item -> ProviderArtist? in
+            let id = Self.idString(item["artistId"]) ?? ""
+            let name = Self.string(item["artist"])
+            return id.isEmpty || name.isEmpty ? nil : ProviderArtist(id: id, name: name, coverURL: Self.coverURL(item["artistPic"]), source: .bodian)
+        }
+        return (album.flatMap(Self.album), artist, Self.string(album?["info"]), tracks.compactMap(Self.song))
+    }
+
+    func artistDetail(_ id: String) async throws -> (artist: ProviderArtist?, description: String, songs: [ProviderSong]) {
+        async let info = data("service/artist/\(id)")
+        async let page = data("service/artist/music/\(id)", Self.page(limit: 100, offset: 0, firstPage: 0))
+        let (metadata, songs) = try await (try? info, page)
+        let artist = (metadata?["artistInfo"] as? [String: Any]).flatMap(Self.artist)
+        let rows = songs["resultList"] as? [[String: Any]] ?? []
+        return (artist, Self.string((metadata?["artistInfo"] as? [String: Any])?["desc"]), rows.compactMap(Self.song))
+    }
+
+    func artistSongs(_ id: String, limit: Int, offset: Int) async throws -> (songs: [ProviderSong], hasMore: Bool) {
+        let data = try await data("service/artist/music/\(id)", Self.page(limit: limit, offset: offset, firstPage: 0))
+        let rows = data["resultList"] as? [[String: Any]] ?? []
+        let total = Self.int(data["total"])
+        let end = (offset / min(max(limit, 1), 100) + 1) * min(max(limit, 1), 100)
+        return (rows.compactMap(Self.song), !rows.isEmpty && (total.map { end < $0 } ?? (rows.count == limit)))
+    }
+
+    func artistAlbums(_ id: String, limit: Int, offset: Int) async throws -> (albums: [ProviderAlbum], hasMore: Bool) {
+        let data = try await data("service/artist/album/\(id)", Self.page(limit: limit, offset: offset, firstPage: 0))
+        let rows = data["resultList"] as? [[String: Any]] ?? []
+        let total = Self.int(data["total"])
+        let end = (offset / min(max(limit, 1), 100) + 1) * min(max(limit, 1), 100)
+        return (rows.compactMap(Self.album), !rows.isEmpty && (total.map { end < $0 } ?? (rows.count == limit)))
+    }
+
+    // MARK: - 歌单写操作
+
+    /// Only lists the current account owns (its own lists and 「我喜欢」) accept edits.
+    /// Uses the pre-existing private `updatePlaylist` (also backing `setLiked`).
+    func editPlaylist(_ playlistID: String, musicIDs: [String], adding: Bool) async throws {
+        let uid = try requireAccount()
+        let own = try await data("service/playlist/userCreate", [("userId", uid), ("fromUid", uid)])
+        let owned = (own["playLists"] as? [[String: Any]] ?? []).contains { Self.idString($0["id"]) == playlistID }
+        if !owned, try await favoritesPlaylist()?.bodian?.playlistID != playlistID { throw MusicProviderError.unsupported }
+        try await updatePlaylist(playlistID, musicIDs: musicIDs, remove: !adding)
+    }
 }

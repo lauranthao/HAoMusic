@@ -138,16 +138,27 @@ struct ArtistDetailView: View {
             let response = try await MusicAPI.artist(id: artistID)
             artist = response.artist
             hotSongs = response.hotSongs
-            isFollowed = response.artist.followed
+            isFollowed = response.artist.followed || account.likedArtists.contains { $0.id == artistID }
             isLoading = false
+
+            if account.provider == .qq, account.isLoggedIn {
+                if let followed = try? await PlatformMusicAPI.shared.qqArtistFollowed(id: artistID) {
+                    isFollowed = followed
+                }
+            } else if account.isLoggedIn {
+                await account.refreshSublists()
+                isFollowed = account.likedArtists.contains {
+                    $0.id == artistID || (account.provider == .kugou && $0.name == response.artist.name)
+                } || response.artist.followed
+            }
 
             if let result = try? await MusicAPI.artistAlbums(id: artistID, limit: 60) {
                 albums = result.hotAlbums.filter { $0.size > 1 }
                 epsAndSingles = result.hotAlbums.filter { $0.size <= 1 }
             }
-            if account.isLoggedIn {
+            if account.isLoggedIn && account.provider.supports(.similarArtists) {
                 similar = (try? await MusicAPI.similarArtists(id: artistID)) ?? []
-            }
+            } else { similar = [] }
         } catch {
             isLoading = false
             errorMessage = error.localizedDescription
@@ -423,11 +434,20 @@ struct ArtistSectionView: View {
         do {
             switch section {
             case .songs:
-                let result = try await MusicAPI.artist(id: artistID)
-                try Task.checkCancellation()
-                artistName = result.artist.name
-                songs = result.hotSongs
-                hasMore = false
+                if MusicProviderContext.shared.current == .qishui {
+                    let page = try await PlatformMusicAPI.shared.qishuiArtistTracks(id: artistID, limit: 50, offset: offset)
+                    try Task.checkCancellation()
+                    artistName = page.name
+                    songs += page.tracks
+                    offset += page.tracks.count
+                    hasMore = page.hasMore && !page.tracks.isEmpty
+                } else {
+                    let result = try await MusicAPI.artist(id: artistID)
+                    try Task.checkCancellation()
+                    artistName = result.artist.name
+                    songs = result.hotSongs
+                    hasMore = false
+                }
             case .similar:
                 let result = try await MusicAPI.similarArtists(id: artistID)
                 try Task.checkCancellation()

@@ -113,13 +113,13 @@ actor OfflineMetadataStore {
     private func fetchArtwork(track: Track) async -> (URL, Data)? {
         guard let original = track.album.picUrl.flatMap(URL.init(string:)),
               let url = track.album.picUrl?.resizedImageURL(640),
-              let (data, response) = try? await URLSession.shared.data(from: url),
+              let (data, response) = try? await URLSession.shared.data(from: url.imageSourceURL),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
         return (original, data)
     }
 
     private func artworkURL(_ url: URL, scope: String) -> URL {
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        var components = URLComponents(url: url.imageSourceURL, resolvingAgainstBaseURL: false)
         let queryItems = components?.queryItems?.filter { $0.name != "param" }
         components?.queryItems = queryItems
         if components?.queryItems?.isEmpty == true { components?.queryItems = nil }

@@ -18,6 +18,7 @@ enum QishuiError: LocalizedError {
     case unavailable
     case signerFailed
     case noLyric
+    case invalidPlaylistName
     case loginRejected(code: Int, detail: String)
 
     var errorDescription: String? {
@@ -38,6 +39,8 @@ enum QishuiError: LocalizedError {
             return "汽水音乐请求签名失败，请检查签名服务、访问令牌和设备参数"
         case .noLyric:
             return "汽水音乐没有这首歌的歌词"
+        case .invalidPlaylistName:
+            return "歌单名称需为 1–30 个字"
         case .unavailable:
             return "汽水音乐当前未提供可用的完整音频"
         }
@@ -1173,5 +1176,308 @@ final class QishuiMusicAPI: ObservableObject {
         let stored = accountCookies(cookieDictionary(credentials["cookie"] ?? ""))
         if !stored.isEmpty { return cookieHeader(stored) }
         return validSessionID(credentials["sessionid"] ?? "") ? "sessionid=\(credentials["sessionid"] ?? "");" : ""
+    }
+
+    // MARK: - 歌单创建 / 收藏
+
+    // Protocol: libresoda playlist_edit.rs, 0c6f4df; see qishui-integration.md.
+    func createPlaylist(name: String, isPrivate: Bool) async throws -> ProviderPlaylist {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.unicodeScalars.count <= 30 else { throw QishuiError.invalidPlaylistName }
+        let body = try await signedPCPost(path: "/luna/pc/me/playlist", payload: ["name": name, "is_private": isPrivate])
+        let data = body["data"] as? [String: Any] ?? [:]
+        var fields = (data["playlist"] ?? body["playlist"]) as? [String: Any] ?? [:]
+        // Success can omit status_code. Require the returned ID before
+        // publishing the playlist, and keep it as a string.
+        let ids = [fields["id"], data["playlist_id"], data["id"], body["playlist_id"]]
+        guard let id = ids.lazy.map({ Self.string($0).trimmingCharacters(in: .whitespacesAndNewlines) })
+            .first(where: { !$0.isEmpty && $0 != "0" }) else { throw QishuiError.invalidResponse }
+        fields["id"] = id
+        if Self.string(fields["name"]).isEmpty { fields["name"] = name }
+        guard var playlist = Self.playlist(fields) else { throw QishuiError.invalidResponse }
+        playlist.ownerID = userID
+        playlist.isOwned = true
+        return playlist
+    }
+
+    enum CollectionKind: String { case playlist, album, artist }
+
+    func setCollection(_ kind: CollectionKind, id: String, saved: Bool) async throws {
+        guard !id.isEmpty else { throw MusicProviderError.missingTrack }
+        try await writeCollection(kind.rawValue, payload: ["\(kind.rawValue)_ids": [id]], save: saved)
+    }
+
+    func collectionItems(_ kind: CollectionKind) async throws -> [[String: Any]] {
+        guard isLoggedIn else { throw QishuiError.expiredLogin }
+        let account = credentials
+        let key = kind.rawValue
+        let path = kind == .artist ? "/luna/me/collection/artist" : "/luna/me/collection/mixed"
+        var query = ["aid": "386088", "app_name": "luna_pc", "device_platform": "windows",
+                     "version_code": "30030000", "cursor": "", "count": "100"]
+        if kind != .artist { query["item_types"] = key }
+        var items: [[String: Any]] = [], ids = Set<String>(), cursors = Set<String>()
+        repeat {
+            let body: [String: Any]
+            do {
+                body = try await send(host: .pc, path: path, query: query, cookie: Self.accountCookie(account),
+                                      userAgent: "LunaPC/3.3.0(359450208)", protectsAccount: true).0
+            } catch QishuiError.business(1000016) {
+                throw QishuiError.expiredLogin
+            }
+            try Task.checkCancellation()
+            guard isCurrentSession(account) else { throw CancellationError() }
+            let hasMore = Self.boolean(body["has_more"])
+            let rows = kind == .artist ? body["artists"] ?? body["artist_collections"] : body["mixed_collections"]
+            if let rows = rows as? [[String: Any]] {
+                for row in rows {
+                    guard let item = row[key] as? [String: Any] ?? (kind == .artist ? row : nil) else { continue }
+                    let id = Self.string(item["id"])
+                    if !id.isEmpty, ids.insert(id).inserted { items.append(item) }
+                }
+            } else if rows != nil || hasMore || (body["status_info"] == nil && Self.string(body["status_code"]) != "0") {
+                throw QishuiError.invalidResponse
+            }
+            if !hasMore { return items }
+            let cursor = Self.string(body["next_cursor"])
+            guard !cursor.isEmpty, cursors.insert(cursor).inserted, cursors.count < 200 else { throw QishuiError.invalidResponse }
+            query["cursor"] = cursor
+        } while true
+    }
+
+    // MARK: - 歌单写操作
+
+    /// Successful PC writes may omit `status_code` and only return `status_info`.
+    nonisolated static func mutationSucceeded(_ body: [String: Any]) -> Bool {
+        if let code = body["status_code"] { return (code as? NSNumber)?.intValue == 0 || (code as? String) == "0" }
+        return body["status_info"] is [String: Any]
+    }
+
+    private func mutate(_ path: String, payload: [String: Any]) async throws {
+        let body = try await signedPCPost(path: path, payload: payload)
+        guard Self.mutationSucceeded(body) else { throw QishuiError.invalidResponse }
+    }
+
+    nonisolated static func playlistMediaPayload(playlistID: String, trackIDs: [String]) throws -> [String: Any] {
+        let playlistID = playlistID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ids = trackIDs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !playlistID.isEmpty, !ids.isEmpty, ids.count == trackIDs.count else { throw MusicProviderError.missingTrack }
+        return ["playlist_id": playlistID, "media": ids.map { ["id": $0, "type": "track"] }]
+    }
+
+    func deletePlaylist(id: String) async throws {
+        let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { throw MusicProviderError.missingTrack }
+        try await mutate("/luna/pc/me/playlist/delete", payload: ["playlist_ids": [id]])
+    }
+
+    /// Returns the name the client should display. Name rules match creation.
+    /// No UI in HAo calls rename yet; ported for completeness of the edit API.
+    func renamePlaylist(id: String, name: String) async throws -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.unicodeScalars.count <= 30 else { throw QishuiError.invalidPlaylistName }
+        let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty else { throw MusicProviderError.missingTrack }
+        let body = try await signedPCPost(path: "/luna/pc/me/playlist/update", payload: ["playlist_id": id, "name": name])
+        guard Self.mutationSucceeded(body) else { throw QishuiError.invalidResponse }
+        let returned = Self.string((body["playlist"] as? [String: Any])?["name"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return returned.isEmpty ? name : returned
+    }
+
+    func appendPlaylistTracks(playlistID: String, trackIDs: [String]) async throws {
+        try await mutate("/luna/pc/me/playlist/media/append",
+                         payload: try Self.playlistMediaPayload(playlistID: playlistID, trackIDs: trackIDs))
+    }
+
+    func deletePlaylistTracks(playlistID: String, trackIDs: [String]) async throws {
+        try await mutate("/luna/pc/me/playlist/media/delete",
+                         payload: try Self.playlistMediaPayload(playlistID: playlistID, trackIDs: trackIDs))
+    }
+
+    // MARK: - 最近播放
+
+    private static let historyPath = "/luna/pc/me/recently-played-media"
+
+    func recentSongPlays(limit: Int) async throws -> [(song: ProviderSong, playedAt: Date)] {
+        guard isLoggedIn else { throw QishuiError.expiredLogin }
+        guard limit > 0 else { return [] }
+        let account = credentials
+        let ticket = MusicProviderContext.shared.ticket
+        var cursor = ""
+        var cursors = Set<String>()
+        var seen = Set<String>()
+        var entries: [(song: ProviderSong, playedAt: Date)] = []
+        repeat {
+            guard cursors.count < 20, cursors.insert(cursor).inserted else { throw QishuiError.invalidResponse }
+            let body = try await historyRequest(account: account, query: [
+                "cursor": cursor, "count": String(min(50, limit)), "media_type": "track", "scene": ""
+            ])
+            try MusicProviderContext.shared.check(ticket)
+            guard isCurrentSession(account) else { throw CancellationError() }
+            guard let rows = body["media"] as? [[String: Any]] else {
+                // The service omits default-valued fields, including an empty media list.
+                if body["media"] == nil, Self.number(body["total_num"]) == 0,
+                   Self.string(body["next_cursor"]).isEmpty, !Self.boolean(body["has_more"]),
+                   body["status_info"] is [String: Any] || Self.string(body["status_code"]) == "0" {
+                    return entries
+                }
+                throw QishuiError.invalidResponse
+            }
+            for row in rows {
+                let time = Self.number(row["play_start_timestamp"])
+                guard time.isFinite, time > 0, time < 100_000_000_000_000,
+                      let song = Self.song(Self.trackEntity(row)), let id = song.qishui?.trackID,
+                      seen.insert(id).inserted else { continue }
+                entries.append((song, Date(timeIntervalSince1970: time > 10_000_000_000 ? time / 1_000 : time)))
+                if entries.count == limit { return entries }
+            }
+            if !Self.boolean(body["has_more"]) { return entries }
+            cursor = Self.string(body["next_cursor"])
+            guard !cursor.isEmpty else { throw QishuiError.invalidResponse }
+        } while true
+    }
+
+    private func historyRequest(account: [String: String], query: [String: String] = [:],
+                                payload: [String: Any]? = nil) async throws -> [String: Any] {
+        let parameters = query.merging([
+            "aid": "386088", "iid": "27960026095955", "version_code": "30030000", "device_platform": "windows"
+        ]) { first, _ in first }
+        do {
+            return try await send(host: .pc, path: Self.historyPath, query: parameters, payload: payload,
+                                  cookie: Self.accountCookie(account),
+                                  userAgent: "LunaPC/3.3.0(359450208)", protectsAccount: true).0
+        } catch QishuiError.business(1000016) {
+            throw QishuiError.expiredLogin
+        }
+    }
+
+    // MARK: - 评论
+
+    private struct CommentPage { var items: [[String: Any]] = []; var cursor = ""; var more = true; var seen: Set<String> = []; var cursors: Set<String> = []; var total = 0 }
+    private var commentPages: [String: CommentPage] = [:]
+
+    /// HAo has no comment-sort type; the first page reads hot comments,
+    /// later pages read latest (Coda's `PlatformMusicAPI.comments` picks the
+    /// same two sorts by offset).
+    func comments(trackID: String, offset: Int, limit: Int) async throws -> SongCommentsPage {
+        let revision = MusicProviderContext.shared.ticket
+        let key = "\(revision):\(trackID):\(offset == 0 ? "hot" : "latest")"
+        var page = offset == 0 ? CommentPage() : commentPages[key] ?? CommentPage()
+        while page.items.count < offset + limit, page.more {
+            guard page.cursors.count < 200, page.cursors.insert(page.cursor).inserted else { throw QishuiError.invalidResponse }
+            let body = try await request(host: .pc, path: "/luna/pc/comments", query: [
+                "aid": "386088", "group_id": trackID, "group_type": "0", "count": "20",
+                "cursor": page.cursor, "sort_type": offset == 0 ? "hot" : "time", "image_strategy": "2"
+            ])
+            let total = Int(Self.string(body["count"]))
+            let hasMore = Self.boolean(body["has_more"])
+            let items: [[String: Any]]
+            if let comments = body["comments"] as? [[String: Any]] { items = comments }
+            else if body["comments"] == nil, total == 0, !hasMore { items = [] }
+            else { throw QishuiError.invalidResponse }
+            for item in items {
+                let id = Self.string(item["id"])
+                if !id.isEmpty, page.seen.insert(id).inserted { page.items.append(Self.comment(item)) }
+            }
+            page.total = total ?? page.total
+            let next = Self.string(body["cursor"])
+            guard !hasMore || (!next.isEmpty && !page.cursors.contains(next)) else { throw QishuiError.invalidResponse }
+            page.more = hasMore
+            page.cursor = next
+            try MusicProviderContext.shared.check(revision)
+        }
+        try MusicProviderContext.shared.check(revision)
+        if commentPages.count > 30 { commentPages = [:] }
+        commentPages[key] = page
+        let items = Array(page.items.dropFirst(offset).prefix(limit))
+        return try PlatformMusicAPI.decode(SongCommentsPage.self, ["comments": items, "hotComments": items, "total": max(page.total, page.items.count), "more": page.more || page.items.count > offset + items.count])
+    }
+
+    static func comment(_ item: [String: Any]) -> [String: Any] {
+        let user = item["user"] as? [String: Any] ?? [:]
+        let nickname = string(user["nickname"])
+        // Coda uses `PlatformMusicAPI.identifier` here (a negative stable id),
+        // but HAo's `SongComment` decoder rejects `commentId <= 0` (Coda's
+        // decoder has no such guard), so use the raw numeric id instead.
+        let rawID = string(item["id"])
+        let commentID = Int(rawID) ?? abs(rawID.hashValue)
+        return [
+            "commentId": commentID,
+            "content": string(item["content"]), "time": number(item["time_created"]) * 1000,
+            "likedCount": Int(string(item["count_digged"])) ?? 0, "liked": boolean(item["user_digged"]),
+            "user": [
+                "userId": PlatformMusicAPI.identifier(provider: .qishui, kind: "user", value: string(user["id"])),
+                "nickname": nickname.isEmpty ? "汽水音乐用户" : nickname,
+                "avatarUrl": imageURL(user["thumb_avatar_url"] ?? user["medium_avatar_url"])
+            ]
+        ]
+    }
+
+    // MARK: - 歌手 / 专辑详情
+
+    func artistDetail(_ id: String) async throws -> (ProviderArtist?, [ProviderSong]) {
+        guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else { throw QishuiError.unavailable }
+        let limit = 50
+        async let page = try? artistContent(id, kind: .tracks, limit: limit, offset: 0)
+        let body = try await send(host: .pc, path: "/luna/pc/artists/\(id)", query: ["aid": "386088"],
+                                  cookie: Self.accountCookie(credentials),
+                                  userAgent: "LunaPC/3.3.0(359450208)", protectsAccount: true).0
+        let tracks = body["hot_tracks"] as? [[String: Any]] ?? []
+        let metadata = (body["artist_info"] as? [String: Any]).flatMap(Self.artistMetadata)
+        guard metadata != nil || body["hot_tracks"] != nil else { throw QishuiError.invalidResponse }
+        let additionalTracks = await page?.items ?? []
+        try Task.checkCancellation()
+        var seen = Set<Int>()
+        let songs = (tracks + additionalTracks).compactMap(Self.song).filter { seen.insert($0.id).inserted }
+        return (metadata, Array(songs.prefix(limit)))
+    }
+
+    enum ArtistContent: String {
+        case tracks, albums
+    }
+
+    private var artistPages: [String: CursorPage] = [:]
+
+    func artistContent(_ id: String, kind: ArtistContent, limit: Int, offset: Int) async throws -> (items: [[String: Any]], hasMore: Bool) {
+        guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else { throw QishuiError.unavailable }
+        let revision = MusicProviderContext.shared.ticket
+        let key = "\(revision):\(id):\(kind.rawValue)"
+        var page = offset == 0 ? CursorPage(cursor: "") : artistPages[key] ?? CursorPage(cursor: "")
+        while page.resources.count < offset + limit, page.more {
+            guard page.cursors.count < 200, page.cursors.insert(page.cursor).inserted else { throw QishuiError.invalidResponse }
+            let body = try await send(host: .pc, path: "/luna/pc/artists/\(id)/\(kind.rawValue)",
+                query: ["aid": "386088", "cursor": page.cursor, "count": String(min(100, max(1, limit)))],
+                cookie: Self.accountCookie(credentials),
+                userAgent: "LunaPC/3.3.0(359450208)", protectsAccount: true).0
+            try MusicProviderContext.shared.check(revision)
+            let items = body[kind.rawValue] as? [[String: Any]] ?? []
+            for item in items {
+                let id = Self.string(item["id"])
+                if !id.isEmpty, page.seen.insert(id).inserted { page.resources.append(item) }
+            }
+            let next = Self.string(body["next_cursor"])
+            page.more = !items.isEmpty && !next.isEmpty && !page.cursors.contains(next)
+                && (body["has_more"].map(Self.boolean) ?? true)
+            page.cursor = next
+        }
+        try MusicProviderContext.shared.check(revision)
+        if artistPages.count > 30 { artistPages.removeAll() }
+        artistPages[key] = page
+        return (Array(page.resources.dropFirst(offset).prefix(limit)),
+                page.more || page.resources.count > offset + limit)
+    }
+
+    func albumDetail(_ id: String) async throws -> (ProviderAlbum?, ProviderArtist?, [ProviderSong]) {
+        guard !id.isEmpty, id.utf8.allSatisfy({ (48...57).contains($0) }) else { throw QishuiError.unavailable }
+        let body = try await send(host: .pc, path: "/luna/pc/albums/\(id)", query: ["aid": "386088"],
+                                  cookie: Self.accountCookie(credentials),
+                                  userAgent: "LunaPC/3.3.0(359450208)", protectsAccount: true).0
+        guard let tracks = body["tracks"] as? [[String: Any]] else { throw QishuiError.invalidResponse }
+        let album = body["album_info"] as? [String: Any]
+        let artist = (album?["artists"] as? [[String: Any]])?.compactMap(Self.artistMetadata).first
+        return (Self.albumMetadata(album), artist, tracks.compactMap { track in
+            var track = track
+            if track["album"] == nil { track["album"] = album }
+            return Self.song(track)
+        })
     }
 }

@@ -342,12 +342,12 @@ public final class CarPlayConnector: NSObject {
     private func showAlbumOrArtistOfCurrentTrack() {
         guard let track = PlayerService.shared.currentTrack else { return }
 
-        if track.album.id > 0 {
+        if track.album.id != 0 {
             pushTracks(
                 title: track.album.name,
                 context: .album(id: track.album.id, name: track.album.name)
             )
-        } else if let artist = track.artists.first, artist.id > 0 {
+        } else if let artist = track.artists.first, artist.id != 0 {
             pushTracks(
                 title: artist.name,
                 context: .artist(id: artist.id, name: artist.name)

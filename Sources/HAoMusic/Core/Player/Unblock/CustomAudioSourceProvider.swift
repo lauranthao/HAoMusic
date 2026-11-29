@@ -6,12 +6,12 @@ import Foundation
 /// For each enabled script, in list order: the track's own platform first
 /// (its song ID is known), then the searchable platforms, looking the song
 /// up by name and artist. The LX quality token comes from the app's quality
-/// setting (the provider protocol has no quality parameter); a stream below
-/// the minimum bitrate or shorter than the track is a preview or placeholder
-/// and does not count. Errors move on to the next script or platform — the
-/// last error is thrown only if every attempt errored, so a clean miss
-/// returns `nil` and the track stays unplayable — there is no built-in
-/// source left to fall back on.
+/// setting (the provider protocol has no quality parameter); a stream the
+/// probe cannot reach still plays — only a probe that succeeds and proves
+/// a sub-96k bitrate is dropped (Coda's stream check). Errors move on to
+/// the next script or platform — the last error is thrown only if every
+/// attempt errored, so a clean miss returns `nil` and the track stays
+/// unplayable — there is no built-in source left to fall back on.
 struct CustomAudioSourceProvider: AudioSourceProvider {
     var id: AudioSourceID { .custom }
     var displayName: String { AudioSourceID.custom.displayName }
@@ -38,22 +38,42 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
     }
 
     /// A cached match skips the search: the song ID is already known, so
-    /// only that platform is tried.
+    /// only that platform is tried. The cached ids are wrapped in the same
+    /// full musicInfo Coda builds (name/singer/album/interval/source plus
+    /// the platform id), so name-based scripts still see the track.
     func resolve(match: UnblockMatch, track: Track) async throws -> ResolvedAudioSource? {
         switch match {
         case .netease(let id):
             return try await resolve(track: track) { platform in
-                platform == "wy" ? ["songmid": String(id)] : nil
+                guard platform == "wy" else { return nil }
+                var info = Self.baseInfo(for: track, platform: platform)
+                info["songmid"] = String(id)
+                return info
             }
         case .qq(let mid, let mediaMid):
-            var info: [String: Any] = ["songmid": mid]
-            if let mediaMid { info["media_mid"] = mediaMid }
             return try await resolve(track: track) { platform in
-                platform == "tx" ? info : nil
+                guard platform == "tx" else { return nil }
+                var info = Self.baseInfo(for: track, platform: platform)
+                info["songmid"] = mid
+                info["strMediaMid"] = mediaMid ?? mid
+                // The cached match does not carry the numeric QQ song id;
+                // only a QQ track itself knows it (ProviderSong.id is the
+                // QQ songid). Anything else reports 0, like Coda's `?? 0`.
+                info["songId"] = track.qqMid == mid ? (track.platformSong?.id ?? 0) : 0
+                if let mediaMid { info["media_mid"] = mediaMid }
+                return info
             }
         case .kugou(let hash, let albumID):
             return try await resolve(track: track) { platform in
-                platform == "kg" ? ["hash": hash, "album_id": albumID] : nil
+                guard platform == "kg" else { return nil }
+                var info = Self.baseInfo(for: track, platform: platform)
+                let upperHash = hash.uppercased()
+                let audioID = albumID.isEmpty ? nil : albumID
+                info["hash"] = upperHash
+                info["songmid"] = audioID ?? upperHash
+                info["albumAudioId"] = audioID ?? ""
+                info["album_id"] = audioID ?? ""
+                return info
             }
         default:
             return try await resolve(track: track)
@@ -91,78 +111,117 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
     }
 
     /// The track's own platform: QQ when it carries a QQ mid, KuGou when
-    /// it carries a KuGou hash, otherwise NetEase.
+    /// it carries a KuGou hash, NetEase when it is a NetEase track (a
+    /// positive id). Qishui and Bodian tracks have no own platform —
+    /// Coda's platforms(for:) returns nil for .qishui/.bodian — their id
+    /// lives in another id space, so no platform gets the track id
+    /// directly; every platform is searched by name instead.
     private static func ownPlatform(of track: Track) -> String? {
         if track.qqMid != nil { return "tx" }
         if track.kugouHash != nil { return "kg" }
-        return "wy"
+        if track.qishuiTrackID != nil || track.bodianMusicID != nil { return nil }
+        if track.platformSong?.source == .qishui || track.platformSong?.source == .bodian { return nil }
+        if track.id > 0 { return "wy" }
+        return nil
     }
 
-    /// The song ID the script needs, or `nil` when the track cannot be
-    /// found on that platform.
+    /// The fields every LX script gets, whatever the platform — Coda's
+    /// `musicInfo` base. `img`/`albumId` stay empty like Coda's: the album
+    /// id HAo carries belongs to the track's own platform, not the one
+    /// being queried.
+    private static func baseInfo(for track: Track, platform: String) -> [String: Any] {
+        [
+            "name": track.name,
+            "singer": track.artists.map(\.name).joined(separator: "、"),
+            "albumName": track.album.name,
+            "interval": Self.interval(track.durationMS),
+            "source": platform,
+            "img": "",
+            "albumId": "",
+            "types": [] as [Any],
+            "_types": [:] as [String: Any],
+            "typeUrl": [:] as [String: Any],
+        ]
+    }
+
+    private static func interval(_ durationMS: Int) -> String {
+        let seconds = max(0, durationMS / 1000)
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// The LX `musicInfo` for one platform, or `nil` when HAo cannot find
+    /// the song there. The full shape (base fields above plus the platform
+    /// id) is what name-based scripts — parsers that search by title and
+    /// artist — need; a bare song id alone left them with nothing to search.
     private static func musicInfo(for track: Track, platform: String) async throws -> [String: Any]? {
+        var info = Self.baseInfo(for: track, platform: platform)
         switch platform {
         case "wy":
-            if track.id > 0 { return ["songmid": String(track.id)] }
-            return try await searchNetEase(track)
+            let id: Int?
+            if track.id > 0 {
+                id = track.id
+            } else {
+                // Not a NetEase id (QQ/KuGou/Qishui/Bodian tracks carry a
+                // stable negative id): search NetEase by name instead of
+                // passing the foreign id as a songmid.
+                id = try await Self.searchNetEaseID(track)
+            }
+            guard let id else { return nil }
+            info["songmid"] = String(id)
         case "tx":
-            if let mid = track.qqMid {
-                var info: [String: Any] = ["songmid": mid]
-                if let mediaMid = track.qqMediaMid { info["media_mid"] = mediaMid }
-                return info
+            var mid = track.qqMid
+            var mediaMid = track.qqMediaMid
+            var songID = track.platformSong?.id
+            if mid == nil {
+                guard let found = try await Self.searchQQMatch(track) else { return nil }
+                mid = found.mid
+                mediaMid = found.mediaMid
+                songID = found.songID
             }
-            return try await searchQQ(track)
+            guard let mid, !mid.isEmpty else { return nil }
+            info["songmid"] = mid
+            info["strMediaMid"] = mediaMid ?? mid
+            info["songId"] = songID ?? 0
+            if let mediaMid { info["media_mid"] = mediaMid }
         case "kg":
-            if let hash = track.kugouHash, !hash.isEmpty {
-                return ["hash": hash, "album_id": track.kugouAlbumAudioId ?? ""]
+            var hash = track.kugouHash
+            var albumAudioID = track.kugouAlbumAudioId
+            if hash == nil {
+                guard let found = try await Self.searchKugouMatch(track) else { return nil }
+                hash = found.hash
+                albumAudioID = found.albumID
             }
-            guard let match = try await Self.searchKugouMatch(track: track) else { return nil }
-            await UnblockMatchCache.shared.store(.kugou(hash: match.hash, albumID: match.albumID), for: .custom, trackID: track.id)
-            return ["hash": match.hash, "album_id": match.albumID]
+            guard let hash, !hash.isEmpty else { return nil }
+            let upperHash = hash.uppercased()
+            let audioID = (albumAudioID?.isEmpty == false) ? albumAudioID : nil
+            info["hash"] = upperHash
+            info["songmid"] = audioID ?? upperHash
+            info["albumAudioId"] = audioID ?? ""
+            info["album_id"] = audioID ?? ""
         default:
             return nil
         }
+        return info
     }
 
-    /// Searches Kugou for the track's hash/albumID, so a script that
-    /// declares the `kg` platform can resolve it. Moved here from the
-    /// deleted Kugou provider: only the search is needed — the
-    /// script itself turns the match into a stream URL. Uses URLSession
-    /// directly (this file already probes streams with it), so no
-    /// separate HTTP client type is needed. Does not touch the match cache;
-    /// the caller stores the match for `.custom`.
+    /// Searches Kugou for the track's hash/albumAudioID, so a script that
+    /// declares the `kg` platform can resolve it. Uses the signed Kugou
+    /// API client — the same route as the QQ search above — instead of
+    /// the raw mobilecdn endpoint.
     private static func searchKugouMatch(track: Track) async throws -> (hash: String, albumID: String)? {
-        let query = AudioSourceTrackMatcher.keyword(for: track)
-            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard let searchURL = URL(string: "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=\(query)&page=1&pagesize=10") else { return nil }
-        let (data, response) = try await URLSession.shared.data(from: searchURL)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw AudioSourceProviderError.invalidResponse
-        }
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let dataObject = object["data"] as? [String: Any],
-              let info = dataObject["info"] as? [[String: Any]]
-        else { throw AudioSourceProviderError.invalidResponse }
-
-        let matches = info.prefix(5).compactMap { item -> (hash: String, albumID: String)? in
-            guard let hash = item["hash"] as? String,
-                  let title = item["songname"] as? String,
-                  let artist = item["singername"] as? String,
-                  let duration = item["duration"] as? Int,
-                  AudioSourceTrackMatcher.matches(
-                    track: track,
-                    title: title,
-                    artist: artist,
-                    durationMS: duration * 1_000
-                  )
-            else { return nil }
-            let albumID = (item["album_id"] as? String) ?? String(item["album_id"] as? Int ?? 0)
-            return (hash, albumID)
-        }
-        return matches.first
+        let found = try await KugouMusicAPI.shared.searchSongs(
+            keyword: AudioSourceTrackMatcher.keyword(for: track), limit: 10)
+        guard let match = found.first(where: {
+            guard let hash = $0.kugouHash, !hash.isEmpty else { return false }
+            return AudioSourceTrackMatcher.matches(track: track, title: $0.name, artist: $0.artists,
+                                                   durationMS: Int($0.duration * 1000))
+        }), let hash = match.kugouHash, !hash.isEmpty else { return nil }
+        let albumID = match.kugouAlbumAudioId ?? ""
+        await UnblockMatchCache.shared.store(.kugou(hash: hash, albumID: albumID), for: .custom, trackID: track.id)
+        return (hash, albumID)
     }
 
-    private static func searchNetEase(_ track: Track) async throws -> [String: Any]? {
+    private static func searchNetEaseID(_ track: Track) async throws -> Int? {
         // 只查网易：分发的 search 在非网易下会返回别家结果，不能当网易 id 用。
         let results = try await MusicAPI.searchNetease(
             AudioSourceTrackMatcher.keyword(for: track), type: .songs, limit: 10, offset: 0)
@@ -172,10 +231,10 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
                                             durationMS: $0.durationMS)
         }) else { return nil }
         await UnblockMatchCache.shared.store(.netease(id: found.id), for: .custom, trackID: track.id)
-        return ["songmid": String(found.id)]
+        return found.id
     }
 
-    private static func searchQQ(_ track: Track) async throws -> [String: Any]? {
+    private static func searchQQMatch(_ track: Track) async throws -> (mid: String, mediaMid: String?, songID: Int)? {
         let found = try await QQMusicAPI.shared.searchSongs(keyword: AudioSourceTrackMatcher.keyword(for: track), limit: 10)
         guard let match = found.first(where: {
             guard let mid = $0.qqMid, !mid.isEmpty else { return false }
@@ -183,32 +242,47 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
                                                    durationMS: Int($0.duration * 1000))
         }), let mid = match.qqMid, !mid.isEmpty else { return nil }
         await UnblockMatchCache.shared.store(.qq(mid: mid, mediaMid: match.qqMediaMid), for: .custom, trackID: track.id)
-        var info: [String: Any] = ["songmid": mid]
-        if let mediaMid = match.qqMediaMid { info["media_mid"] = mediaMid }
-        return info
+        return (mid, match.qqMediaMid, match.id)
     }
 
-    /// Range-probes the head of the stream. A URL that only answers as a
-    /// playlist is a stream, not a full file, and never satisfies a download
-    /// or a quality tier.
+    /// Range-probes the head of the stream, Coda's way: a server that
+    /// refuses the probe (no Range support, no length, any error) still
+    /// gets to play — only a probe that succeeds and proves a sub-96k
+    /// bitrate is dropped, and a playlist (mpegurl) never counts as a
+    /// stream. With no usable duration there is no bitrate to judge by,
+    /// so the stream plays.
     private static func validate(_ url: URL, track: Track) async throws {
         var request = URLRequest(url: url, timeoutInterval: Self.probeTimeout)
         request.setValue("bytes=0-41", forHTTPHeaderField: "Range")
-        let (_, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              (200..<400).contains(http.statusCode),
-              let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased(),
-              !contentType.contains("mpegurl"),
-              let total = Self.contentLength(http), total >= track.fileSizeFloor,
-              track.durationMS > 0,
-              Double(total) * 8 / (Double(track.durationMS) / 1000) >= CustomSourceLogic.minimumBitrate
-        else { throw AudioSourceProviderError.invalidResponse }
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        guard let (bytes, response) = try? await URLSession.shared.bytes(for: request),
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
+        else { return }
+        if let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased(),
+           contentType.contains("mpegurl") { throw AudioSourceProviderError.invalidResponse }
+        // Drain the first 42 bytes like Coda's probe; a body that never
+        // arrives is a failed probe, not a dead stream.
+        do {
+            var count = 0
+            for try await _ in bytes {
+                count += 1
+                if count == 42 { break }
+            }
+        } catch { return }
+        guard track.durationMS > 0, let total = Self.contentLength(http),
+              total < track.fileSizeFloor
+        else { return }
+        throw AudioSourceProviderError.invalidResponse
     }
 
     private static func contentLength(_ http: HTTPURLResponse) -> Int64? {
-        if let range = http.value(forHTTPHeaderField: "Content-Range"),
+        if http.statusCode == 206,
+           let range = http.value(forHTTPHeaderField: "Content-Range"),
            let total = range.split(separator: "/").last, let value = Int64(total) { return value }
-        return http.expectedContentLength > 0 ? http.expectedContentLength : nil
+        if http.statusCode == 200 {
+            return http.expectedContentLength > 0 ? http.expectedContentLength : nil
+        }
+        return nil
     }
 }
 

@@ -9,7 +9,7 @@ struct TrackBlacklistMenu: View {
         if account.authenticatedAccountID != nil, track.id > 0, !track.isCloud {
             Menu {
                 MusicBlacklistButton(target: .song(track.id), title: "这首歌")
-                ForEach(track.artists.filter { $0.id > 0 && !$0.name.isEmpty }) { artist in
+                ForEach(track.artists.filter { $0.id != 0 && !$0.name.isEmpty }) { artist in
                     MusicBlacklistButton(target: .artist(artist.id), title: "音乐人：\(artist.name)")
                 }
             } label: {

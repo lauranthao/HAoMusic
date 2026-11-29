@@ -48,9 +48,13 @@ actor ImageCache {
             return cached
         }
         let key = Self.cacheKey(for: url)
+        // On macOS a ByteDance URL carries its requested size in a local
+        // fragment; the disk file and the network request use the bare
+        // source URL so every size shares one cached response.
+        let diskKey = Self.cacheKey(for: url.imageSourceURL)
         let requestGeneration = generation
         // The exact file, decoded once: it is both the preview and the answer.
-        let exact = onCachedImage == nil ? nil : diskImage(for: key, requestedURL: url)
+        let exact = onCachedImage == nil ? nil : diskImage(for: diskKey, requestedURL: url)
         if let onCachedImage, let preview = exact ?? cachedVariant(for: url) {
             await onCachedImage(preview)
         }
@@ -63,13 +67,13 @@ actor ImageCache {
             return result ?? cachedVariant(for: url)
         }
         let task = Task<PlatformImage?, Never> { [self] in
-            let fileURL = directory.appendingPathComponent(key)
-            if let image = exact ?? diskImage(for: key, requestedURL: url) {
+            let fileURL = directory.appendingPathComponent(diskKey)
+            if let image = exact ?? diskImage(for: diskKey, requestedURL: url) {
                 return image
             }
-            if let data = await offlineArtwork(url),
+            if let data = await offlineArtwork(url.imageSourceURL),
                let image = Self.decode(data, for: url) { return image }
-            guard let (data, response) = try? await session.data(from: url),
+            guard let (data, response) = try? await session.data(from: url.imageSourceURL),
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
                   let image = Self.decode(data, for: url) else { return nil }
             if generation == requestGeneration { try? data.write(to: fileURL, options: .atomic) }
@@ -95,6 +99,7 @@ actor ImageCache {
     }
 
     private static func thumbnailLimit(for url: URL) -> Int? {
+        if let limit = url.localImagePixelLimit { return limit }
         guard let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "param" })?.value else { return nil }
         let dimensions = value.split(separator: "y", omittingEmptySubsequences: false)
