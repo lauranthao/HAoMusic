@@ -187,7 +187,7 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
             var hash = track.kugouHash
             var albumAudioID = track.kugouAlbumAudioId
             if hash == nil {
-                guard let found = try await Self.searchKugouMatch(track) else { return nil }
+                guard let found = try await Self.searchKugouMatch(track: track) else { return nil }
                 hash = found.hash
                 albumAudioID = found.albumID
             }
