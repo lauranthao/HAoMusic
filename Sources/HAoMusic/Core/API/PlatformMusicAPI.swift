@@ -170,7 +170,7 @@ final class PlatformMusicAPI {
                     ArtistRef(id: Self.identifier(provider: .migu, kind: "artist", value: $0.id), name: $0.name)
                 }
             }
-            if let albumID = reference.albumID, !albumID.isEmpty {
+            if let albumID = reference.albumId, !albumID.isEmpty {
                 album = AlbumRef(id: Self.identifier(provider: .migu, kind: "album", value: albumID),
                                  name: song.album, picUrl: album.picUrl)
             }
@@ -267,7 +267,7 @@ final class PlatformMusicAPI {
             let id = Self.identifier(provider: .migu, kind: "artist", value: artist.id)
             if catalog.artists[id]?.coverURL == nil { catalog.artists[id] = artist }
         }
-        if let albumID = reference.albumID, !albumID.isEmpty {
+        if let albumID = reference.albumId, !albumID.isEmpty {
             let id = Self.identifier(provider: .migu, kind: "album", value: albumID)
             if catalog.albums[id]?.coverURL == nil {
                 catalog.albums[id] = ProviderAlbum(id: albumID, name: song.album, artistName: song.artists,
@@ -1295,9 +1295,9 @@ final class PlatformMusicAPI {
     /// B 站首页：推荐歌单（menu/hit）+ 近期热播（各榜单前 3 首预览拼起来）。
     /// 两边各走自己的接口，一边失败不拖垮另一边。
     private func bilibiliHomeDiscovery(ticket: UUID) async throws -> [HomeDiscoverySlot: HomeDiscoveryContent] {
-        async let lists = try? recommendedPlaylists(limit: 30)
-        async let songs = try? BilibiliMusicAPI.shared.trendingSongs(limit: 30)
-        let (lists, songs) = await (lists, songs)
+        async let listsTask = try? recommendedPlaylists(limit: 30)
+        async let songsTask = try? BilibiliMusicAPI.shared.trendingSongs(limit: 30)
+        let (lists, songs) = await (listsTask, songsTask)
         try MusicProviderContext.shared.check(ticket)
         var content: [HomeDiscoverySlot: HomeDiscoveryContent] = [:]
         if let lists { content[.playlists] = .playlists(lists) }

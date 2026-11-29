@@ -512,7 +512,7 @@ final class BilibiliMusicAPI {
                                                      ("mid", userID)])
                 if Self.int(json["code"]) == 0,
                    let data = json["data"] as? [String: Any],
-                   let resource = Self.playbackResource(data) {
+                   let resource = try Self.playbackResource(data) {
                     return resource
                 }
             } catch BilibiliError.previewOnly {
@@ -526,7 +526,7 @@ final class BilibiliMusicAPI {
                                      query: [("sid", audioID), ("quality", "2"), ("privilege", "2")])
         try check(json)
         guard let data = json["data"] as? [String: Any],
-              let resource = Self.playbackResource(data) else {
+              let resource = try Self.playbackResource(data) else {
             throw BilibiliError.notPlayable
         }
         return resource

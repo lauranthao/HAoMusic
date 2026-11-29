@@ -464,7 +464,7 @@ final class KuwoMusicAPI {
             }
     }
 
-    private static func song(rid: String, name: String, artists: String, artistID: String,
+    private nonisolated static func song(rid: String, name: String, artists: String, artistID: String,
                              album: String, albumID: String, coverURL: URL?,
                              durationSeconds: Double, fee: Int) -> ProviderSong? {
         guard !rid.isEmpty, rid.allSatisfy(\.isNumber), !name.isEmpty else { return nil }
