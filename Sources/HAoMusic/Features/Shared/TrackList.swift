@@ -8,7 +8,10 @@ enum TrackRowStyle {
     /// Compact with artwork, no album column (artist hot songs, panels).
     case compact
 
-    var desktopRowHeight: CGFloat { self == .albumTrack ? 46 : 52 }
+    /// One row height for every style:
+    /// 64pt compact, 52pt desktop. Album rows used to be shorter (50 / 46)
+    /// for the same two-line content.
+    var desktopRowHeight: CGFloat { 52 }
 }
 
 enum RecommendationContext {
@@ -44,9 +47,8 @@ struct TrackRow: View {
     @Environment(\.openDestination) private var openDestination
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @ScaledMetric(relativeTo: .body) private var compactArtworkSize: CGFloat = 48
+    @ScaledMetric(relativeTo: .body) private var trackArtworkSize: CGFloat = 48
     @ScaledMetric(relativeTo: .body) private var compactRowHeight: CGFloat = 64
-    @ScaledMetric(relativeTo: .body) private var compactAlbumRowHeight: CGFloat = 50
     // Native cells retain this view graph when rebound to another song. Scope
     // transient state and asynchronous completions to the song they belong to.
     @State private var hoveredTrackID: Int?
@@ -105,7 +107,7 @@ struct TrackRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.control) {
             if !hidesLeadingIndex {
                 leadingIndicator
             }
@@ -114,15 +116,15 @@ struct TrackRow: View {
                 artwork
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                 HStack(spacing: 6) {
                     Text(track.name)
-                        .font(isCompact ? .callout.weight(.medium) : .system(size: 13, weight: .medium))
+                        .font(Theme.Typography.trackTitle)
                         .foregroundStyle(isCurrent ? Theme.accent : .primary)
                         .lineLimit(1)
                     if let subtitle = track.subtitle, !isCompact {
                         Text("(\(subtitle))")
-                            .font(.system(size: 12))
+                            .font(Theme.Typography.caption)
                             .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
@@ -133,7 +135,7 @@ struct TrackRow: View {
                 if chartRank != nil, !track.album.name.isEmpty {
                     // Chart rows read "artist - album".
                     Text("\(track.artistNames) - \(track.album.name)")
-                        .font(isCompact ? .footnote : .system(size: 11.5))
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else {
@@ -148,7 +150,7 @@ struct TrackRow: View {
                         openDestination(.album(track.album.id))
                     } label: {
                         Text(track.album.name)
-                            .font(.system(size: 12))
+                            .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -157,7 +159,7 @@ struct TrackRow: View {
                     .frame(maxWidth: 220, alignment: .leading)
                 } else if !track.album.name.isEmpty {
                     Text(track.album.name)
-                        .font(.system(size: 12))
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .frame(maxWidth: 220, alignment: .leading)
@@ -171,24 +173,24 @@ struct TrackRow: View {
 
             if let reason = playability.reason, !isOffline {
                 Text(reason)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(Theme.Typography.badge)
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+                    .padding(.vertical, Theme.Spacing.micro)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.Radius.badge))
             }
 
             if let trailingText {
                 Text(trailingText)
-                    .font(.system(size: 11).monospacedDigit())
+                    .font(Theme.Typography.badge.monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
 
             likeAndDuration
-                .padding(.leading, isCompact ? 12 : 0)
+                .padding(.leading, isCompact ? Theme.Spacing.control : 0)
         }
         .padding(.horizontal, Theme.Layout.trackRowHorizontalInset)
-        .padding(.vertical, isCompact ? 6 : 5)
+        .padding(.vertical, isCompact ? 6 : Theme.Spacing.tight)
         // Keep the row and its virtual scroll extent in agreement (#3).
         .frame(height: rowHeight)
         .opacity(isPlayable && !needsNetwork ? 1 : 0.45)
@@ -257,25 +259,33 @@ struct TrackRow: View {
     @ViewBuilder
     private var artworkImage: some View {
         if isCompact {
-            CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(160), animated: false)
-                .frame(width: compactArtworkSize, height: compactArtworkSize)
+            RetryableArtworkImage(url: track.album.picUrl?.resizedImageURL(160), compact: true)
+                .frame(width: trackArtworkSize, height: trackArtworkSize)
                 .overlay(alignment: .bottomTrailing) {
                     if hidesLeadingIndex, isCurrent {
                         PlayingIndicator(animating: player.isPlaying && !player.showNowPlaying)
                             .padding(5)
                             .background(
                                 .ultraThinMaterial,
-                                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                in: RoundedRectangle(cornerRadius: Theme.Spacing.tight, style: .continuous)
                             )
-                            .padding(4)
+                            .padding(Theme.Spacing.tight)
                     }
                 }
                 .compositingGroup()
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                )
         } else {
-            CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(96), animated: false)
-                .frame(width: 42, height: 42)
+            RetryableArtworkImage(url: track.album.picUrl?.resizedImageURL(160), compact: true)
+                .frame(width: trackArtworkSize, height: trackArtworkSize)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                )
         }
     }
 
@@ -284,7 +294,7 @@ struct TrackRow: View {
         #if os(iOS)
         if !track.artistNames.isEmpty {
             Text(track.artistNames)
-                .font(isCompact ? .footnote : .system(size: 11.5))
+                .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -293,7 +303,7 @@ struct TrackRow: View {
         if artists.isEmpty {
             if !track.artistNames.isEmpty {
                 Text(track.artistNames)
-                    .font(isCompact ? .footnote : .system(size: 11.5))
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -312,7 +322,7 @@ struct TrackRow: View {
                     .accessibilityLabel("打开歌手：\(artist.name)")
                 }
             }
-            .font(isCompact ? .footnote : .system(size: 11.5))
+            .font(Theme.Typography.caption)
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
@@ -320,10 +330,7 @@ struct TrackRow: View {
     }
 
     private var rowHeight: CGFloat {
-        if style == .albumTrack {
-            return isCompact ? compactAlbumRowHeight : style.desktopRowHeight
-        }
-        return isCompact ? compactRowHeight : style.desktopRowHeight
+        isCompact ? compactRowHeight : style.desktopRowHeight
     }
 
     @ViewBuilder
@@ -340,7 +347,7 @@ struct TrackRow: View {
                 .buttonStyle(.pressable)
             } else {
                 Text(String(index))
-                    .font(.system(size: 12).monospacedDigit())
+                    .font(Theme.Typography.caption.monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
         }
@@ -348,7 +355,7 @@ struct TrackRow: View {
     }
 
     private var likeAndDuration: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.small) {
             #if os(macOS)
             // A saved track already keeps the button visible through its own state.
             TrackDownloadButton(track: track, isVisible: isHovering)
@@ -356,7 +363,11 @@ struct TrackRow: View {
                 // to their original song without replacing the whole row.
                 .id(track.id)
             #else
-            TrackDownloadButton(track: track, isVisible: false)
+            // No hover on touch: the playing row shows its download
+            // affordance; every other row keeps it for a download in
+            // progress or a downloaded track (via the button's own state),
+            // and the context menu. The heart next to it is always visible.
+            TrackDownloadButton(track: track, isVisible: isCurrent)
             #endif
             if let chartRank {
                 chartRankColumn(rank: chartRank)
@@ -370,10 +381,17 @@ struct TrackRow: View {
                         .foregroundStyle(liked ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))
                 }
                 .buttonStyle(.pressable)
+                .frame(width: 28, height: 28)
+                #if os(iOS)
+                // No hover on touch: an unliked track still shows its heart,
+                // quieter, so the affordance is discoverable.
+                .opacity(liked ? 1 : 0.45)
+                #else
                 .opacity(liked || isHovering ? 1 : 0)
+                #endif
 
                 Text(Formatters.duration(track.duration))
-                    .font(.system(size: 11.5).monospacedDigit())
+                    .font(Theme.Typography.badge.monospacedDigit())
                     .foregroundStyle(.tertiary)
                     .frame(width: 36, alignment: .trailing)
             }
@@ -387,9 +405,9 @@ struct TrackRow: View {
             if isCurrent {
                 PlayingIndicator(animating: player.isPlaying && !player.showNowPlaying)
             } else {
-                VStack(alignment: .center, spacing: 3) {
+                VStack(alignment: .center, spacing: Theme.Spacing.micro) {
                     Text(String(rank))
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
+                        .font(Theme.Typography.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(rank <= 3 ? Theme.accent : Color.secondary)
                     chartMovement(rank: rank)
                 }
@@ -401,38 +419,38 @@ struct TrackRow: View {
     @ViewBuilder
     private func chartMovement(rank: Int) -> some View {
         if let ratio = chartGrowthRatio, ratio.isFinite {
-            HStack(spacing: 2) {
+            HStack(spacing: Theme.Spacing.micro) {
                 if ratio != 0 {
                     Image(systemName: ratio > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
                         .font(.system(size: 7))
                 }
                 Text("\(abs(ratio).formatted(.number.precision(.fractionLength(0...1))))%")
-                    .font(.system(size: 10).monospacedDigit())
+                    .font(Theme.Typography.badge.monospacedDigit())
             }
             .foregroundStyle(ratio > 0 ? Theme.accent : ratio < 0 ? Color.green : Color.secondary)
             .accessibilityLabel("涨跌幅 \(ratio.formatted())%")
         } else if let previousChartRank {
             if previousChartRank <= 0 {
                 Text("NEW")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(Theme.Typography.badge.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .accessibilityLabel("新上榜")
             } else {
                 let change = previousChartRank - rank
-                HStack(spacing: 2) {
+                HStack(spacing: Theme.Spacing.micro) {
                     if change != 0 {
                         Image(systemName: change > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
                             .font(.system(size: 7))
                     }
                     Text(change == 0 ? "—" : String(abs(change)))
-                        .font(.system(size: 10).monospacedDigit())
+                        .font(Theme.Typography.badge.monospacedDigit())
                 }
                 .foregroundStyle(change > 0 ? Theme.accent : change < 0 ? Color.green : Color.secondary)
                 .accessibilityLabel(change == 0 ? "排名不变" : "\(change > 0 ? "上升" : "下降") \(abs(change)) 名")
             }
         } else {
             Text("—")
-                .font(.system(size: 10))
+                .font(Theme.Typography.badge)
                 .foregroundStyle(.tertiary)
                 .accessibilityLabel("暂无排名变化数据")
         }
@@ -827,15 +845,15 @@ struct AddToPlaylistSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("收藏到歌单")
-                .font(.headline)
-                .padding(16)
+                .font(Theme.Typography.cardTitle)
+                .padding(Theme.Spacing.component)
             if let statusMessage {
                 Text(statusMessage)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(Theme.Typography.secondary.weight(.medium))
                     .foregroundStyle(.primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, Theme.Spacing.component)
+                    .padding(.bottom, Theme.Spacing.control)
                     .accessibilityIdentifier("addToPlaylistStatus")
             }
             Divider().opacity(0.4)
@@ -852,14 +870,14 @@ struct AddToPlaylistSheet: View {
                                 HStack(spacing: 10) {
                                     CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(80), animated: false)
                                         .frame(width: 36, height: 36)
-                                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                    VStack(alignment: .leading, spacing: 2) {
+                                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                                    VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                                         Text(playlist.name)
-                                            .font(.system(size: 13, weight: .medium))
+                                            .font(Theme.Typography.caption.weight(.medium))
                                             .foregroundStyle(.primary)
                                             .lineLimit(1)
                                         Text("\(playlist.trackCount) 首")
-                                            .font(.system(size: 11))
+                                            .font(Theme.Typography.badge)
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer()
@@ -880,7 +898,7 @@ struct AddToPlaylistSheet: View {
                             .disabled(isBusy)
                         }
                     }
-                    .padding(8)
+                    .padding(Theme.Spacing.small)
                 }
                 .frame(height: 280)
             }
@@ -893,7 +911,7 @@ struct AddToPlaylistSheet: View {
                 }
                 .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || isBusy)
             }
-            .padding(12)
+            .padding(Theme.Spacing.control)
         }
         .frame(width: 340)
     }

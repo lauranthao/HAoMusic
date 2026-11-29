@@ -23,15 +23,17 @@ struct StemModelsSettingsSection: View {
     private func row(for spec: StemModelSpec) -> some View {
         let state = downloader.state(for: spec)
         HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                 Text(spec.displayName)
                 Text("\(spec.sizeLabel) · \(statusText(state))")
-                    .font(.caption)
-                    .foregroundStyle(state.isFailure ? Color.red : Color.secondary)
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(state.isFailure ? Theme.destructive : Color.secondary)
+                    .monospacedDigit()
                 if case .downloading(let progress) = state {
                     ProgressView(value: progress)
                         .progressViewStyle(.linear)
-                        .frame(maxWidth: 200)
+                        .tint(Theme.accent)
+                        .frame(maxWidth: Self.downloadProgressWidth)
                 }
             }
             Spacer()
@@ -39,12 +41,16 @@ struct StemModelsSettingsSection: View {
         }
     }
 
+    /// Named width for the model download bar: no token covers a
+    /// mid-length progress bar, so it is named here rather than inline.
+    private static let downloadProgressWidth: CGFloat = 200
+
     @ViewBuilder
     private func control(_ spec: StemModelSpec, _ state: StemModelState) -> some View {
         switch state {
         case .installed:
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(Theme.success)
         case .downloading:
             Button("取消") { downloader.cancel(spec) }
                 .buttonStyle(.borderless)

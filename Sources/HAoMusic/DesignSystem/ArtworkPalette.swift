@@ -6,10 +6,15 @@ import SwiftUI
 struct ArtworkColors: Equatable {
     var primary: Color
     var secondary: Color
+    /// Weighted mean brightness of the sampled pixels (0…1), before the
+    /// floor below. Scrims scale with it so bright covers get a stronger
+    /// scrim and dark covers keep the approved deep-blue wash.
+    var brightness: CGFloat = 0.2
 
     static let fallback = ArtworkColors(
         primary: Color(red: 0.16, green: 0.16, blue: 0.20),
-        secondary: Color(red: 0.09, green: 0.09, blue: 0.12)
+        secondary: Color(red: 0.09, green: 0.09, blue: 0.12),
+        brightness: 0.2
     )
 }
 
@@ -104,10 +109,11 @@ enum ArtworkPalette {
         let brightness = brightSum / weightSum
 
         let primary = Color(hue: hue, saturation: saturation,
-                            brightness: min(max(brightness, 0.32), 0.5))
+                            brightness: min(max(brightness, 0.20), 0.5))
         let secondary = Color(hue: (hue + 0.06).truncatingRemainder(dividingBy: 1),
                               saturation: min(saturation * 1.1, 0.8),
                               brightness: min(max(brightness * 0.5, 0.12), 0.26))
-        return ArtworkColors(primary: primary, secondary: secondary)
+        return ArtworkColors(primary: primary, secondary: secondary,
+                             brightness: min(max(brightness, 0), 1))
     }
 }

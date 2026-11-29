@@ -260,7 +260,7 @@ struct MainWindow: View {
                 // The window buttons stay: this page is the whole window, so
                 // they are its only way to close, dock or zoom it (#128).
                 nowPlayingChromeTask = Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(350))
+                    try? await Task.sleep(for: .seconds(0.35))
                     guard !Task.isCancelled else { return }
                     nowPlayingChromeHidden = true
                 }
@@ -307,11 +307,11 @@ struct MainWindow: View {
             if let toast = toasts.current {
                 ToastView(toast: toast)
                     .transition(.move(edge: .top).combined(with: .opacity))
-                    .padding(.top, 12)
+                    .padding(.top, Theme.Spacing.control)
             }
         }
-        .animation(AppAnimation.smooth, value: player.showNowPlaying)
-        .animation(.spring(duration: 0.3), value: toasts.current)
+        .animation(AppAnimation.spring, value: player.showNowPlaying)
+        .animation(AppAnimation.spring, value: toasts.current)
     }
 
     private var detailStack: some View {
@@ -332,7 +332,7 @@ struct MainWindow: View {
             return
         }
 
-        withAnimation(AppAnimation.smooth, completionCriteria: .removed) {
+        withAnimation(AppAnimation.spring, completionCriteria: .removed) {
             player.showNowPlaying = false
         } completion: {
             path.appendIfNotCurrent(destination)
@@ -381,15 +381,19 @@ struct MainWindow: View {
     }
 
     private var loginPrompt: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Theme.Spacing.component) {
             Image(systemName: "heart.circle")
-                .font(.system(size: 48))
+                .font(.system(size: 40))
                 .foregroundStyle(.tertiary)
             Text("登录后查看你喜欢的音乐")
-                .font(.headline)
+                .font(Theme.Typography.cardTitle)
             Button("登录") { showLogin = true }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
+                .font(Theme.Typography.secondary.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, Theme.Spacing.group)
+                .padding(.vertical, Theme.Spacing.control)
+                .background(Theme.accentGradient, in: Capsule())
+                .buttonStyle(.pressable)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -742,13 +746,13 @@ struct SearchFieldView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.small) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
+                .font(Theme.Typography.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
+                .font(Theme.Typography.caption)
                 .focused($focused)
                 .frame(width: 168)
                 .onSubmit {
@@ -759,13 +763,13 @@ struct SearchFieldView: View {
                     focused = false
                 }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, Theme.Spacing.small)
+        .padding(.vertical, Theme.Spacing.tight)
         .background(.primary.opacity(0.05), in: Capsule())
-        .overlay(Capsule().strokeBorder(.primary.opacity(focused ? 0.18 : 0.08), lineWidth: 1))
+        .overlay(Capsule().strokeBorder(.primary.opacity(focused ? 0.18 : 0.08), lineWidth: 0.5))
         #if os(macOS)
         // Keep the capsule off the window's rounded top-right corner (#88).
-        .padding(.trailing, 8)
+        .padding(.trailing, Theme.Spacing.small)
         #endif
         .animation(AppAnimation.quick, value: focused)
         .task {
@@ -789,10 +793,10 @@ struct ToastView: View {
 
     var body: some View {
         Text(toast.message)
-            .font(.system(size: 12.5, weight: .medium))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .compatGlass(in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+            .font(Theme.Typography.caption.weight(.medium))
+            .padding(.horizontal, Theme.Spacing.component)
+            .padding(.vertical, Theme.Spacing.small)
+            .compatGlass(in: RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
+            .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
     }
 }

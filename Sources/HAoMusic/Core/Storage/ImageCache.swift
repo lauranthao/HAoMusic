@@ -262,7 +262,7 @@ struct CachedAsyncImage<Placeholder: View>: View {
                 Image(platformImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
-                    .transition(animated ? .opacity.animation(.easeIn(duration: 0.22)) : .identity)
+                    .transition(animated ? .opacity.animation(AppAnimation.quick) : .identity)
             }
         }
         .task(id: url) {
@@ -287,15 +287,20 @@ struct CachedAsyncImage<Placeholder: View>: View {
 }
 
 extension CachedAsyncImage where Placeholder == AnyView {
-    /// Default placeholder: a quiet neutral fill with a music note.
+    /// Default placeholder: a quiet neutral fill with a music note sized to
+    /// the surface — 28% of the smaller side, floored at 12pt, so a 48pt
+    /// thumb gets a ~13pt note and a 230pt feature card a ~64pt one,
+    /// instead of the old fixed 20pt note at every size.
     init(url: URL?, animated: Bool = true) {
         self.init(url: url, animated: animated) {
             AnyView(
-                ZStack {
-                    Rectangle().fill(.quaternary.opacity(0.5))
-                    Image(systemName: "music.note")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(.quaternary)
+                GeometryReader { proxy in
+                    ZStack {
+                        Rectangle().fill(.quaternary.opacity(0.5))
+                        Image(systemName: "music.note")
+                            .font(.system(size: max(12, min(proxy.size.width, proxy.size.height) * 0.28), weight: .medium))
+                            .foregroundStyle(.quaternary)
+                    }
                 }
             )
         }

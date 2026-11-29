@@ -27,7 +27,7 @@ struct PlaybackHandoffBanner: View {
                     .frame(width: 28, height: 28)
                     .background(Theme.accent.opacity(0.12), in: Circle())
 
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                     Text("来自 \(record.deviceName)")
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
@@ -61,7 +61,7 @@ struct PlaybackHandoffBanner: View {
                 .disabled(sync.resumingDeviceID == record.id)
 
                 Button {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                    withAnimation(AppAnimation.spring) {
                         dismissedRecordID = record.id
                     }
                 } label: {

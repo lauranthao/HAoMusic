@@ -9,17 +9,17 @@ struct IOSPlaybackQueueView: View {
     var body: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                     PlaybackHandoffList()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, Theme.Spacing.small)
+                        .padding(.vertical, Theme.Spacing.small)
                     if let current = player.currentTrack {
                         PlaybackQueueSectionLabel("正在播放")
                         PlaybackQueueRow(track: current, isCurrent: true)
 
                         if !player.upcomingTracks.isEmpty {
                             PlaybackQueueSectionLabel("即将播放")
-                                .padding(.top, 10)
+                                .padding(.top, Theme.Spacing.small)
                             ForEach(
                                 Array(player.upcomingTracks.prefix(100).enumerated()),
                                 id: \.offset
@@ -28,47 +28,36 @@ struct IOSPlaybackQueueView: View {
                             }
                         }
                     } else {
-                        VStack(spacing: 8) {
+                        VStack(spacing: Theme.Spacing.small) {
                             Image(systemName: "list.bullet")
                                 .font(.system(size: 28, weight: .light))
-                            Text("播放队列是空的")
-                                .font(.subheadline.weight(.semibold))
+                            Text("继续播放")
+                                .font(Theme.Typography.secondary.weight(.semibold))
                         }
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 240)
                     }
                 }
-                .padding(10)
+                .padding(Theme.Spacing.control)
             }
             .navigationTitle("播放队列")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("\(player.upcomingTracks.count + (player.hasCurrentTrack ? 1 : 0)) 首")
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
             }
         }
-        .background(queueBackdrop)
-        .preferredColorScheme(.dark)
+        // One material, following the system: no forced dark, no
+        // artwork-gradient scrim of its own.
+        .background(.ultraThinMaterial)
         .overlay(alignment: .top) {
             if let toast = toasts.current {
-                ToastView(toast: toast).padding(.top, 8)
+                ToastView(toast: toast).padding(.top, Theme.Spacing.small)
             }
         }
-    }
-
-    private var queueBackdrop: some View {
-        ZStack {
-            LinearGradient(
-                colors: [backdrop.primary, backdrop.secondary],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            Color.black.opacity(0.45)
-        }
-        .ignoresSafeArea()
     }
 }
 
@@ -81,10 +70,11 @@ private struct PlaybackQueueSectionLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
+            .font(Theme.Typography.badge)
+            .fontWeight(.semibold)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.horizontal, Theme.Spacing.small)
+            .padding(.vertical, Theme.Spacing.tight)
     }
 }
 
@@ -101,18 +91,18 @@ private struct PlaybackQueueRow: View {
             if let upcomingIndex { player.jumpToUpcoming(at: upcomingIndex, matching: track.id) }
             else { player.jumpTo(track) }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.small) {
                 CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(96), animated: false)
                     .frame(width: 36, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                     Text(track.name)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(Theme.Typography.trackTitle)
                         .foregroundStyle(isCurrent ? Theme.accent : .primary)
                         .lineLimit(1)
                     Text(track.artistNames)
-                        .font(.system(size: 11))
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -121,14 +111,16 @@ private struct PlaybackQueueRow: View {
 
                 if isCurrent {
                     PlayingIndicator(animating: player.isPlaying)
+                        .frame(width: 32, alignment: .trailing)
                 } else {
                     Text(Formatters.duration(track.duration))
-                        .font(.system(size: 10.5).monospacedDigit())
+                        .font(Theme.Typography.badge.monospacedDigit())
                         .foregroundStyle(.tertiary)
+                        .frame(width: 32, alignment: .trailing)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, Theme.Spacing.small)
+            .padding(.vertical, Theme.Spacing.tight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

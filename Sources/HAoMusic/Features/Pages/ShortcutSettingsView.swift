@@ -25,7 +25,7 @@ struct ShortcutSettingsView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .padding()
+            .padding(Theme.Spacing.component)
             
             Form {
                 Section {
@@ -51,7 +51,7 @@ struct ShortcutSettingsView: View {
                             try manager.resetToDefaults()
                         } catch { ToastCenter.shared.show(error.localizedDescription) }
                     }
-                    .foregroundColor(.red)
+                    .foregroundStyle(Theme.destructive)
                 }
             }
             .formStyle(.grouped)
@@ -71,6 +71,7 @@ struct ShortcutRow: View {
     var body: some View {
         HStack {
             Label(action.displayName, systemImage: action.systemImage)
+                .labelStyle(AccountActionLabelStyle())
             Spacer()
             Button {
                 isRecording = true
@@ -78,12 +79,12 @@ struct ShortcutRow: View {
             } label: {
                 Text(isRecording ? String(localized: "录制中…") : shortcut.displayString)
                     .font(.system(.body, design: .monospaced))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, Theme.Spacing.small)
+                    .padding(.vertical, Theme.Spacing.tight)
                     .frame(minWidth: 80)
-                    .background(isRecording ? Color.accentColor : Color.secondary.opacity(0.15))
-                    .cornerRadius(6)
-                    .foregroundColor(isRecording ? .white : .primary)
+                    .background(isRecording ? Theme.accent : Color.secondary.opacity(0.06))
+                    .cornerRadius(Theme.Radius.small)
+                    .foregroundStyle(isRecording ? .white : .primary)
             }
             .buttonStyle(.plain)
             .focused($isFocused)
@@ -108,7 +109,7 @@ struct ShortcutRow: View {
                 .frame(width: 0, height: 0)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Theme.Spacing.micro)
     }
 
     private func clearShortcut() {

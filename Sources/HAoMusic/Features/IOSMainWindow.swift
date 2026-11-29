@@ -119,7 +119,7 @@ public struct IOSMainWindow: View {
                     .environmentObject(toasts)
             }
             .overlay(alignment: .top) {
-                VStack(spacing: 8) {
+                VStack(spacing: Theme.Spacing.small) {
                     if let toast = toasts.current {
                         ToastView(toast: toast)
                             .transition(.move(edge: .top).combined(with: .opacity))
@@ -128,10 +128,10 @@ public struct IOSMainWindow: View {
                         PlaybackHandoffBanner()
                     }
                 }
-                .padding(.top, 8)
+                .padding(.top, Theme.Spacing.control)
             }
-            .animation(.spring(duration: 0.3), value: toasts.current)
-            .animation(.spring(duration: 0.35), value: player.hasCurrentTrack)
+            .animation(AppAnimation.spring, value: toasts.current)
+            .animation(AppAnimation.spring, value: player.hasCurrentTrack)
     }
 
     @ViewBuilder
@@ -234,11 +234,11 @@ public struct IOSMainWindow: View {
         .overlay(alignment: .top) {
             if let toast = toasts.current {
                 ToastView(toast: toast)
-                    .padding(.top, 8)
+                    .padding(.top, Theme.Spacing.control)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.spring(duration: 0.3), value: toasts.current)
+        .animation(AppAnimation.spring, value: toasts.current)
         .environmentObject(toasts)
     }
 
@@ -270,7 +270,7 @@ public struct IOSMainWindow: View {
                 transitionNamespace: nowPlayingTransition,
                 colorScheme: resolvedColorScheme
             ))
-            .animation(AppAnimation.standard, value: player.hasCurrentTrack)
+            .animation(AppAnimation.spring, value: player.hasCurrentTrack)
     }
 
     @available(iOS 26.0, *)
@@ -310,11 +310,11 @@ public struct IOSMainWindow: View {
                 page(.library) { tabStack(.library) { IOSLibraryView(showLogin: $showLogin) } }
             }
 
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Layout.FloatingChrome.barSpacing) {
                 if player.hasCurrentTrack {
                     IOSMiniPlayerBar(presentation: .legacyOverlay)
                         .nowPlayingTransitionSource(in: nowPlayingTransition)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, Theme.Spacing.control)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
@@ -322,9 +322,9 @@ public struct IOSMainWindow: View {
                     popToRoot(tab)
                 }
             }
-            .padding(.bottom, 6)
+            .padding(.bottom, Theme.Layout.FloatingChrome.bottomMargin)
         }
-        .animation(AppAnimation.standard, value: player.hasCurrentTrack)
+        .animation(AppAnimation.spring, value: player.hasCurrentTrack)
     }
 
     private func popToRoot(_ tab: IOSTab) {
@@ -401,11 +401,12 @@ enum IOSTab: Hashable {
 }
 
 extension IOSMainWindow {
-    // Tab order kept as-is (chen: don't change the menu bar).
+    // Tab order kept as-is (chen: don't change the menu bar). One FM icon
+    // on both tab implementations: wave.3.right.circle.
     static let tabItems: [GlassTabBar.Item] = [
         .init(tab: .home, title: "推荐", icon: "house"),
         .init(tab: .explore, title: "精选", icon: "square.grid.2x2"),
-        .init(tab: .fm, title: "漫游", icon: "dot.radiowaves.left.and.right"),
+        .init(tab: .fm, title: "漫游", icon: "wave.3.right.circle"),
         .init(tab: .search, title: "搜索", icon: "magnifyingglass"),
         .init(tab: .library, title: "我的", icon: "person.crop.circle"),
     ]
@@ -531,7 +532,7 @@ struct IOSMiniPlayerBar: View {
                     Capsule()
                         .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
                 }
-                .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
         } else {
             content
         }
@@ -590,14 +591,16 @@ struct IOSMiniPlayerBar: View {
     }
 
     private var trackSummary: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: Theme.Spacing.small) {
             CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
                 .frame(
                     width: artworkSize,
                     height: artworkSize
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-                .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+                .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
 
             VStack(alignment: .leading, spacing: metadataSpacing) {
                 Text(player.currentTrack?.name ?? "")
@@ -618,20 +621,21 @@ struct IOSMiniPlayerBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Artwork sizes: 40pt non-inline, 30pt inline.
     private var artworkSize: CGFloat {
-        presentation.isInline ? 28 : 32
+        presentation.isInline ? 30 : 40
     }
 
     private var titleFont: Font {
-        .system(size: presentation.isInline ? 10 : 13, weight: .semibold)
+        presentation.isInline ? Theme.Typography.badge.weight(.semibold) : Theme.Typography.caption.weight(.semibold)
     }
 
     private var artistFont: Font {
-        .system(size: presentation.isInline ? 8 : 10)
+        Theme.Typography.badge
     }
 
     private var metadataSpacing: CGFloat {
-        presentation.isInline ? 2 : 3
+        presentation.isInline ? Theme.Spacing.micro : Theme.Spacing.tight
     }
 
     private var nowPlayingAccessibilityLabel: String {
@@ -679,7 +683,7 @@ struct IOSLibraryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 if let profile = account.profile {
                     PlaylistDetailHero(
                         coverURL: profile.avatarUrl,
@@ -708,7 +712,7 @@ struct IOSLibraryView: View {
                             showLogin = true
                         } label: {
                             Text("登录\(account.provider.name)")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(Theme.Typography.secondary.weight(.semibold))
                                 .frame(minWidth: 116, maxWidth: .infinity)
                                 .frame(height: 56)
                                 .foregroundStyle(.background)
@@ -716,12 +720,12 @@ struct IOSLibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .frame(maxWidth: 328)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Theme.Spacing.component)
                     }
                 }
 
                 SyncedLoginButtons()
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Theme.Spacing.component)
 
                 if account.hasAuthCookie {
                     HStack {
@@ -733,7 +737,7 @@ struct IOSLibraryView: View {
                             showNewPlaylist = true
                         } label: {
                             Image(systemName: "plus")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 17, weight: .semibold))
                                 .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
@@ -909,12 +913,13 @@ struct IOSLibraryView: View {
             HStack(alignment: .top, spacing: 16) {
                 ForEach(artists) { artist in
                     NavigationLink(value: Destination.artist(artist.id)) {
-                        VStack(spacing: 8) {
+                        VStack(spacing: Theme.Spacing.small) {
                             CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
                                 .frame(width: 100, height: 100)
                                 .clipShape(Circle())
+                                .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                             Text(artist.name)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(Theme.Typography.caption.weight(.medium))
                                 .lineLimit(1)
                         }
                         .frame(width: 100)
@@ -942,37 +947,40 @@ struct LibrarySectionView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                 if playlists.isEmpty {
                     Text(section == .createdPlaylists ? String(localized: "还没有创建歌单") : String(localized: "暂无收藏歌单"))
-                        .font(.subheadline)
+                        .font(Theme.Typography.secondary)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 40)
+                        .padding(.top, Theme.Layout.emptyStateInset)
                 } else {
                     ForEach(playlists) { playlist in
                         NavigationLink(value: Destination.playlist(playlist.id)) {
-                            HStack(spacing: 10) {
+                            HStack(spacing: Theme.Spacing.small) {
                                 CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(80), animated: false)
                                     .frame(width: 32, height: 32)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(playlist.name)
-                                        .font(.system(size: 14))
+                                        .font(Theme.Typography.secondary)
                                         .lineLimit(1)
                                     Text("\(playlist.trackCount) 首")
-                                        .font(.caption)
+                                        .font(Theme.Typography.caption)
                                         .foregroundStyle(.secondary)
+                                        .monospacedDigit()
                                 }
                             }
-                            .padding(.vertical, 6)
+                            .padding(.vertical, Theme.Spacing.small)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 PlayerClearanceSpacer()
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Spacing.component)
         }
         .navigationTitle(section == .createdPlaylists ? String(localized: "创建的歌单") : String(localized: "收藏的歌单"))
         #if os(iOS)

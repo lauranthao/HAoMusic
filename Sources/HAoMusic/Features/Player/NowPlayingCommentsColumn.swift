@@ -9,11 +9,11 @@ struct RegularColumnSwitch: View {
     @Binding var selection: RegularColumnPage
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Spacing.micro) {
             option("歌词", page: .lyrics)
             option("评论", page: .comments)
         }
-        .padding(3)
+        .padding(Theme.Spacing.tight)
         .background(.white.opacity(0.1), in: Capsule())
         .accessibilityElement(children: .contain)
     }
@@ -25,9 +25,9 @@ struct RegularColumnSwitch: View {
         } label: {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(isSelected ? 0.95 : 0.55))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+                .foregroundStyle(.white.opacity(isSelected ? 0.95 : 0.7))
+                .padding(.horizontal, Theme.Spacing.component)
+                .padding(.vertical, Theme.Spacing.small)
                 .background {
                     if isSelected {
                         Capsule().fill(.white.opacity(0.18))
@@ -54,20 +54,19 @@ struct RegularCommentsPanel: View {
     var body: some View {
         SongCommentsList(track: track, content: content)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, Theme.Spacing.small)
             .mask(
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0),
-                        .init(color: .black, location: 0.03),
-                        .init(color: .black, location: 0.94),
+                        .init(color: .black, location: 0.12),
+                        .init(color: .black, location: 0.85),
                         .init(color: .clear, location: 1),
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             )
-            .environment(\.colorScheme, .dark)
             .accessibilityIdentifier("regularNowPlayingComments")
             .task {
                 if content.phase == .idle { await content.loadFirstPage() }

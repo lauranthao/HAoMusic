@@ -14,39 +14,40 @@ struct WallpaperSettingsView: View {
 
     private var hasWallpaper: Bool { !settings.wallpaperCurrent.isEmpty }
 
+    /// Preview and placeholder share one height (208pt, the QR-tile size):
+    /// the placeholder must never be taller than the preview it replaces.
+    static let previewHeight: CGFloat = 208
+
     var body: some View {
         Form {
             Section {
                 preview
-                Toggle("使用壁纸", isOn: $settings.wallpaperEnabled)
-                    .disabled(!hasWallpaper)
-                Text("壁纸显示在推荐、精选、搜索、我的等页面的背景中，透过玻璃菜单栏可见。播放页不显示壁纸。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if hasWallpaper {
+                    Toggle("使用壁纸", isOn: $settings.wallpaperEnabled)
+                }
             }
 
             Section {
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Label("从相册选择", systemImage: "photo")
+                        .labelStyle(AccountActionLabelStyle())
                 }
                 .onChange(of: photoItem) { item in
                     guard let item else { return }
                     importPhoto(item)
                 }
                 if hasWallpaper {
-                    Button("关闭壁纸", role: .destructive) {
+                    Button("关闭壁纸（保留照片）", role: .destructive) {
                         settings.wallpaperEnabled = false
                         loader.refresh()
                     }
-                    Button("删除壁纸", role: .destructive) {
+                    Button("删除壁纸及照片", role: .destructive) {
                         WallpaperStore.delete(settings.wallpaperCurrent)
                         settings.wallpaperCurrent = ""
                         settings.wallpaperEnabled = false
                         loader.refresh()
                     }
                 }
-            } footer: {
-                Text("关闭后恢复默认背景，照片文件保留，可随时重新开启。删除会连同照片文件一起移除。")
             }
         }
         .navigationTitle("壁纸")
@@ -64,8 +65,10 @@ struct WallpaperSettingsView: View {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
-                .frame(height: 220)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(height: Self.previewHeight)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                 .accessibilityLabel("当前壁纸")
         } else if hasWallpaper {
             placeholderRow(
@@ -83,19 +86,18 @@ struct WallpaperSettingsView: View {
     }
 
     private func placeholderRow(systemImage: String, title: String, subtitle: String) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Theme.Spacing.small) {
             Image(systemName: systemImage)
-                .font(.system(size: 28))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 40))
+                .foregroundStyle(.tertiary)
             Text(title)
-                .font(.headline)
+                .font(Theme.Typography.cardTitle)
             Text(subtitle)
-                .font(.subheadline)
+                .font(Theme.Typography.secondary)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 32)
+        .frame(maxWidth: .infinity, minHeight: Self.previewHeight, maxHeight: Self.previewHeight)
     }
 
     private func importPhoto(_ item: PhotosPickerItem) {

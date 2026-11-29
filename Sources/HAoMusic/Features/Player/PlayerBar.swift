@@ -15,11 +15,11 @@ struct PlayerBar: View {
                     .frame(maxWidth: .infinity)
                 optionsSection(compact: compact)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Theme.Spacing.component)
         }
         .frame(height: Theme.Layout.playerBarHeight)
         .compatGlass(interactive: true, in: Capsule())
-        .overlay(Capsule().strokeBorder(.primary.opacity(0.06), lineWidth: 0.5))
+        .overlay(Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
         // Keep the capsule clear of the window's rounded corners so the inner
         // and outer radii don't visually merge (#88).
         .padding(.horizontal, 20)
@@ -30,11 +30,11 @@ struct PlayerBar: View {
     // MARK: - Left: artwork + titles + like
 
     private func songInfoSection(compact: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.small) {
             if player.hasCurrentTrack {
                 artworkButton
             }
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                 HStack(spacing: 6) {
                     MarqueeText(
                         text: player.currentTrack?.name ?? String(localized: "未在播放"),
@@ -49,7 +49,7 @@ struct PlayerBar: View {
                 // name ("HAo Music") as if it were the singer.
                 if let track = player.currentTrack, !track.artistNames.isEmpty {
                     Text(track.artistNames)
-                        .font(.system(size: 11))
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -72,7 +72,7 @@ struct PlayerBar: View {
     private var artworkButton: some View {
         Button {
             guard player.hasCurrentTrack else { return }
-            withAnimation(AppAnimation.smooth) {
+            withAnimation(AppAnimation.spring) {
                 player.showNowPlaying = true
             }
         } label: {
@@ -83,7 +83,7 @@ struct PlayerBar: View {
                     RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
                         .strokeBorder(.primary.opacity(0.1), lineWidth: 0.5)
                 )
-                .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+                .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
         }
         .buttonStyle(.pressable)
         .noFocusRing()
@@ -130,8 +130,8 @@ struct PlayerBar: View {
     // MARK: - Center: transport + scrubber
 
     private var centerSection: some View {
-        VStack(spacing: 3) {
-            HStack(spacing: 6) {
+        VStack(spacing: Theme.Spacing.tight) {
+            HStack(spacing: Theme.Spacing.small) {
                 if player.isFMMode {
                     PlayerIconButton(icon: "trash", size: 12) {
                         player.fmTrash()
@@ -202,7 +202,7 @@ struct PlayerBar: View {
                         .scaleEffect(0.7)
                 } else {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
                         .contentTransition(.opacity)
                 }
@@ -251,7 +251,8 @@ struct PlayerBar: View {
             RoutePickerButton(diameter: 26, glyphSize: 13,
                               tint: .secondary, background: .clear)
             #endif
-            VolumeControl()
+            // No volume control in the music player (chen): volume lives
+            // in the video/live players only.
         }
     }
 
@@ -323,7 +324,7 @@ struct PlayerIconButton: View {
                 .foregroundStyle(isActive ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary))
                 .frame(width: 26, height: 26)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
                         .fill(backgroundColor)
                 )
                 .contentShape(Rectangle())
@@ -421,7 +422,7 @@ struct ScrubberLane: View {
 
     private func timeLabel(_ value: TimeInterval) -> some View {
         Text(Formatters.duration(value))
-            .font(.system(size: 10).monospacedDigit())
+            .font(Theme.Typography.badge.monospacedDigit())
             .foregroundStyle(.secondary)
             .frame(width: 34)
     }
@@ -431,7 +432,7 @@ struct ScrubberLane: View {
             let width = geo.size.width
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(colorScheme == .dark ? Color.white.opacity(0.18) : .black.opacity(0.15))
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.25) : .black.opacity(0.25))
                     .frame(height: 3.5)
                 Capsule()
                     .fill(Theme.accent)
@@ -464,11 +465,11 @@ struct ScrubberLane: View {
         .onHover { hovering in
             withAnimation(AppAnimation.quick) { isHovering = hovering }
         }
-        .animation(.spring(response: 0.24, dampingFraction: 0.72), value: isDragging)
+        .animation(AppAnimation.spring, value: isDragging)
     }
 
     private var thumbDiameter: CGFloat {
-        isDragging ? 12 : (isHovering ? 10 : 8)
+        isDragging ? 13 : (isHovering ? 11 : 9)
     }
 }
 

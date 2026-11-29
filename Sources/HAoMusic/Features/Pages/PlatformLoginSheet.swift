@@ -22,43 +22,58 @@ struct PlatformLoginSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @State private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
+    /// One sheet width rule, shared with LoginSheet: 320 compact,
+    /// 480 regular width, 400 on macOS.
+    var sheetWidth: CGFloat {
+        #if os(iOS)
+        horizontalSizeClass == .regular ? 480 : 320
+        #else
+        400
+        #endif
+    }
+
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: Theme.Spacing.section) {
             Text(addsAccount ? "添加\(provider.name)账号" : "登录\(provider.name)")
                 .font(.title3.weight(.semibold))
-                .padding(.top, 8)
+                .padding(.top, Theme.Layout.contentInset)
             if provider == .qq {
                 Picker("扫码方式", selection: $qqChannel) {
                     ForEach(QQMusicLoginChannel.allCases) { Text($0.name).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .padding(.horizontal)
+                .padding(.horizontal, Theme.Layout.contentInset)
                 .disabled(isSaving)
                 .onChange(of: qqChannel) { _ in refresh = UUID() }
             }
             Text(provider == .qishui ? "请使用已登录的汽水音乐 App 扫码并确认登录" : provider == .bodian ? "请使用波点音乐 App 扫码并确认登录" : provider == .qq ? "请使用\(qqChannel.name)扫描二维码并确认登录" : "请使用酷狗音乐扫描二维码并确认登录")
-                .font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .padding(.horizontal)
+                .font(Theme.Typography.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .padding(.horizontal, Theme.Layout.contentInset)
             LoginQRCodeFrame(image: image)
-            Text(status).font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .padding(.horizontal)
+            Text(status).font(Theme.Typography.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .padding(.horizontal, Theme.Layout.contentInset)
             #if os(iOS)
             if let singleDeviceHint {
                 Text(singleDeviceHint)
-                    .font(.system(size: 12.5)).foregroundStyle(.tertiary).multilineTextAlignment(.center)
-                    .padding(.horizontal)
+                    .font(Theme.Typography.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .padding(.horizontal, Theme.Layout.contentInset)
             }
             #endif
             Button("刷新二维码") { refresh = UUID() }
-                .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(Theme.accent)
+                .font(Theme.Typography.secondary.weight(.semibold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, Theme.Spacing.control)
+                .background(Theme.accentGradient, in: Capsule())
+                .buttonStyle(.pressable)
+                .padding(.horizontal, Theme.Layout.contentInset)
                 .disabled(isSaving)
             Button("取消") { dismiss() }
-                .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(.secondary)
-                .padding(.bottom, 8).disabled(isSaving)
+                .buttonStyle(.plain).font(Theme.Typography.caption).foregroundStyle(.secondary)
+                .padding(.bottom, Theme.Spacing.section).disabled(isSaving)
         }
-        .frame(width: 320)
+        .frame(width: sheetWidth)
         .interactiveDismissDisabled(isSaving)
         .task(id: refresh) { await login() }
         .onDisappear {
@@ -271,22 +286,17 @@ struct PlatformLoginSheet: View {
         refresh = UUID()
     }
 
-    /// Same-device hint for channels whose official app hasn't been confirmed
-    /// to accept a QR picked from the photo library.
+    /// One short shared hint (same wording as LoginSheet). WeChat is the
+    /// only exception: it may not read a QR from the photo library at all.
     private var singleDeviceHint: String? {
-        let app: String
         switch provider {
-        case .qq:
-            switch qqChannel {
-            case .wechat: return "微信可能不支持从相册识别登录二维码，可能同时需要另一个设备用以登录"
-            case .qq: app = "QQ"
-            case .qqmusic: app = "QQ 音乐 App"
-            }
-        case .kugou: app = "酷狗音乐 App"
-        case .bodian: app = "波点音乐 App"
-        default: return nil
+        case .qq where qqChannel == .wechat:
+            return "微信可能不支持从相册识别二维码，可能需要另一台设备"
+        case .qq, .kugou, .bodian, .qishui:
+            return "只有一台设备？截图二维码，到官方 App 的扫一扫里从相册识别"
+        default:
+            return nil
         }
-        return "只有一台设备？截图二维码，到\(app)的扫一扫里从相册识别，然后回到这里。尚未确认是否支持相册识别，可能同时需要另一个设备用以登录"
     }
 
     #if os(iOS)
@@ -364,10 +374,12 @@ private struct LoginQRCodeFrame: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
                 .fill(.white)
                 .frame(width: 208, height: 208)
-                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
             if let image {
                 Image(platformImage: image)
                     .resizable()

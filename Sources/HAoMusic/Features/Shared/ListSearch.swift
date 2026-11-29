@@ -19,7 +19,7 @@ struct SongSearchSummary: View {
                 Button("清空搜索", action: onClear)
             }
         }
-        .font(.subheadline)
+        .font(Theme.Typography.secondary)
         .foregroundStyle(.secondary)
         .padding(.horizontal, horizontalPadding)
 
@@ -31,7 +31,11 @@ struct SongSearchSummary: View {
 }
 
 #if os(iOS)
-/// The revealed search row of a song list: the search bar and 取消.
+/// The revealed search row of a song list: the capsule search bar and 取消.
+/// Built on PlaylistSearchBar — the one search surface — so the field, its
+/// glass, its icon and its hint match every other in-list search. The
+/// UISearchBar implementation (PlaylistSearchField) is leftover dead code:
+/// kept only because a global usage check was not possible here.
 struct ListSearchBar: View {
     @Binding var text: String
     @Binding var isFocused: Bool
@@ -41,14 +45,15 @@ struct ListSearchBar: View {
     let onCancel: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
-            PlaylistSearchField(text: $text, isFocused: $isFocused,
-                                placeholder: placeholder, hint: hint, identifier: identifier)
+        HStack(spacing: Theme.Spacing.tight) {
+            PlaylistSearchBar(text: $text, placeholder: placeholder,
+                              hint: hint, identifier: identifier, isFocused: $isFocused)
             Button("取消", action: onCancel)
                 .buttonStyle(.plain)
-                .padding(.trailing, 8)
+                .font(Theme.Typography.body)
+                .padding(.trailing, Theme.Spacing.small)
         }
-        .frame(height: 52)
+        .frame(height: 44)
     }
 }
 #endif
@@ -66,7 +71,7 @@ struct ListFilterField: View {
                 .foregroundStyle(.secondary)
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .font(Theme.Typography.secondary)
                 .frame(width: 130)
         }
         .padding(.horizontal, 10)

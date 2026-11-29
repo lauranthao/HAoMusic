@@ -15,7 +15,7 @@ struct CoverCard: View {
 
     var body: some View {
         Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                 ZStack(alignment: .bottomLeading) {
                     CachedAsyncImage(url: coverURL)
                         .frame(width: size, height: size)
@@ -26,24 +26,24 @@ struct CoverCard: View {
                         )
                     if playCount > 0 {
                         PlayCountBadge(count: playCount)
-                            .padding(6)
+                            .padding(Theme.Spacing.small)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
                     if let onPlay {
                         PlayOverlayButton(visible: isHovering, action: onPlay)
-                            .padding(8)
+                            .padding(Theme.Spacing.small)
                     }
                 }
                 .frame(width: size, height: size)
 
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Theme.Typography.cardTitle)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .foregroundStyle(.primary)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(Theme.Typography.secondary)
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
                 }
@@ -89,7 +89,7 @@ struct ArtistCard: View {
 struct Shelf<Content: View>: View {
     let title: LocalizedStringKey
     var seeAll: (() -> Void)?
-    var spacing: CGFloat = 16
+    var spacing: CGFloat = Theme.Spacing.component
     /// Height of one row of cards.
     ///
     /// Supplying it lets the shelf build its cards lazily, which matters more
@@ -110,7 +110,7 @@ struct Shelf<Content: View>: View {
                 .padding(.horizontal, Theme.Layout.contentInset)
             ScrollView(.horizontal, showsIndicators: false) {
                 cards
-                    .padding(.vertical, 6)
+                    .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
             }
             .compatScrollClipDisabled()
             .shelfEdgeClip()
@@ -156,7 +156,7 @@ struct Shelf<Content: View>: View {
 /// from a fitted height (新碟上架); pass nil when the content sizes itself.
 struct SectionShelfScroll<Content: View>: View {
     var edgeInset: CGFloat = Theme.Layout.contentInset
-    var spacing: CGFloat = 16
+    var spacing: CGFloat = Theme.Spacing.component
     var rowHeight: CGFloat?
     @ViewBuilder var content: () -> Content
 
@@ -199,14 +199,14 @@ struct CardGrid<Content: View>: View {
 
     private var columns: [GridItem] {
         isCompact
-            ? [GridItem(.flexible(), spacing: 16, alignment: .top),
-               GridItem(.flexible(), spacing: 16, alignment: .top)]
+            ? [GridItem(.flexible(), spacing: Theme.Spacing.component, alignment: .top),
+               GridItem(.flexible(), spacing: Theme.Spacing.component, alignment: .top)]
             : [GridItem(.adaptive(minimum: minWidth, maximum: minWidth + 40),
-                        spacing: 20, alignment: .top)]
+                        spacing: Theme.Spacing.section, alignment: .top)]
     }
 
     var body: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: isCompact ? 20 : 24) {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: isCompact ? Theme.Spacing.section : Theme.Spacing.group) {
             content()
         }
         .environment(\.flexibleCardWidth, isCompact)
@@ -220,13 +220,13 @@ struct ErrorStateView: View {
     let retry: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.Spacing.component) {
             Image(systemName: "wifi.exclamationmark")
                 .font(.system(size: 40))
                 .foregroundStyle(.tertiary)
-            Text("加载失败").font(.headline)
+            Text("加载失败").font(Theme.Typography.cardTitle)
             Text(message)
-                .font(.subheadline)
+                .font(Theme.Typography.secondary)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Button("重试", action: retry)
@@ -234,7 +234,7 @@ struct ErrorStateView: View {
                 .tint(Theme.accent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(40)
+        .padding(Theme.Layout.emptyStateInset)
     }
 }
 
@@ -244,15 +244,15 @@ struct EmptyStateView: View {
     var subtitle: LocalizedStringKey?
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.Spacing.component) {
             Image(systemName: icon)
                 .font(.system(size: 40))
                 .foregroundStyle(.tertiary)
             Text(title)
-                .font(.headline)
+                .font(Theme.Typography.cardTitle)
             if let subtitle {
                 Text(subtitle)
-                    .font(.subheadline)
+                    .font(Theme.Typography.secondary)
                     .foregroundStyle(.secondary)
             }
         }

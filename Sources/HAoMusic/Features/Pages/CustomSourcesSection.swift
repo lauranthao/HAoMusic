@@ -29,30 +29,30 @@ struct CustomSourcesSection: View {
     var body: some View {
         Section("自定义音源") {
             if store.sources.isEmpty {
-                Text("还没有导入音源。导入 LX Music 音源脚本后，会在歌曲无法播放时优先尝试。")
-                    .font(.caption)
+                Text("还没有导入音源。")
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
             }
             ForEach(store.sources) { source in
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Spacing.small) {
                     Circle()
                         .fill(statusColor(for: source))
                         .frame(width: 8, height: 8)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                         Text(source.name)
                         if !source.version.isEmpty || !source.author.isEmpty {
                             Text([source.version.isEmpty ? nil : "v\(source.version)",
                                   source.author.isEmpty ? nil : source.author]
                                 .compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption)
+                                .font(Theme.Typography.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Text(statusText(for: source))
-                            .font(.caption)
+                            .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                         if let notice = store.updateNotices[source.id], !notice.log.isEmpty {
                             Text(notice.log)
-                                .font(.caption)
+                                .font(Theme.Typography.caption)
                                 .foregroundStyle(.orange)
                                 .lineLimit(2)
                         }
@@ -117,17 +117,17 @@ struct CustomSourcesSection: View {
             .disabled(store.sources.isEmpty)
 
             Text("HAo Music 不提供、也不推荐任何音源；脚本来自第三方，导入即代表你自行承担风险。导入的脚本只在本地运行，不会上传。")
-                .font(.caption)
+                .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
         }
     }
 
     private func statusColor(for source: CustomSource) -> Color {
         switch store.statuses[source.id] ?? .idle {
-        case .idle: .gray
-        case .loading: .gray
-        case .ready: .green
-        case .failed: .red
+        case .idle: .secondary
+        case .loading: .secondary
+        case .ready: Theme.success
+        case .failed: Theme.destructive
         }
     }
 

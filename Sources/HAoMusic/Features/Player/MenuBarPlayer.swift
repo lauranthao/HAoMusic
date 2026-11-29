@@ -8,8 +8,8 @@ struct MenuBarPlayer: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(spacing: Theme.Spacing.small) {
+            HStack(spacing: Theme.Spacing.small) {
                 CachedAsyncImage(
                     url: player.currentTrack?.album.picUrl?.resizedImageURL(128),
                     animated: false
@@ -18,19 +18,24 @@ struct MenuBarPlayer: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
                 .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                     Text(player.currentTrack?.name ?? String(localized: "暂无播放"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(Theme.Typography.trackTitle)
+                        .fontWeight(.semibold)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(player.currentTrack?.name ?? String(localized: "暂无播放"))
 
-                    Text(player.currentTrack?.artistNames ?? "HAo Music")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(player.currentTrack?.artistNames ?? "HAo Music")
+                    // No track, no artist line: never print the app name
+                    // ("HAo Music") as if it were the singer.
+                    if let track = player.currentTrack, !track.artistNames.isEmpty {
+                        Text(track.artistNames)
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .help(track.artistNames)
+                    }
 
                     if player.hasCurrentTrack {
                         MenuBarPlaybackTime(clock: player.clock, duration: player.duration)
@@ -98,12 +103,12 @@ struct MenuBarPlayer: View {
                 .accessibilityLabel("更多")
                 .help("更多")
             }
-            .font(.system(size: 11))
+            .font(Theme.Typography.caption)
             .frame(height: 20)
 
             MenuBarPlayerFeedback()
         }
-        .padding(10)
+        .padding(Theme.Spacing.control)
         .frame(width: 280)
         .onExitCommand { dismiss() }
     }
@@ -130,7 +135,7 @@ private struct MenuBarPlaybackTime: View {
 
     var body: some View {
         Text(verbatim: "\(Formatters.duration(clock.progress)) / \(Formatters.duration(duration))")
-            .font(.system(size: 10).monospacedDigit())
+            .font(Theme.Typography.badge.monospacedDigit())
             .foregroundStyle(.secondary)
     }
 }
@@ -142,7 +147,7 @@ private struct MenuBarPlayerFeedback: View {
         if let toast = toasts.current {
             Divider()
             Text(toast.message)
-                .font(.system(size: 11))
+                .font(Theme.Typography.caption)
                 .lineLimit(2)
                 .help(toast.message)
                 .fixedSize(horizontal: false, vertical: true)

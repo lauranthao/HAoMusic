@@ -6,6 +6,12 @@ enum Theme {
     static let accent = Color(red: 0.925, green: 0.286, blue: 0.286) // #EC4949
     static let accentDeep = Color(red: 0.788, green: 0.161, blue: 0.161) // #C92929
 
+    /// Semantic green for success states.
+    static let success = Color.green
+    /// Semantic red for errors and destructive actions. The app red
+    /// (Theme.accent #EC4949), NOT system .red.
+    static let destructive = accent
+
     static let accentGradient = LinearGradient(
         colors: [Color(red: 0.973, green: 0.357, blue: 0.357), accentDeep],
         startPoint: .topLeading, endPoint: .bottomTrailing
@@ -16,7 +22,64 @@ enum Theme {
         static let small: CGFloat = 6
         static let standard: CGFloat = 8
         static let large: CGFloat = 12
+        /// Wide-header artwork (detail headers); cover cards stay
+        /// `standard` (8) and hero artwork stays `large` (12).
+        static let detail: CGFloat = 16
         static let panel: CGFloat = 20
+    }
+
+    /// Shared spacing rhythm. Safe-area clearance and
+    /// optical corrections live with their owning component rather than
+    /// being rounded to this scale.
+    enum Spacing {
+        static let micro: CGFloat = 2
+        static let tight: CGFloat = 4
+        static let small: CGFloat = 8
+        static let control: CGFloat = 12
+        static let component: CGFloat = 16
+        static let group: CGFloat = 24
+        static let section: CGFloat = 20
+    }
+
+    /// Type roles. iOS follows Dynamic Type; desktop
+    /// keeps a denser reading rhythm.
+    enum Typography {
+        #if os(iOS)
+        static let pageTitle: Font = .largeTitle.bold()
+        static let sectionTitle: Font = .title2.weight(.semibold)
+        static let detailTitle: Font = .title2.bold()
+        static let cardTitle: Font = .headline
+        static let body: Font = .body
+        static let trackTitle: Font = .body.weight(.medium)
+        static let secondary: Font = .subheadline
+        static let caption: Font = .footnote
+        static let badge: Font = .caption2.weight(.medium)
+        #else
+        static let pageTitle: Font = .system(size: 28, weight: .bold)
+        static let sectionTitle: Font = .system(size: 22, weight: .semibold)
+        static let detailTitle: Font = .system(size: 22, weight: .bold)
+        static let cardTitle: Font = .system(size: 15, weight: .semibold)
+        static let body: Font = .system(size: 13)
+        static let trackTitle: Font = .system(size: 13, weight: .medium)
+        static let secondary: Font = .system(size: 12)
+        static let caption: Font = .system(size: 11)
+        static let badge: Font = .system(size: 10, weight: .medium)
+        #endif
+    }
+
+    /// Shadow scale, derived from the values already in the app:
+    /// `card` is the hover shadow from InteractiveCardStyle
+    /// (.black 0.15, radius 12, y 4); `elevated` is the denser shadow
+    /// from PlayOverlayButton (.black 0.3, radius 8, y 3).
+    enum Shadow {
+        struct Level {
+            let color: Color
+            let radius: CGFloat
+            let x: CGFloat
+            let y: CGFloat
+        }
+        static let card = Level(color: .black.opacity(0.15), radius: 12, x: 0, y: 4)
+        static let elevated = Level(color: .black.opacity(0.3), radius: 8, x: 0, y: 3)
     }
 
     enum Layout {
@@ -42,15 +105,17 @@ enum Theme {
         /// Row height for a shelf of cover cards: artwork, one line of title
         /// and one of subtitle. Shelf titles are single-line on iOS
         /// (`shelfTitleLineLimit`), so the row carries no slack below them.
-        static let coverShelfHeight: CGFloat = 206
-        /// Height of the text under a cover card: 8pt gap + 13pt title line
-        /// (~16pt) + 8pt gap + 11pt subtitle line (~14pt). Mirrors
-        /// CoverCardBody's VStack. Shelves whose cards use a fitted size
+        static let coverShelfHeight: CGFloat = 218
+        /// Height of the text under a cover card: 8pt gap + headline title
+        /// line (~22pt) + 8pt gap + subheadline subtitle line (~20pt).
+        /// Mirrors CoverCard's VStack. Re-derived in Phase 2a when the card
+        /// title/subtitle moved onto Typography.cardTitle/.secondary
+        /// (was 46 for 13pt/11pt text). Shelves whose cards use a fitted size
         /// (smaller than `cardSize`) must size their rows from
         /// `size + coverCardTextHeight`, not from `coverShelfHeight` —
         /// otherwise the shelf reserves ~110pt of empty space on a phone
         /// (chen 2026-11-27: 新碟上架 below its cards was all blank).
-        static let coverCardTextHeight: CGFloat = 46
+        static let coverCardTextHeight: CGFloat = 58
         /// Row height for a shelf of artist cards: circular artwork, one name.
         static let artistShelfHeight: CGFloat = 160
         static let shelfTitleLineLimit = 1
@@ -75,6 +140,9 @@ enum Theme {
         static var playerChromeClearance: CGFloat { playerBarHeight + playerBarBottomMargin }
         /// Extra breathing margin for scrollable content clearing chrome.
         static let scrollBreathingMargin: CGFloat = 8
+        /// Padding around centred empty/error states (ErrorStateView,
+        /// LibrarySectionView empty top). Phase 2a token, value 40.
+        static let emptyStateInset: CGFloat = 40
 
         /// Vertical gap between the sections of a browsing page, and between a
         /// section header and its cards. iOS shows one column on a short
@@ -118,14 +186,13 @@ enum Theme {
     }
 }
 
-/// Motion tokens (mirrors kaset's `AppAnimation`).
+/// Motion tokens. Only two curves: `quick` for feedback, `spring` for
+/// movement. (bouncy/standard/smooth/snappy were deleted in Phase 2a;
+/// call sites elsewhere still using them are compile errors for the
+/// parent's gate to surface.)
 enum AppAnimation {
     static let quick = Animation.easeOut(duration: 0.15)
-    static let standard = Animation.easeInOut(duration: 0.25)
-    static let smooth = Animation.easeInOut(duration: 0.35)
     static let spring = Animation.spring(response: 0.35, dampingFraction: 0.7)
-    static let bouncy = Animation.spring(response: 0.4, dampingFraction: 0.6)
-    static let snappy = Animation.spring(response: 0.25, dampingFraction: 0.8)
 
     static let staggerDelay = 0.04
     static let maxStaggerDelay = 0.4

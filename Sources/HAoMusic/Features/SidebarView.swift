@@ -23,21 +23,20 @@ struct SidebarView: View {
                 row(.fm, title: "漫游", icon: "wave.3.right.circle.fill")
             }
 
-            if !account.hasAuthCookie {
-                Section("我的") {
-                    row(.downloaded, title: "已下载", icon: "arrow.down.circle.fill")
-                }
-            }
-            if account.hasAuthCookie {
-                Section("我的") {
+            Section("我的") {
+                if account.hasAuthCookie {
                     row(.likedSongs, title: "我喜欢的音乐", icon: "heart.fill")
-                    row(.downloaded, title: "已下载", icon: "arrow.down.circle.fill")
+                }
+                row(.downloaded, title: "已下载", icon: "arrow.down.circle.fill")
+                if account.hasAuthCookie {
                     row(.daily, title: "每日推荐", icon: "calendar")
                     row(.recents, title: "最近播放", icon: "clock.fill")
                     row(.collections, title: "我的收藏", icon: "star.fill")
                     row(.cloud, title: "音乐云盘", icon: "icloud.fill")
                 }
+            }
 
+            if account.hasAuthCookie {
                 if !account.createdPlaylists.isEmpty {
                     Section {
                         ForEach(account.createdPlaylists) { playlist in
@@ -57,9 +56,9 @@ struct SidebarView: View {
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
-                            // Align with the trailing edge of the playlist rows
-                            // (rows carry 6pt list inset + 8pt inner padding).
-                            .padding(.trailing, 14)
+                            // One shared row inset (Theme.Spacing.small): the
+                            // header's trailing edge aligns with the rows'.
+                            .padding(.trailing, Theme.Spacing.small)
                         }
                     }
                 }
@@ -163,7 +162,7 @@ struct SidebarView: View {
     @ViewBuilder
     private var accountFooter: some View {
         VStack(spacing: 0) {
-            Divider().opacity(0.35)
+            Rectangle().fill(.primary.opacity(0.08)).frame(height: 0.5)
             HStack(spacing: 0) {
                 accountEntry
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +192,7 @@ struct SidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, 6)
+                .padding(.trailing, Theme.Spacing.small)
                 .accessibilityLabel(Text("设置"))
 #endif
             }
@@ -205,28 +204,28 @@ struct SidebarView: View {
     private var accountEntry: some View {
         if let profile = account.profile {
             AccountChip(profile: profile, avatarImage: avatarImage)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, Theme.Spacing.small)
+                .padding(.vertical, Theme.Spacing.small)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                 SyncedLoginButtons()
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, Theme.Spacing.control)
                 Button {
                     showLogin = true
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Theme.Spacing.small) {
                         Image(systemName: "person.crop.circle")
-                            .font(.system(size: 18))
+                            .font(.system(size: 17))
                             .foregroundStyle(.secondary)
                         Text("登录账号")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(Theme.Typography.caption.weight(.medium))
                         Spacer()
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, Theme.Spacing.control)
+                .padding(.vertical, Theme.Spacing.small)
             }
         }
     }
@@ -246,26 +245,26 @@ private struct AccountChip: View {
         Button {
             showPopover.toggle()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.small) {
                 avatar(diameter: 26)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(profile.nickname)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(Theme.Typography.caption.weight(.medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if profile.vipType > 0 {
                         Text("黑胶 VIP")
-                            .font(.system(size: 9.5, weight: .medium))
+                            .font(Theme.Typography.badge.weight(.medium))
                             .foregroundStyle(Theme.accent)
                     }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, Theme.Spacing.small)
+            .padding(.vertical, Theme.Spacing.small)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous)
                     .fill(isHovering ? Color.primary.opacity(0.06) : .clear)
@@ -296,11 +295,11 @@ private struct AccountChip: View {
     }
 
     private var accountCard: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.Spacing.control) {
             avatar(diameter: 56)
-                .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
-            VStack(spacing: 3) {
-                HStack(spacing: 6) {
+                .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
+            VStack(spacing: Theme.Spacing.micro) {
+                HStack(spacing: Theme.Spacing.small) {
                     Text(profile.nickname)
                         .font(.system(size: 14, weight: .semibold))
                     if profile.vipType > 0 {
@@ -309,13 +308,13 @@ private struct AccountChip: View {
                 }
                 if let signature = profile.signature, !signature.isEmpty {
                     Text(signature)
-                        .font(.system(size: 11))
+                        .font(Theme.Typography.badge)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                 }
             }
-            Divider().opacity(0.4)
+            Rectangle().fill(.primary.opacity(0.08)).frame(height: 0.5)
             Button {
                 Task {
                     do {
@@ -325,16 +324,16 @@ private struct AccountChip: View {
                 }
             } label: {
                 Text("退出登录")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(Theme.Typography.caption.weight(.medium))
                     .foregroundStyle(Theme.accent)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, Theme.Spacing.small)
                     .background(Theme.accent.opacity(0.1), in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.pressable)
         }
-        .padding(16)
+        .padding(Theme.Spacing.component)
         .frame(width: 220)
     }
 }
@@ -355,23 +354,24 @@ private struct SidebarRow: View {
                     .lineLimit(1)
             } icon: {
                 Image(systemName: icon)
-                    .foregroundStyle(Theme.accent)
+                    .font(.system(size: 17))
+                    .foregroundStyle(isSelected ? Theme.accent : .secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, Theme.Spacing.small)
+            .padding(.vertical, Theme.Spacing.small)
             .background(selectionBackground)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 6))
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Theme.Spacing.small))
     }
 
     @ViewBuilder
     private var selectionBackground: some View {
         if isSelected {
             RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous)
-                .fill(Color.secondary.opacity(0.22))
+                .fill(Color.primary.opacity(0.06))
         }
     }
 }
@@ -383,31 +383,33 @@ private struct SidebarPlaylistRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.small) {
                 CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(64), animated: false)
                     .frame(width: 22, height: 22)
-                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                 Text(playlist.name)
-                    .font(.system(size: 12.5))
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.horizontal, Theme.Spacing.small)
+            .padding(.vertical, 6)
             .background(selectionBackground)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 6))
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Theme.Spacing.small))
     }
 
     @ViewBuilder
     private var selectionBackground: some View {
         if isSelected {
             RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous)
-                .fill(Color.secondary.opacity(0.22))
+                .fill(Color.primary.opacity(0.06))
         }
     }
 }

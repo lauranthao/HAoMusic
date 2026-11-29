@@ -6,23 +6,12 @@ struct SkeletonView: View {
     var cornerRadius: CGFloat = Theme.Radius.standard
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-            let phase = context.date.timeIntervalSinceReferenceDate
-                .truncatingRemainder(dividingBy: 1.5) / 1.5
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(.quaternary.opacity(0.5))
-                .overlay(
-                    GeometryReader { geo in
-                        LinearGradient(
-                            colors: [.clear, .primary.opacity(0.08), .clear],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                        .frame(width: geo.size.width * 0.6)
-                        .offset(x: (geo.size.width * 1.6) * phase - geo.size.width * 0.6)
-                    }
-                )
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        }
+        // Deliberately static: a page can show dozens of placeholders, and
+        // a 30 Hz shimmer loop forces the whole window to composite at
+        // 30 Hz while loading (the macOS skeleton stays static for the
+        // same reason).
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(.quaternary.opacity(0.5))
     }
 }
 
@@ -30,10 +19,10 @@ struct SkeletonCardView: View {
     var size: CGFloat = Theme.Layout.cardSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
             SkeletonView().frame(width: size, height: size)
-            SkeletonView(cornerRadius: 4).frame(width: size * 0.8, height: 12)
-            SkeletonView(cornerRadius: 4).frame(width: size * 0.5, height: 10)
+            SkeletonView(cornerRadius: Theme.Radius.badge).frame(width: size * 0.8, height: 12)
+            SkeletonView(cornerRadius: Theme.Radius.badge).frame(width: size * 0.5, height: 10)
         }
     }
 }
@@ -41,11 +30,11 @@ struct SkeletonCardView: View {
 struct SkeletonShelf: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-            SkeletonView(cornerRadius: 4).frame(width: 120, height: 20)
+            SkeletonView(cornerRadius: Theme.Radius.badge).frame(width: 120, height: 20)
             GeometryReader { geometry in
                 let cardSize = Theme.Layout.fittedShelfCardSize(availableWidth: geometry.size.width, leadingInset: 0)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
+                    HStack(spacing: Theme.Spacing.component) {
                         ForEach(0..<6, id: \.self) { _ in
                             SkeletonCardView(size: cardSize)
                         }
@@ -79,14 +68,14 @@ struct StaggeredAppearanceModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(isVisible ? 1 : 0)
-            .offset(y: isVisible ? 0 : 16)
+            .offset(y: isVisible ? 0 : Theme.Spacing.component)
             .onAppear {
                 if Platform.isReduceMotionEnabled
                     || AnimationCache.hasAnimated(itemID) {
                     isVisible = true
                     return
                 }
-                withAnimation(AppAnimation.snappy.delay(AppAnimation.stagger(for: index))) {
+                withAnimation(AppAnimation.spring.delay(AppAnimation.stagger(for: index))) {
                     isVisible = true
                 }
                 AnimationCache.markAnimated(itemID)
@@ -113,12 +102,14 @@ struct SectionHeader: View {
         HStack(alignment: .firstTextBaseline) {
             if let action {
                 Button(action: action) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Theme.Spacing.tight) {
                         Text(title)
-                            .font(.title2.weight(.semibold))
+                            .font(Theme.Typography.sectionTitle.weight(.semibold))
                             .foregroundStyle(.primary)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 13, weight: .semibold))
+                            // Deliberate: the chevron is a quiet affordance,
+                            // not an accent action.
                             .foregroundStyle(.tertiary)
                             .offset(x: isHovering ? 2 : 0)
                     }
@@ -129,11 +120,11 @@ struct SectionHeader: View {
                 }
             } else {
                 Text(title)
-                    .font(.title2.weight(.semibold))
+                    .font(Theme.Typography.sectionTitle.weight(.semibold))
             }
             if let subtitle {
                 Text(subtitle)
-                    .font(.subheadline)
+                    .font(Theme.Typography.secondary)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -147,31 +138,34 @@ struct PlayCountBadge: View {
     let count: Int
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: Theme.Spacing.tight) {
             Image(systemName: "play.fill")
                 .font(.system(size: 8, weight: .bold))
             Text(Formatters.playCount(count))
-                .font(.system(size: 10, weight: .semibold))
+                .font(Theme.Typography.badge.weight(.semibold))
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3.5)
-        .background(.black.opacity(0.35), in: Capsule())
-        .background(.ultraThinMaterial.opacity(0.6), in: Capsule())
+        .padding(.horizontal, Theme.Spacing.small)
+        .padding(.vertical, Theme.Spacing.tight)
+        // One static fill, not a stacked scrim + live material: shelves show
+        // dozens of these, and each backdrop blur is re-sampled every frame
+        // while the window scales (one shared .black 0.45 overlay).
+        .background(.black.opacity(0.45), in: Capsule())
     }
 }
 
 struct VIPBadge: View {
     var body: some View {
+        // Was an accent #EC4949 outline with accent text (~3.7:1 on white,
+        // below 4.5:1 for small text). Now white text on a solid accentDeep
+        // fill: ~5.5:1 in both light and dark mode (the fill, not the page
+        // background, is what the text sits on).
         Text("VIP")
-            .font(.system(size: 8.5, weight: .bold))
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .overlay(
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .stroke(Theme.accent.opacity(0.8), lineWidth: 1)
-            )
+            .font(Theme.Typography.badge.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, Theme.Spacing.tight)
+            .padding(.vertical, Theme.Spacing.micro)
+            .background(Theme.accentDeep, in: RoundedRectangle(cornerRadius: Theme.Radius.badge, style: .continuous))
     }
 }
 
@@ -179,15 +173,14 @@ struct QualityTag: View {
     let text: String
 
     var body: some View {
+        // Same fix as VIPBadge: accent text on a light surface was ~3.7:1.
+        // White text on solid accentDeep is ~5.5:1 in both modes.
         Text(text)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .overlay(
-                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                    .stroke(Theme.accent.opacity(0.7), lineWidth: 1)
-            )
+            .font(Theme.Typography.badge.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, Theme.Spacing.tight)
+            .padding(.vertical, Theme.Spacing.micro)
+            .background(Theme.accentDeep, in: RoundedRectangle(cornerRadius: Theme.Radius.badge, style: .continuous))
     }
 }
 
@@ -206,7 +199,7 @@ struct PlayOverlayButton: View {
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(Theme.accent.opacity(0.92), in: Circle())
-                .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+                .shadow(color: Theme.Shadow.elevated.color, radius: Theme.Shadow.elevated.radius, x: Theme.Shadow.elevated.x, y: Theme.Shadow.elevated.y)
         }
         .buttonStyle(.pressable)
         .opacity(visible ? 1 : 0)

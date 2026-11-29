@@ -23,7 +23,7 @@ struct CollectionsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 Picker("", selection: $tab) {
                     ForEach(CollectionTab.allCases) { tab in
                         Text(LocalizedStringKey(tab.rawValue)).tag(tab)
@@ -33,7 +33,7 @@ struct CollectionsView: View {
                 .labelsHidden()
                 .frame(width: 180)
                 .padding(.horizontal, Theme.Layout.contentInset)
-                .padding(.top, 12)
+                .padding(.top, Theme.Spacing.control)
 
                 if isLoading, account.likedAlbums.isEmpty, account.likedArtists.isEmpty {
                     ProgressView()
@@ -45,16 +45,17 @@ struct CollectionsView: View {
                             EmptyStateView(icon: "square.stack", title: "还没有收藏专辑")
                                 .frame(minHeight: 300)
                         } else {
-                            CardGrid {
-                                ForEach(account.likedAlbums) { album in
+                            CardGrid(minWidth: Theme.Layout.cardSize) {
+                                ForEach(Array(account.likedAlbums.enumerated()), id: \.element.id) { index, album in
                                     NavigationLink(value: Destination.album(album.id)) {
                                         CoverCardBody(
-                                            coverURL: album.picUrl?.resizedImageURL(384),
+                                            coverURL: album.picUrl?.resizedImageURL(512),
                                             title: album.name,
                                             subtitle: album.artistName
                                         )
                                     }
                                     .buttonStyle(.interactiveCard)
+                                    .staggeredAppearance(index: index, id: "collection-album-\(album.id)")
                                 }
                             }
                             .padding(.horizontal, Theme.Layout.contentInset)
@@ -64,13 +65,14 @@ struct CollectionsView: View {
                             EmptyStateView(icon: "music.microphone", title: "还没有关注歌手")
                                 .frame(minHeight: 300)
                         } else {
-                            CardGrid(minWidth: 140) {
-                                ForEach(account.likedArtists) { artist in
+                            CardGrid(minWidth: Theme.Layout.cardSize) {
+                                ForEach(Array(account.likedArtists.enumerated()), id: \.element.id) { index, artist in
                                     NavigationLink(value: Destination.artist(artist.id)) {
                                         VStack(spacing: 10) {
-                                            CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
+                                            RetryableArtworkImage(url: artist.picUrl?.resizedImageURL(384))
                                                 .frame(width: 128, height: 128)
                                                 .clipShape(Circle())
+                                                .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                                             Text(artist.name)
                                                 .font(.system(size: 13, weight: .medium))
                                                 .foregroundStyle(.primary)
@@ -80,6 +82,7 @@ struct CollectionsView: View {
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.interactiveCard)
+                                    .staggeredAppearance(index: index, id: "collection-artist-\(artist.id)")
                                 }
                             }
                             .padding(.horizontal, Theme.Layout.contentInset)

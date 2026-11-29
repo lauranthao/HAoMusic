@@ -36,11 +36,6 @@ struct PlaylistDetailView: View {
         #endif
     }
 
-    /// The account's own 我喜欢的音乐, whose 更多 menu also offers sorting.
-    private var isOwnLikedSongs: Bool {
-        model.detail?.specialType == 5 && isOwnPlaylist
-    }
-
     /// The in-list search is permanent on iOS (macOS keeps its search field
     /// in the action row).
     private var supportsPlaylistSearch: Bool {
@@ -51,27 +46,42 @@ struct PlaylistDetailView: View {
         #endif
     }
 
-    /// Loading notes that mention search: always on the liked list, and on
-    /// any other playlist while it is being searched.
-    private var showsSearchLoadingNotes: Bool {
-        supportsPlaylistSearch && (isOwnLikedSongs || TrackSearch.query(model.filter) != nil)
-    }
+    private var isSearching: Bool { TrackSearch.query(model.filter) != nil }
 
     var body: some View {
-        onlineContent
-            .detailArtworkBackground(heroCoverURL)
-            .task(id: "\(playlistID):\(account.offlineScope ?? ""):\(downloads.network.isKnown):\(downloads.network.connected)") {
-                await loadPlaylist()
+        TrackListScrollView(trackIDs: model.filteredTracks.map(\.id), spacing: Theme.Spacing.section) {
+            headerContent
+        } rows: { layout in
+            trackList(model.filteredTracks, layout: layout)
+                .padding(.horizontal, isCompact ? 6 : Theme.Layout.trackListInset)
+        } footer: {
+            VStack(spacing: Theme.Spacing.section) {
+                if let detail = model.detail {
+                    playlistStatus(detail)
+                }
+                PlayerClearanceSpacer()
             }
-            .toolbar {
-                if model.errorMessage != nil, downloads.network.connected, model.detail != nil {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { Task { await loadPlaylist() } } label: { Image(systemName: "arrow.clockwise") }
-                            .accessibilityLabel("重试")
-                            .help("重试")
-                    }
+        }
+        .id("playlistTop")
+        #if os(macOS)
+        .navigationTitle(model.detail?.name ?? String(localized: "歌单"))
+        #else
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
+        .task(id: "\(playlistID):\(account.offlineScope ?? ""):\(downloads.network.isKnown):\(downloads.network.connected)") {
+            await loadPlaylist()
+        }
+        .toolbar {
+            if model.errorMessage != nil, downloads.network.connected, model.detail != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { Task { await loadPlaylist() } } label: { Image(systemName: "arrow.clockwise") }
+                        .accessibilityLabel("重试")
+                        .help("重试")
                 }
             }
+        }
     }
 
     private func loadPlaylist() async {
@@ -80,55 +90,51 @@ struct PlaylistDetailView: View {
     }
 
     @ViewBuilder
-    private var onlineContent: some View {
-        #if os(macOS)
-        Group {
-            if model.loadedScope == account.offlineScope, let detail = model.detail {
-                let tracks = model.filteredTracks
-                TrackTable(
-                    trackIDs: tracks.map(\.id),
-                    header: AnyView(regularHeader(detail)
-                        .padding(.horizontal, Theme.Layout.contentInset)
-                        .padding(.top, 16)
-                        .padding(.bottom, 20)),
-                    footer: AnyView(VStack(spacing: 20) {
-                        playlistStatus(detail)
-                        PlayerClearanceSpacer()
-                    }.padding(.top, 20)),
-                    headerHeight: 246,
-                    footerHeight: desktopFooterHeight(detail)
-                ) { index in
-                    AnyView(trackList(tracks, layout: .singleRow(index))
-                        .padding(.horizontal, Theme.Layout.contentInset - 10))
-                }
+    private var headerContent: some View {
+        if model.loadedScope == account.offlineScope, let detail = model.detail {
+            if isCompact {
+                compactHeader(detail)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                    .detailArtworkBackground(heroCoverURL)
             } else {
-                ScrollView { playlistContents }
+                regularHeader(detail)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Spacing.component)
+                    .detailArtworkBackground(heroCoverURL)
             }
-        }
-        .clipped()
-        .navigationTitle(model.detail?.name ?? String(localized: "歌单"))
-        #else
-        ScrollView {
-            VStack(alignment: .leading, spacing: isCompact ? 16 : 20) {
-                playlistContents
-            }
-            .id("playlistTop")
-        }
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .scrollDismissesKeyboard(.interactively)
-        #endif
-    }
 
-    #if os(macOS)
-    private func desktopFooterHeight(_ detail: PlaylistDetail) -> CGFloat {
-        let clearance = Theme.Layout.playerChromeClearance + Theme.Layout.scrollBreathingMargin + 20
-        if model.isLoading || model.isLoadingMore { return clearance + 60 }
-        if model.tracks.isEmpty { return clearance + 100 }
-        if model.tracks.count < detail.trackCount { return clearance + 40 }
-        return clearance
+            #if os(iOS)
+            if supportsPlaylistSearch && TrackSearch.query(model.filter) != nil {
+                SongSearchSummary(
+                    count: model.filteredTracks.count,
+                    isSettled: !model.isLoadingMore && model.errorMessage == nil,
+                    onClear: { model.filter = "" },
+                    horizontalPadding: isCompact ? Theme.Spacing.component : Theme.Layout.contentInset
+                )
+            }
+            #endif
+        } else if model.isLoading {
+            if isCompact {
+                PlaylistHeader(filter: $model.filter, placeholder: String(localized: "在歌单中搜索")) {
+                    PlaylistDetailHero(coverURL: nil, title: "", subtitle: nil, avatarURL: nil,
+                                       metadataText: nil, isLoading: true) { EmptyView() }
+                }
+                .padding(.top, Theme.Layout.pageTopPadding)
+            } else {
+                DetailWideHeader(coverURL: nil, isLoading: true, title: "") { EmptyView() }
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Spacing.component)
+            }
+        } else if let message = model.errorMessage {
+            ErrorStateView(message: message) {
+                Task { await loadPlaylist() }
+            }
+            .frame(minHeight: 400)
+        } else {
+            EmptyStateView(icon: "music.note.list", title: "无法载入歌单")
+                .frame(minHeight: 400)
+        }
     }
-    #endif
 
     private func trackList(_ tracks: [Track], layout: TrackListView.Layout = .stack) -> some View {
         TrackListView(
@@ -146,92 +152,34 @@ struct PlaylistDetailView: View {
         )
     }
 
-    @ViewBuilder
-    private var playlistContents: some View {
-        if model.loadedScope == account.offlineScope, let detail = model.detail {
-            let filteredTracks = model.filteredTracks
-            if isCompact {
-                compactHeader(detail)
-                    .padding(.top, 12)
-            } else {
-                regularHeader(detail)
-                    .padding(.horizontal, Theme.Layout.contentInset)
-                    .padding(.top, 16)
-            }
-
-            #if os(iOS)
-            if supportsPlaylistSearch && TrackSearch.query(model.filter) != nil {
-                SongSearchSummary(
-                    count: filteredTracks.count,
-                    isSettled: !model.isLoadingMore && model.errorMessage == nil,
-                    onClear: { model.filter = "" },
-                    horizontalPadding: isCompact ? 16 : Theme.Layout.contentInset
-                )
-            }
-            #endif
-
-            trackList(filteredTracks)
-                .padding(.horizontal, isCompact ? 6 : Theme.Layout.contentInset - 10)
-
-            playlistStatus(detail)
-        } else if model.isLoading {
-            loadingHeader
-        } else if let message = model.errorMessage {
-            ErrorStateView(message: message) {
-                Task { await loadPlaylist() }
-            }
-            .frame(minHeight: 400)
-        } else {
-            EmptyStateView(icon: "music.note.list", title: "联网后载入歌曲")
-                .frame(minHeight: 400)
-        }
-        PlayerClearanceSpacer()
-    }
-
+    /// One status line, whatever the state: loading, empty or partially
+    /// loaded. The toolbar retry covers a failed load; there is no second
+    /// status block.
     @ViewBuilder
     private func playlistStatus(_ detail: PlaylistDetail) -> some View {
         if model.isLoading || model.isLoadingMore {
             HStack {
                 Spacer()
                 ProgressView().controlSize(.small)
-                #if os(iOS)
-                if showsSearchLoadingNotes {
-                    Text("正在加载歌单，搜索结果会继续更新…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                #endif
+                Text(isSearching ? String(localized: "正在加载歌单，搜索结果会继续更新…")
+                                 : String(localized: "正在加载歌单…"))
+                    .font(Theme.Typography.secondary)
+                    .foregroundStyle(.secondary)
                 Spacer()
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, Theme.Spacing.control)
         } else if model.tracks.isEmpty {
             Text(detail.trackCount == 0 ? String(localized: "歌单暂无歌曲") : String(localized: "联网后载入歌曲"))
+                .font(Theme.Typography.secondary)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 32)
         } else if model.tracks.count < detail.trackCount {
             Text("已载入 \(model.tracks.count)/\(detail.trackCount) 首")
-                .font(.caption)
+                .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, isCompact ? 16 : Theme.Layout.contentInset)
+                .padding(.horizontal, isCompact ? Theme.Spacing.component : Theme.Layout.contentInset)
         }
-
-        #if os(iOS)
-        if showsSearchLoadingNotes, model.tracks.count < detail.trackCount, let message = model.errorMessage {
-            VStack(spacing: 8) {
-                Text("歌单未完整加载，搜索结果可能不完整")
-                    .font(.subheadline)
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("重试") { Task { await loadPlaylist() } }
-                    .buttonStyle(.bordered)
-            }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, isCompact ? 16 : Theme.Layout.contentInset)
-        }
-        #endif
     }
 
     /// The cover the page shows. The liked list's server cover is NetEase's
@@ -279,7 +227,7 @@ struct PlaylistDetailView: View {
                         }
                         if isLikedList {
                             Button(action: startHeartbeat) {
-                                Label("心动", systemImage: "heart.circle")
+                                Label("心动模式", systemImage: "heart.circle")
                             }
                             .disabled(playable.isEmpty)
                         }
@@ -311,8 +259,8 @@ struct PlaylistDetailView: View {
             NavigationStack {
                 ScrollView {
                     Text(detail.description ?? "")
-                        .font(.system(size: 14))
-                        .padding(20)
+                        .font(Theme.Typography.secondary)
+                        .padding(Theme.Spacing.section)
                 }
                 .navigationTitle("歌单简介")
                 #if os(iOS)
@@ -358,109 +306,37 @@ struct PlaylistDetailView: View {
     // MARK: - Regular (Desktop / iPad) Header
 
     private func regularHeader(_ detail: PlaylistDetail) -> some View {
-        HStack(alignment: .bottom, spacing: 24) {
-            CachedAsyncImage(url: heroCoverURL?.resizedImageURL(512))
-                .frame(width: 200, height: 200)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
-                .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(isLikedList ? String(localized: "我喜欢的音乐") : String(localized: "歌单"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                Text(detail.name)
-                    .font(.title.weight(.bold))
-                    .lineLimit(2)
-
-                if let creator = detail.creator, !creator.nickname.isEmpty {
-                    HStack(spacing: 6) {
-                        if let avatarUrl = creator.avatarUrl {
-                            CachedAsyncImage(url: avatarUrl.resizedImageURL(48), animated: false)
-                                .frame(width: 18, height: 18)
-                                .clipShape(Circle())
-                        }
-                        Text(creator.nickname)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Text("\(detail.trackCount) 首 · \(Formatters.playCount(detail.playCount)) 次播放 · 更新于 \(Formatters.date(fromMS: detail.updateTime))")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.tertiary)
-
-                if let description = detail.description, !description.isEmpty {
-                    Button {
-                        showFullDescription = true
-                    } label: {
-                        Text(description.replacingOccurrences(of: "\n", with: " "))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $showFullDescription, arrowEdge: .bottom) {
-                        ScrollView {
-                            Text(description)
-                                .font(.system(size: 13))
-                                .padding(16)
-                                .frame(width: 380, alignment: .leading)
-                        }
-                        .frame(maxHeight: 400)
-                    }
-                }
-
-                Spacer(minLength: 4)
-
-                actionRow(detail)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        DetailWideHeader(
+            coverURL: heroCoverURL,
+            eyebrow: String(localized: "歌单"),
+            title: detail.name,
+            creatorName: creatorName(for: detail),
+            creatorAvatarURL: detail.creator?.avatarUrl,
+            metadataText: "\(detail.trackCount) 首 · \(Formatters.playCount(detail.playCount)) 次播放 · 更新于 \(Formatters.date(fromMS: detail.updateTime))",
+            description: detail.description
+        ) {
+            actionRow(detail)
         }
-        .frame(height: 210)
     }
 
     private func actionRow(_ detail: PlaylistDetail) -> some View {
-        HStack(spacing: 10) {
-            Button {
+        HStack(spacing: Theme.Spacing.control) {
+            DetailPlayButton(disabled: playable.isEmpty) {
                 player.play(tracks: playable, source: .playlist(playlistID),
                             context: .playlist(id: playlistID, name: detail.name))
-            } label: {
-                Label("播放全部", systemImage: "play.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 8)
-                    .background(Theme.accentGradient, in: Capsule())
-                    .shadow(color: Theme.accent.opacity(0.3), radius: 6, y: 2)
             }
-            .buttonStyle(.pressable)
-            .disabled(playable.isEmpty)
 
             if isLikedList {
-                Button {
+                DetailSecondaryButton(title: String(localized: "心动模式"), systemImage: "heart.circle") {
                     startHeartbeat()
-                } label: {
-                    Label("心动模式", systemImage: "heart.circle")
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.primary.opacity(0.06), in: Capsule())
                 }
-                .buttonStyle(.pressable)
             } else if !isOwnPlaylist, account.isLoggedIn {
-                Button {
+                DetailSecondaryButton(
+                    title: detail.subscribed ? String(localized: "已收藏") : String(localized: "收藏"),
+                    systemImage: detail.subscribed ? "checkmark" : "plus"
+                ) {
                     toggleSubscribe(detail)
-                } label: {
-                    Label(detail.subscribed ? String(localized: "已收藏") : String(localized: "收藏"),
-                          systemImage: detail.subscribed ? "checkmark" : "plus")
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.primary.opacity(0.06), in: Capsule())
                 }
-                .buttonStyle(.pressable)
             }
 
             downloadButton(detail)
@@ -519,21 +395,5 @@ struct PlaylistDetailView: View {
         DownloadCollectionButton(tracks: model.tracks, owner: "playlist:\(playlistID)", name: detail.name,
                                  enabled: model.canDownloadAll, compact: compact)
             .accessibilityHint("等待歌单完整加载后下载全部歌曲")
-    }
-
-    private var loadingHeader: some View {
-        HStack(alignment: .top, spacing: isCompact ? 14 : 24) {
-            SkeletonView(cornerRadius: isCompact ? Theme.Radius.standard : Theme.Radius.large)
-                .frame(width: isCompact ? 120 : 200, height: isCompact ? 120 : 200)
-
-            VStack(alignment: .leading, spacing: 10) {
-                SkeletonView(cornerRadius: 4).frame(width: 80, height: 14)
-                SkeletonView(cornerRadius: 4).frame(maxWidth: isCompact ? 160 : 220, minHeight: 14, maxHeight: 14)
-                SkeletonView(cornerRadius: 4).frame(width: 120, height: 14)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, isCompact ? 16 : Theme.Layout.contentInset)
-        .padding(.top, isCompact ? 12 : 16)
     }
 }

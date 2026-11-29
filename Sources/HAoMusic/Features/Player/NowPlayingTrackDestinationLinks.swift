@@ -38,7 +38,7 @@ struct NowPlayingTrackDestinationLinks: View {
                         } label: {
                             Text(artist.name)
                                 .contentShape(Rectangle())
-                                .padding(.vertical, 3)
+                                .padding(.vertical, Theme.Spacing.tight)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("打开歌手：\(artist.name)")
@@ -54,7 +54,7 @@ struct NowPlayingTrackDestinationLinks: View {
                 } label: {
                     Text(track.album.name)
                         .contentShape(Rectangle())
-                        .padding(.vertical, 3)
+                        .padding(.vertical, Theme.Spacing.tight)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("打开专辑：\(track.album.name)")

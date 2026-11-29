@@ -43,9 +43,9 @@ struct AboutSections: View {
             AboutHeader(info: info)
 
             Group {
-                LabeledContent { Text(info.version) } label: { Label("版本", systemImage: "number") }
-                LabeledContent { Text(info.build) } label: { Label("构建号", systemImage: "hammer") }
-                LabeledContent { Text(info.developer) } label: { Label("开发者", systemImage: "person") }
+                LabeledContent { Text(info.version).font(Theme.Typography.body).monospacedDigit() } label: { Label("版本", systemImage: "number").labelStyle(AccountActionLabelStyle()) }
+                LabeledContent { Text(info.build).font(Theme.Typography.body).monospacedDigit() } label: { Label("构建号", systemImage: "hammer").labelStyle(AccountActionLabelStyle()) }
+                LabeledContent { Text(info.developer).font(Theme.Typography.body).monospacedDigit() } label: { Label("开发者", systemImage: "person").labelStyle(AccountActionLabelStyle()) }
             }
             .textSelection(.enabled)
 
@@ -67,24 +67,22 @@ struct AboutSections: View {
             }
 
             NavigationLink(value: SettingsView.SettingsPage.licenses) {
-                Label("开源许可与致谢", systemImage: "doc.text")
+                AboutRowContent(title: "开源许可与致谢", systemImage: "doc.text", detail: nil, trailing: .chevron)
             }
+            .buttonStyle(.plain)
 
             Button {
                 showsDisclaimer = true
             } label: {
-                Label("查看完整免责声明", systemImage: "exclamationmark.shield")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                AboutRowContent(title: "查看完整免责声明", systemImage: "exclamationmark.shield", detail: nil, trailing: .chevron)
             }
             .buttonStyle(.plain)
         } header: {
             Text("关于")
         } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("HAo Music 以 GNU AGPL v3.0 开源。")
-                Text("HAo Music 是非官方的第三方客户端，与各音乐平台无关。音乐内容与数据均来自当前选择的音乐平台，版权归原权利人所有。")
-            }
+            Text("开源许可与完整免责声明见「开源许可与致谢」。")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -108,6 +106,7 @@ private struct AboutUpdateRows: View {
         if showsUpdateControls {
             Toggle(isOn: $settings.autoCheckUpdates) {
                 Label("启动时自动检查更新", systemImage: "clock.arrow.circlepath")
+                    .labelStyle(AccountActionLabelStyle())
             }
             checkUpdatesButton
         }
@@ -121,8 +120,7 @@ private struct AboutUpdateRows: View {
                 IOSUpdater.shared.check(interactive: true)
             } label: {
                 Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .labelStyle(AccountActionLabelStyle())
             }
             .buttonStyle(.plain)
         }
@@ -131,8 +129,7 @@ private struct AboutUpdateRows: View {
             updater.checkForUpdates()
         } label: {
             Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .labelStyle(AccountActionLabelStyle())
         }
         .buttonStyle(.plain)
         .disabled(!updater.canCheckForUpdates)
@@ -144,18 +141,18 @@ private struct AboutHeader: View {
     let info: HAoAboutInfo
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Spacing.small) {
             HAoAppIconImage()
                 .frame(width: 72, height: 72)
                 .accessibilityHidden(true)
             Text(info.name)
-                .font(.title2.bold())
+                .font(Theme.Typography.detailTitle)
             Text("多平台音乐客户端")
-                .font(.subheadline)
+                .font(Theme.Typography.secondary)
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .padding(.vertical, Theme.Spacing.small)
         .accessibilityElement(children: .combine)
     }
 }
@@ -175,7 +172,9 @@ private struct HAoAppIconImage: View {
         } else {
             Image(systemName: "music.note")
                 .font(.system(size: 40, weight: .semibold))
-                .foregroundStyle(.tint)
+                .foregroundStyle(.secondary)
+                .frame(width: 72, height: 72)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
         }
         #endif
     }
@@ -194,6 +193,43 @@ private struct HAoAppIconImage: View {
     #endif
 }
 
+/// One row component for every About row: fixed 20pt icon column, title,
+/// optional detail, and a trailing affordance — external links get a
+/// 12pt semibold arrow.up.right, in-app rows a 13pt semibold chevron.
+private struct AboutRowContent: View {
+    enum Trailing { case external, chevron }
+    let title: LocalizedStringKey
+    let systemImage: String
+    let detail: String?
+    let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.control) {
+            Label(title, systemImage: systemImage)
+                .labelStyle(AccountActionLabelStyle())
+            Spacer(minLength: Theme.Spacing.small)
+            if let detail {
+                Text(detail)
+                    .font(Theme.Typography.secondary)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            switch trailing {
+            case .external:
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            case .chevron:
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
 private struct AboutLinkRow: View {
     let title: LocalizedStringKey
     let systemImage: String
@@ -202,21 +238,7 @@ private struct AboutLinkRow: View {
 
     var body: some View {
         Link(destination: url) {
-            HStack(spacing: 12) {
-                Label(title, systemImage: systemImage)
-                Spacer(minLength: 8)
-                if let detail {
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Image(systemName: "arrow.up.right")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
+            AboutRowContent(title: title, systemImage: systemImage, detail: detail, trailing: .external)
         }
         .buttonStyle(.plain)
         .accessibilityHint(Text(url.absoluteString))
@@ -494,7 +516,7 @@ struct OpenSourceLicensesView: View {
                         Section(LocalizedStringKey(group.title)) {
                             if let note = group.note {
                                 Text(note)
-                                    .font(.subheadline)
+                                    .font(Theme.Typography.secondary)
                                     .foregroundStyle(.secondary)
                             }
                             ForEach(Array(group.entries.enumerated()), id: \.offset) { _, entry in
@@ -510,8 +532,19 @@ struct OpenSourceLicensesView: View {
             }
 
             Section {
+                Text("HAo Music 以 GNU AGPL v3.0 开源。")
+                Text("HAo Music 是非官方的第三方客户端，与各音乐平台无关。音乐内容与数据均来自当前选择的音乐平台，版权归原权利人所有。")
+            } header: {
+                Text("声明")
+            } footer: {
+                Text("完整免责声明见设置 → 关于 → 查看完整免责声明。")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Text("感谢以上开源项目及其作者。各项目的许可证以其仓库中的文本为准。")
-                    .font(.caption)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -537,23 +570,23 @@ struct OpenSourceLicensesView: View {
     @ViewBuilder
     private func noticeRow(_ entry: ThirdPartyNoticeEntry) -> some View {
         let content = HStack {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                 Text(verbatim: entry.name)
                 if let license = entry.license {
                     Text(verbatim: license)
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
                 if let note = entry.note {
                     Text(verbatim: note)
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             Spacer()
             if entry.url != nil {
                 Image(systemName: "arrow.up.right")
-                    .font(.caption)
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
         }
@@ -571,15 +604,15 @@ struct OpenSourceLicensesView: View {
             document = doc
         } label: {
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                     Text(doc.title)
                     Text(doc.subtitle)
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.caption)
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())

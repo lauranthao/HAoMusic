@@ -18,15 +18,33 @@ struct MusicAccountsSection: View {
     @ObservedObject private var manager = MusicAccountManager.shared
     @ObservedObject var presentation: MusicAccountsPresentation
 
+    /// iPhone page inset (Theme.Spacing.section = 20) on
+    /// iOS, Theme.Layout.contentInset (24) on macOS.
+    private var pageInset: CGFloat {
+        #if os(iOS)
+        Theme.Spacing.section
+        #else
+        Theme.Layout.contentInset
+        #endif
+    }
+    /// Account-card width: 112pt on compact (3 cards visible on iPhone),
+    /// 132pt on regular width.
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    private var cardWidth: CGFloat { horizontalSizeClass == .compact ? 112 : 132 }
+    #else
+    private var cardWidth: CGFloat { 132 }
+    #endif
+
     var body: some View {
         Section("账号管理") {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.Spacing.control) {
                     ForEach(manager.accounts) { item in accountCard(item) }
                     ForEach(guestProviders) { provider in guestCard(provider) }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, pageInset)
+                .padding(.vertical, Theme.Spacing.control)
             }
             .listRowInsets(EdgeInsets())
             .accessibilityIdentifier("musicAccountCards")
@@ -74,12 +92,12 @@ struct MusicAccountsSection: View {
 
     private func accountCard(_ item: MusicAccount) -> some View {
         let isCurrent = manager.currentID == item.id
-        return VStack(spacing: 8) {
+        return VStack(spacing: Theme.Spacing.small) {
             CachedAsyncImage(url: item.avatarURL.flatMap(URL.init(string:))) {
                 ZStack {
                     Circle().fill(.quaternary.opacity(0.5))
                     Text(String(item.nickname.prefix(1)))
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(Theme.Typography.sectionTitle)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -93,31 +111,31 @@ struct MusicAccountsSection: View {
                         .foregroundStyle(.white, Theme.accent)
                 }
             }
-            .padding(.top, 4)
-            Text(item.nickname).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(item.provider.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            .padding(.top, Theme.Spacing.tight)
+            Text(item.nickname).font(Theme.Typography.secondary.weight(.semibold)).lineLimit(1)
+            Text(item.provider.name).font(Theme.Typography.caption).foregroundStyle(.secondary).lineLimit(1)
             Text(membershipTitle(item))
-                .font(.caption)
+                .font(Theme.Typography.secondary)
                 .foregroundStyle(item.membership?.membership.isMember == true ? Theme.accent : .secondary)
                 .lineLimit(1)
         }
-        .padding(.bottom, 4)
-        .padding(12)
-        .frame(width: 132)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.quaternary.opacity(isCurrent ? 0.9 : 0.5)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(isCurrent ? Theme.accent.opacity(0.6) : .clear, lineWidth: 1))
+        .padding(.bottom, Theme.Spacing.tight)
+        .padding(Theme.Spacing.control)
+        .frame(width: cardWidth)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous).fill(.quaternary.opacity(isCurrent ? 0.9 : 0.5)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous).strokeBorder(isCurrent ? Theme.accent.opacity(0.6) : .clear, lineWidth: 1))
         .overlay(alignment: .topLeading) {
-            AccountValidityBadge(status: manager.validity(for: item)).padding(12)
+            AccountValidityBadge(status: manager.validity(for: item)).padding(Theme.Spacing.control)
         }
         .overlay(alignment: .topTrailing) {
             Button(role: .destructive) { presentation.pendingRemoval = item } label: {
-                Image(systemName: "minus.circle.fill").font(.system(size: 18)).foregroundStyle(.secondary)
+                Image(systemName: "minus.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .padding(8)
+            .padding(Theme.Spacing.small)
             .accessibilityLabel("移除\(item.nickname)")
         }
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
         .onTapGesture {
             guard !isCurrent else { return }
             Task { await perform { try await manager.select(item) } }
@@ -141,11 +159,11 @@ struct MusicAccountsSection: View {
     /// and its login button adds an account for that platform.
     private func guestCard(_ provider: MusicProvider) -> some View {
         let isCurrent = manager.isBrowsingAsGuest(provider)
-        return VStack(spacing: 8) {
+        return VStack(spacing: Theme.Spacing.small) {
             ZStack {
                 Circle().strokeBorder(.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                 Image(systemName: "person.fill")
-                    .font(.system(size: 28))
+                    .font(Theme.Typography.sectionTitle)
                     .foregroundStyle(.tertiary)
             }
             .frame(width: 72, height: 72)
@@ -157,25 +175,25 @@ struct MusicAccountsSection: View {
                         .foregroundStyle(.white, Theme.accent)
                 }
             }
-            .padding(.top, 4)
-            Text(isCurrent ? "游客" : "未登录").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
-            Text(provider.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            .padding(.top, Theme.Spacing.tight)
+            Text(isCurrent ? "游客" : "未登录").font(Theme.Typography.secondary.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+            Text(provider.name).font(Theme.Typography.caption).foregroundStyle(.secondary).lineLimit(1)
             if provider.supports(.login) {
                 Button("登录") { presentation.addingProvider = provider }
-                    .font(.caption.weight(.semibold))
+                    .font(Theme.Typography.caption.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .buttonStyle(.borderless)
                     .lineLimit(1)
             }
         }
-        .padding(.bottom, 4)
-        .padding(12)
-        .frame(width: 132)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.quaternary.opacity(isCurrent ? 0.9 : 0.25)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .padding(.bottom, Theme.Spacing.tight)
+        .padding(Theme.Spacing.control)
+        .frame(width: cardWidth)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous).fill(.quaternary.opacity(isCurrent ? 0.9 : 0.25)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
             .strokeBorder(isCurrent ? Theme.accent.opacity(0.6) : Color.secondary.opacity(0.2),
                           style: StrokeStyle(lineWidth: 1, dash: isCurrent ? [] : [5, 4])))
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
         .onTapGesture {
             guard !isCurrent else { return }
             Task { await perform { try await manager.browseAsGuest(provider) } }
@@ -221,46 +239,33 @@ struct AccountValidityBadge: View {
 
     private var color: Color {
         switch status {
-        case .valid: return .green
-        case .invalid: return .red
-        case .checking, .unknown: return .gray
+        case .valid: return Theme.success
+        case .invalid: return Theme.destructive
+        case .checking, .unknown: return .secondary
         }
     }
 }
 
-/// An 8 pt status dot that breathes while a check runs.
+/// An 8 pt status dot. Checking is a static dimmed dot, not a 30 fps pulse:
+/// the state change (dim → solid) is the feedback.
 struct StatusDot: View {
     let color: Color
     var isChecking = false
     let help: String
     let accessibilityLabel: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // The timeline is paused unless the dot is breathing.
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !isPulsing)) { context in
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-                .opacity(opacity(at: context.date))
-        }
-        .frame(width: 8, height: 8)
-        .animation(.easeInOut(duration: 0.25), value: color)
-        .animation(.easeInOut(duration: 0.25), value: isChecking)
+        Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+            .opacity(isChecking ? 0.5 : 1)
+            .animation(AppAnimation.quick, value: color)
+            .animation(AppAnimation.quick, value: isChecking)
         #if os(macOS)
         .help(help)
         #endif
         .accessibilityElement()
         .accessibilityLabel(accessibilityLabel)
-    }
-
-    private var isPulsing: Bool { isChecking && !reduceMotion }
-
-    private func opacity(at date: Date) -> Double {
-        guard isChecking else { return 1 }
-        guard isPulsing else { return 0.5 }
-        let phase = (sin(date.timeIntervalSinceReferenceDate * .pi / 0.75) + 1) / 2
-        return 0.25 + 0.55 * phase
     }
 }
 
@@ -286,14 +291,18 @@ struct AccountActionStyle: ViewModifier {
         .tint(Theme.accent)
         #else
         content
+            .labelStyle(AccountActionLabelStyle())
+            .foregroundStyle(Theme.accent)
+            .tint(Theme.accent)
         #endif
     }
 }
 
-#if os(macOS)
-private struct AccountActionLabelStyle: LabelStyle {
+/// Fixed 20pt icon column so row labels start on one line on both platforms
+/// (was macOS-only). Shared by Settings/About/Storage rows.
+struct AccountActionLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.small) {
             configuration.icon
                 .frame(width: 20, alignment: .center)
             configuration.title
@@ -302,7 +311,6 @@ private struct AccountActionLabelStyle: LabelStyle {
         .contentShape(Rectangle())
     }
 }
-#endif
 
 /// Apply to the settings Form, not to a Section, so presentations survive List updates.
 struct MusicAccountsPresenter: ViewModifier {

@@ -13,7 +13,7 @@ struct DownloadProgressIcon: View {
                     .trim(from: 0, to: min(1, max(0.025, progress)))
                     .stroke(style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: progress)
+                    .animation(reduceMotion ? nil : AppAnimation.quick, value: progress)
             } else {
                 DownloadSpinningArc()
             }
@@ -71,7 +71,7 @@ struct DownloadButtonIcon: View {
                 catch { return }
             }
             guard !Task.isCancelled else { return }
-            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 1)) {
+            withAnimation(reduceMotion ? nil : AppAnimation.spring) {
                 completionVisible = true
             }
         }

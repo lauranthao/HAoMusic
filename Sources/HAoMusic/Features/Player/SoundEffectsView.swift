@@ -70,9 +70,9 @@ private struct SoundEffectsContent: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .padding(.horizontal, 20)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
+            .padding(.horizontal, Theme.Spacing.section)
+            .padding(.top, Theme.Spacing.small)
+            .padding(.bottom, Theme.Spacing.small)
             .accessibilityIdentifier("soundEffectsSectionPicker")
 
             switch selectedSection {
@@ -85,7 +85,7 @@ private struct SoundEffectsContent: View {
         .background(soundEffectsBackground)
         .navigationTitle("音效")
         .navigationBarTitleDisplayMode(.inline)
-        .animation(.easeInOut(duration: 0.2), value: settings.soundEffectPreset)
+        .animation(AppAnimation.quick, value: settings.soundEffectPreset)
         // No accent-colored text on these pages: the app-wide accent tint
         // would turn every plain button red. Controls that should carry the
         // accent (the selection checkmark, the switch, the band handles) set
@@ -115,10 +115,10 @@ private struct SoundEffectsContent: View {
             ScrollView {
                 SoundEffectsEqualizerEditor(
                     isEnabled: settings.isCustomEqualizerEnabled,
-                    availableHeight: max(geometry.size.height - 22, 520)
+                    availableHeight: max(geometry.size.height - 24, 520)
                 )
-                .padding(.horizontal, 20)
-                .padding(.top, 22)
+                .padding(.horizontal, Theme.Spacing.section)
+                .padding(.top, Theme.Spacing.group)
             }
         }
     }
@@ -129,18 +129,18 @@ private struct SoundEffectsContent: View {
         case .idle, .tapped:
             EmptyView()
         case .preparing:
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.small) {
                 ProgressView().controlSize(.small)
                 Text("正在准备当前音源的音效处理…")
-                    .font(.footnote)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
             }
         case .untappable:
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: Theme.Spacing.small) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.destructive)
                 Text("当前音源暂不支持音效，将保持原声播放；所选方案会在下一首可处理歌曲自动生效。")
-                    .font(.footnote)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -163,11 +163,12 @@ private struct SoundEffectsContent: View {
                     .foregroundStyle(Color.secondary)
                     .frame(width: 28)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                     Text(preset.displayName)
+                        .font(Theme.Typography.trackTitle)
                         .foregroundStyle(Color.primary)
                     Text(preset.effectDescription)
-                        .font(.footnote)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -206,13 +207,13 @@ private struct SoundEffectsEqualizerEditor: View {
         let flexibleHeight = max(availableHeight - 140, 380)
         let sliderHeight = min(max(flexibleHeight * 0.58, 220), 360)
 
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+            HStack(alignment: .top, spacing: Theme.Spacing.control) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                     Text("均衡器")
-                        .font(.headline)
+                        .font(Theme.Typography.cardTitle)
                     Text("拖动频段即可实时试听，设置会自动保存")
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -233,7 +234,7 @@ private struct SoundEffectsEqualizerEditor: View {
                 .padding(.top, 2)
             }
 
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .top, spacing: Theme.Spacing.small) {
                 VStack {
                     Text("+12")
                     Spacer()
@@ -241,7 +242,7 @@ private struct SoundEffectsEqualizerEditor: View {
                     Spacer()
                     Text("−12")
                 }
-                .font(.caption2.monospacedDigit())
+                .font(Theme.Typography.badge.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 28, height: sliderHeight)
                 .padding(.top, 30)
@@ -319,8 +320,8 @@ private struct EqualizerResponseCurve: View {
                 with: .color(isEnabled ? Theme.accent : .secondary),
                 style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 10)
+        .padding(.horizontal, Theme.Spacing.small)
+        .padding(.top, Theme.Spacing.small)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("实时频响曲线")
         .accessibilityValue(isEnabled ? "已开启" : "已关闭")
@@ -341,9 +342,9 @@ private struct EqualizerBandControl: View {
     @State private var dragAxis: DragAxis?
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Theme.Spacing.small) {
             Text(formattedGain)
-                .font(.caption2.monospacedDigit())
+                .font(Theme.Typography.badge.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 42)
 
@@ -352,10 +353,10 @@ private struct EqualizerBandControl: View {
                 let y = position(for: value, height: height)
                 ZStack {
                     Capsule()
-                        .fill(.primary.opacity(0.15))
+                        .fill(.primary.opacity(0.25))
                         .frame(width: 5)
                     Rectangle()
-                        .fill(.primary.opacity(0.22))
+                        .fill(.primary.opacity(0.25))
                         .frame(width: 18, height: 1)
                     Capsule()
                         .fill(Theme.accent)
@@ -396,8 +397,8 @@ private struct EqualizerBandControl: View {
             .frame(width: 34, height: sliderHeight)
 
             Text(EqualizerConfiguration.frequencyLabel(at: index))
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.primary.opacity(0.72))
+                .font(Theme.Typography.badge)
+                .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(EqualizerConfiguration.frequencyLabel(at: index)) Hz")

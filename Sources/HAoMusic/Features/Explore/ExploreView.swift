@@ -224,26 +224,36 @@ struct ExploreView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
+            LazyVStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
                 categoryChips
-                    .padding(.top, 8)
+                    .padding(.top, Theme.Layout.pageTopPadding)
 
-                if let error = model.errorMessage {
-                    HStack(spacing: 8) {
-                        Text(error)
+                if model.errorMessage != nil {
+                    HStack(spacing: Theme.Spacing.small) {
+                        Text("加载失败")
+                            .font(Theme.Typography.secondary)
                             .foregroundStyle(.secondary)
-                            .lineLimit(2)
                         Button("重试") {
                             Task { await model.refresh(force: true) }
                         }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .font(.system(size: 13))
                     .padding(.horizontal, Theme.Layout.contentInset)
                 }
 
                 if model.selectedCategory == "排行榜" {
-                    ToplistGrid(toplists: model.toplists)
-                        .padding(.horizontal, Theme.Layout.contentInset)
+                    if model.isLoading && model.toplists.isEmpty {
+                        HStack {
+                            Spacer()
+                            ProgressView().controlSize(.small)
+                            Spacer()
+                        }
+                        .padding(.vertical, Theme.Spacing.section)
+                    } else {
+                        ToplistGrid(toplists: model.toplists)
+                            .padding(.horizontal, Theme.Layout.contentInset)
+                    }
                 } else {
                     CardGrid {
                         ForEach(Array(model.playlists.enumerated()), id: \.element.id) { index, playlist in
@@ -257,7 +267,7 @@ struct ExploreView: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .staggeredAppearance(index: index % 10, id: "explore-\(playlist.id)")
+                            .staggeredAppearance(index: index, id: "explore-\(playlist.id)")
                         }
                     }
                     .padding(.horizontal, Theme.Layout.contentInset)
@@ -268,7 +278,7 @@ struct ExploreView: View {
                             ProgressView().controlSize(.small)
                             Spacer()
                         }
-                        .padding(.vertical, 20)
+                        .padding(.vertical, Theme.Spacing.section)
                     } else if model.hasMore, model.errorMessage == nil {
                         Color.clear
                             .frame(height: 1)
@@ -276,10 +286,8 @@ struct ExploreView: View {
                                 Task { await model.loadMore() }
                             }
                     } else if model.playlists.isEmpty, model.errorMessage == nil {
-                        Text("暂无歌单")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 40)
+                        EmptyStateView(icon: "music.note", title: "暂无歌单")
+                            .padding(.vertical, Theme.Layout.emptyStateInset)
                     }
                 }
 
@@ -295,7 +303,7 @@ struct ExploreView: View {
 
     private var categoryChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.small) {
                 Spacer().frame(width: Theme.Layout.contentInset - 8)
                 ForEach(model.categoryChips(for: account.provider)) { chip in
                     Button {
@@ -315,7 +323,7 @@ struct ExploreView: View {
                 }
                 Spacer().frame(width: Theme.Layout.contentInset - 8)
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Theme.Spacing.micro)
         }
         .shelfEdgeClip()
     }
@@ -348,29 +356,29 @@ struct ToplistGrid: View {
 
     var body: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 300, maximum: 420), spacing: 20)],
-            alignment: .leading, spacing: 20
+            columns: [GridItem(.adaptive(minimum: 300, maximum: 420), spacing: Theme.Layout.sectionSpacing)],
+            alignment: .leading, spacing: Theme.Layout.sectionSpacing
         ) {
             ForEach(toplists) { toplist in
                 NavigationLink(value: Destination.playlist(toplist.id)) {
-                    HStack(spacing: 14) {
+                    HStack(spacing: Theme.Spacing.component) {
                         CachedAsyncImage(url: toplist.coverImgUrl?.resizedImageURL(256))
                             .frame(width: 110, height: 110)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                             Text(toplist.name)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(Theme.Typography.cardTitle)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             if let frequency = toplist.updateFrequency, !frequency.isEmpty {
                                 Text(frequency)
-                                    .font(.system(size: 10.5))
+                                    .font(Theme.Typography.caption)
                                     .foregroundStyle(.tertiary)
                             }
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                                 ForEach(Array(toplist.tracks.prefix(3).enumerated()).filter { !$0.element.first.isEmpty || !$0.element.second.isEmpty }, id: \.offset) { i, preview in
                                     Text(previewLine(index: i, preview: preview))
-                                        .font(.system(size: 11))
+                                        .font(Theme.Typography.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
@@ -378,7 +386,10 @@ struct ToplistGrid: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(10)
+                    // Radius 12 with 8pt of padding: inner radius 4, on the
+                    // nested rule (12 − 8 = 4). Same quiet .primary 0.04
+                    // fill as the Home chart cards.
+                    .padding(Theme.Spacing.small)
                     .background(.primary.opacity(0.04),
                                 in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
                     .contentShape(Rectangle())

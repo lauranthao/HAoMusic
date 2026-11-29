@@ -5,7 +5,6 @@ struct FMView: View {
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
     @Environment(\.openLogin) private var openLogin
-    @Environment(\.colorScheme) private var colorScheme
 
     private var isPhone: Bool {
         #if os(iOS)
@@ -35,29 +34,8 @@ struct FMView: View {
     // MARK: - Backdrop
 
     private var backdrop: some View {
-        ZStack {
-            Platform.windowBackgroundColor
-            if let cover = track?.album.picUrl?.resizedImageURL(384) {
-                // Filled over the page without sizing it: a square cover
-                // filling a wide page is taller than the window, and that
-                // height pushed the macOS sidebar up past its top (#227).
-                Color.clear
-                    .overlay {
-                        CachedAsyncImage(url: cover)
-                            .scaledToFill()
-                            .blur(radius: 80)
-                            .opacity(colorScheme == .dark ? 0.45 : 0.3)
-                            .saturation(1.4)
-                    }
-                    .clipped()
-            }
-            LinearGradient(
-                colors: [.clear, Platform.windowBackgroundColor.opacity(0.6)],
-                startPoint: .top, endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea()
-        .animation(AppAnimation.smooth, value: track?.id)
+        Platform.windowBackgroundColor
+            .ignoresSafeArea()
     }
 
     // MARK: - Content
@@ -66,84 +44,89 @@ struct FMView: View {
         GeometryReader { geo in
             let maxDim: CGFloat = isPhone ? 240 : 300
             let coverDimension = max(110, min(maxDim, min(geo.size.width - 48, geo.size.height * 0.38)))
-            let spacing: CGFloat = isPhone ? (geo.size.height < 520 ? 12 : 20) : 28
+            let spacing: CGFloat = isPhone ? Theme.Spacing.section : Theme.Spacing.group
 
             VStack(spacing: spacing) {
                 Spacer()
 
-                ZStack {
-                    if let cover = track?.album.picUrl?.resizedImageURL(768) {
-                        CachedAsyncImage(url: cover)
-                            .frame(width: coverDimension, height: coverDimension)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .shadow(color: .black.opacity(0.35), radius: 28, y: 14)
-                    } else {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(.quaternary.opacity(0.4))
-                            .frame(width: coverDimension, height: coverDimension)
-                            .overlay(
-                                Image(systemName: "wave.3.right.circle")
-                                    .font(
-                                        .system(
-                                            size: max(32, coverDimension * 0.25),
-                                            weight: .light
-                                        )
-                                    )
-                                    .foregroundStyle(.tertiary)
-                            )
-                    }
-                }
-                .scaleEffect(player.isPlaying && player.isFMMode ? 1 : 0.94)
-                .animation(AppAnimation.bouncy, value: player.isPlaying && player.isFMMode)
-
-                VStack(spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text(track?.name ?? String(localized: "私人漫游"))
-                            .font(
-                                .system(
-                                    size: isPhone && geo.size.height < 520 ? 18 : 22,
-                                    weight: .bold
+                if player.isFMMode, track == nil {
+                    fmLoading(coverDimension: coverDimension)
+                } else {
+                    ZStack {
+                        if let cover = track?.album.picUrl?.resizedImageURL(768) {
+                            CachedAsyncImage(url: cover)
+                                .frame(width: coverDimension, height: coverDimension)
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
+                                .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
+                        } else {
+                            RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
+                                .fill(.quaternary.opacity(0.4))
+                                .frame(width: coverDimension, height: coverDimension)
+                                .overlay(
+                                    Image(systemName: "wave.3.right.circle")
+                                        .font(.system(size: 40, weight: .light))
+                                        .foregroundStyle(.tertiary)
                                 )
-                            )
-                            .lineLimit(1)
-                        if track?.fee == 1 {
-                            VIPBadge()
                         }
                     }
-                    Text(track?.artistNames ?? String(localized: "根据你的口味漫游好音乐"))
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: 420)
+                    .scaleEffect(player.isPlaying && player.isFMMode ? 1 : 0.94)
+                    .animation(AppAnimation.spring, value: player.isPlaying && player.isFMMode)
 
-                if player.isFMMode {
-                    controls
-                } else {
-                    Button {
-                        player.startFM()
-                    } label: {
-                        Label("开始漫游", systemImage: "wave.3.right")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 28)
-                            .padding(.vertical, 12)
-                            .background(Theme.accentGradient, in: Capsule())
-                            .shadow(color: Theme.accent.opacity(0.35), radius: 10, y: 3)
+                    VStack(spacing: Theme.Spacing.tight) {
+                        HStack(spacing: Theme.Spacing.small) {
+                            Text(track?.name ?? String(localized: "私人漫游"))
+                                .font(Theme.Typography.detailTitle)
+                                .lineLimit(1)
+                            if track?.fee == 1 {
+                                VIPBadge()
+                            }
+                        }
+                        if let artistNames = track?.artistNames, !artistNames.isEmpty {
+                            Text(artistNames)
+                                .font(Theme.Typography.secondary)
+                                .lineLimit(1)
+                        }
                     }
-                    .buttonStyle(.pressable)
+                    .frame(maxWidth: 420)
+
+                    if player.isFMMode {
+                        controls
+                    } else {
+                        Button {
+                            player.startFM()
+                        } label: {
+                            Label("开始漫游", systemImage: "wave.3.right")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, Theme.Spacing.group)
+                                .padding(.vertical, Theme.Spacing.control)
+                                .background(Theme.accentGradient, in: Capsule())
+                                .shadow(color: Theme.Shadow.elevated.color, radius: Theme.Shadow.elevated.radius, x: Theme.Shadow.elevated.x, y: Theme.Shadow.elevated.y)
+                        }
+                        .buttonStyle(.pressable)
+                    }
                 }
 
-                Spacer()
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 40)
+            .padding(.horizontal, Theme.Layout.contentInset)
+        }
+    }
+
+    private func fmLoading(coverDimension: CGFloat) -> some View {
+        VStack(spacing: Theme.Spacing.component) {
+            SkeletonView(cornerRadius: Theme.Radius.detail)
+                .frame(width: coverDimension, height: coverDimension)
+            SkeletonView(cornerRadius: Theme.Radius.badge)
+                .frame(width: 180, height: 20)
+            SkeletonView(cornerRadius: Theme.Radius.badge)
+                .frame(width: 120, height: 14)
         }
     }
 
     private var controls: some View {
-        HStack(spacing: 26) {
+        HStack(spacing: Theme.Spacing.group) {
             Button {
                 player.fmTrash()
             } label: {
@@ -163,7 +146,7 @@ struct FMView: View {
                     Circle()
                         .fill(Theme.accentGradient)
                         .frame(width: 64, height: 64)
-                        .shadow(color: Theme.accent.opacity(0.4), radius: 12, y: 4)
+                        .shadow(color: Theme.accent.opacity(0.4), radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(.white)
@@ -187,21 +170,17 @@ struct FMView: View {
             if let track {
                 LikeButton(trackID: track.id, size: 16)
                     .frame(width: 48, height: 48)
-                    .background(.primary.opacity(0.06), in: Circle())
             }
         }
     }
 
     private var loginPrompt: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Theme.Spacing.component) {
             Image(systemName: "wave.3.right.circle")
                 .font(.system(size: 52, weight: .light))
                 .foregroundStyle(.tertiary)
             Text("登录后开启私人漫游")
-                .font(.headline)
-            Text("根据你的听歌口味推荐音乐")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(Theme.Typography.cardTitle)
             Button("登录") { openLogin() }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accent)

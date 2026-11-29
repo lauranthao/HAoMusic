@@ -48,7 +48,7 @@ struct PlayerChromeModifier: ViewModifier {
             .overlay(alignment: .trailing) {
                 rightPanel
             }
-            .animation(AppAnimation.standard, value: player.activePanel)
+            .animation(AppAnimation.spring, value: player.activePanel)
     }
 
     @ViewBuilder
@@ -62,9 +62,9 @@ struct PlayerChromeModifier: ViewModifier {
                     QueuePanel()
                 }
             }
-            .padding(.top, 12)
-            .padding(.bottom, Theme.Layout.playerChromeClearance + 10)
-            .padding(.trailing, 16)
+            .padding(.top, Theme.Spacing.control)
+            .padding(.bottom, Theme.Layout.playerChromeClearance + Theme.Spacing.small)
+            .padding(.trailing, Theme.Spacing.component)
             .transition(.move(edge: .trailing).combined(with: .opacity))
         }
     }
@@ -151,12 +151,12 @@ struct DestinationsModifier: ViewModifier {
                     if let playlist = AccountStore.shared.likedSongsPlaylist {
                         PlaylistDetailView(playlistID: playlist.id, isLikedList: true)
                     } else {
-                        VStack(spacing: 16) {
+                        VStack(spacing: Theme.Spacing.component) {
                             Image(systemName: "heart.circle")
                                 .font(.system(size: 40))
                                 .foregroundStyle(.tertiary)
                             Text("登录后查看你喜欢的音乐")
-                                .font(.headline)
+                                .font(Theme.Typography.cardTitle)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }

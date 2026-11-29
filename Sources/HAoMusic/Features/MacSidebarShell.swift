@@ -14,8 +14,8 @@ import SwiftUI
 final class SidebarState: ObservableObject {
     static let shared = SidebarState()
 
-    /// Quick, settling without overshoot.
-    static let animation = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.28)
+    /// Quick, settling without overshoot — the one spring token.
+    static let animation = AppAnimation.spring
 
     @Published private(set) var isOpen = true
     /// True from the start of a slide until a moment after it ends.
@@ -44,14 +44,15 @@ final class SidebarState: ObservableObject {
         slideEnd?.cancel()
         let finish = DispatchWorkItem { [weak self] in self?.isSliding = false }
         slideEnd = finish
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34, execute: finish)
+        // Derived from the spring token's 0.35s duration, not a magic number.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: finish)
     }
 }
 
 enum SidebarMetrics {
     /// Liquid Glass floats inside the window; earlier sidebars meet its edges.
     static var inset: CGFloat {
-        if #available(macOS 26.0, *) { return 8 }
+        if #available(macOS 26.0, *) { return Theme.Spacing.small }
         return 0
     }
     /// From the window's leading edge to the page's while the sidebar is open.
@@ -59,20 +60,21 @@ enum SidebarMetrics {
     /// the page, so the page does not cover it (#229).
     static var span: CGFloat { Theme.Layout.sidebarWidth + 2 * inset }
     static var panelRadius: CGFloat {
-        if #available(macOS 26.0, *) { return 16 }
+        if #available(macOS 26.0, *) { return Theme.Radius.detail }
         return 0
     }
     /// Sequoia adds 10pt above source lists outside a system split view.
+    /// A -10pt optical correction, not a spacing step — kept as measured.
     static var listTopPadding: CGFloat {
         if #available(macOS 26.0, *) { return 0 }
         return -10
     }
     /// From the page's leading edge to its title.
-    static let titleInset: CGFloat = 20
+    static let titleInset: CGFloat = Theme.Spacing.section
     /// Align the back chevron with the system detail-column navigation.
-    static let navigationInset: CGFloat = 14
+    static let navigationInset: CGFloat = Theme.Spacing.control
     /// From the toggle to the title, when the page runs under the toggle.
-    static let titleGapAfterToggle: CGFloat = 14
+    static let titleGapAfterToggle: CGFloat = Theme.Spacing.control
 }
 
 /// The main window's body on macOS: the fixed sidebar panel, and the page
@@ -154,7 +156,7 @@ private struct PageNavigationBand: View {
     var body: some View {
         GeometryReader { proxy in
             let band = proxy.safeAreaInsets.top
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.control) {
                 if let goBack {
                     Button(action: goBack) {
                         Label("返回", systemImage: "chevron.backward")
@@ -173,7 +175,7 @@ private struct PageNavigationBand: View {
                     .help("返回")
                 }
                 Text(verbatim: title.text)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(Theme.Typography.cardTitle.weight(.bold))
                     .foregroundStyle(controlActiveState == .inactive ? .tertiary : .primary)
                     .lineLimit(1)
                     .allowsHitTesting(false)

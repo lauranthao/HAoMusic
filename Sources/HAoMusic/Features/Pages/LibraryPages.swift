@@ -25,8 +25,8 @@ struct RecentsView: View {
     private let player = PlayerService.shared
 
     var body: some View {
-        TrackListScrollView(trackIDs: records.map { $0.song.id }, style: .compact, spacing: 16) {
-            VStack(alignment: .leading, spacing: 16) {
+        TrackListScrollView(trackIDs: records.map { $0.song.id }, style: .compact, spacing: Theme.Spacing.section) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
                 HStack {
                     Picker("", selection: $mode) {
                         Text("最近播放").tag(Mode.recent)
@@ -35,26 +35,17 @@ struct RecentsView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    // Gives way on a narrow phone rather than pushing 播放全部 out.
+                    // Gives way on a narrow phone rather than pushing 播放 out.
                     .frame(maxWidth: 270)
 
-                    Spacer(minLength: 12)
+                    Spacer(minLength: Theme.Spacing.control)
 
-                    Button {
+                    DetailPlayButton(disabled: records.isEmpty) {
                         player.play(tracks: records.map(\.song), source: .none, context: .recents)
-                    } label: {
-                        Label("播放全部", systemImage: "play.fill")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(Theme.accentGradient, in: Capsule())
                     }
-                    .buttonStyle(.pressable)
-                    .disabled(records.isEmpty)
                 }
                 .padding(.horizontal, Theme.Layout.contentInset)
-                .padding(.top, 12)
+                .padding(.top, Theme.Spacing.control)
 
                 if isLoading {
                     ProgressView()
@@ -66,12 +57,11 @@ struct RecentsView: View {
             }
         } rows: { layout in
             recordList(layout: layout)
-                .padding(.horizontal, Theme.Layout.contentInset - 10)
+                .padding(.horizontal, Theme.Layout.trackListInset)
         } footer: {
             PlayerClearanceSpacer()
         }
         .navigationTitle("最近播放")
-        .detailArtworkBackground(records.first?.song.album.picUrl)
         .task(id: "\(account.provider.rawValue)-\(mode)") {
             await load()
         }
@@ -195,7 +185,6 @@ struct CloudView: View {
     var body: some View {
         ScrollViewReader { proxy in
             list
-                .detailArtworkBackground(model.filteredTracks.first?.album.picUrl)
                 .navigationTitle(isSearchActive ? String(localized: "搜索云盘歌曲") : String(localized: "音乐云盘"))
                 #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)
@@ -203,7 +192,7 @@ struct CloudView: View {
                     if !isSearchActive && !model.items.isEmpty {
                         ToolbarItem(placement: .navigationBarTrailing) {
                             Button {
-                                withAnimation(AppAnimation.standard) {
+                                withAnimation(AppAnimation.spring) {
                                     showSearch = true
                                     proxy.scrollTo("cloudTop", anchor: .top)
                                 }
@@ -226,8 +215,8 @@ struct CloudView: View {
 
     private var list: some View {
         let displayed = model.filteredTracks
-        return TrackListScrollView(trackIDs: displayed.map(\.id), style: .compact, spacing: 16) {
-            VStack(alignment: .leading, spacing: 16) {
+        return TrackListScrollView(trackIDs: displayed.map(\.id), style: .compact, spacing: Theme.Spacing.section) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
                 header(matchCount: displayed.count)
             }
             .id("cloudTop")
@@ -235,11 +224,11 @@ struct CloudView: View {
             .background {
                 if !model.items.isEmpty {
                     PlaylistSearchScrollGesture(isSearchActive: showSearch, onPullDown: {
-                        withAnimation(AppAnimation.standard) { showSearch = true }
+                        withAnimation(AppAnimation.spring) { showSearch = true }
                         searchFocused = true
                     }, onScrollUp: {
                         searchFocused = false
-                        withAnimation(AppAnimation.standard) { showSearch = false }
+                        withAnimation(AppAnimation.spring) { showSearch = false }
                     })
                 }
             }
@@ -248,9 +237,9 @@ struct CloudView: View {
             // A search result plays the whole cloud list from that song.
             TrackListView(tracks: displayed, style: .compact, source: .cloud, context: .cloud,
                           layout: layout, queue: model.tracks)
-                .padding(.horizontal, Theme.Layout.contentInset - 10)
+                .padding(.horizontal, Theme.Layout.trackListInset)
         } footer: {
-            VStack(spacing: 12) {
+            VStack(spacing: Theme.Spacing.control) {
                 status
                 PlayerClearanceSpacer()
             }
@@ -263,14 +252,13 @@ struct CloudView: View {
         if isSearchActive {
             ListSearchBar(text: $model.filter, isFocused: $searchFocused,
                           placeholder: String(localized: "搜索云盘歌曲"),
-                          hint: String(localized: "按歌名、歌手、专辑或文件名搜索"),
                           identifier: "cloudSearch") {
                 model.filter = ""
                 searchFocused = false
-                withAnimation(AppAnimation.standard) { showSearch = false }
+                withAnimation(AppAnimation.spring) { showSearch = false }
             }
-            .padding(.horizontal, Theme.Layout.contentInset - 8)
-            .padding(.top, 8)
+            .padding(.horizontal, Theme.Spacing.component)
+            .padding(.top, Theme.Spacing.small)
             .transition(.opacity)
         } else {
             actionRow
@@ -295,7 +283,6 @@ struct CloudView: View {
             SongSearchSummary(
                 count: matchCount,
                 isSettled: !model.isLoadingMore && model.errorMessage == nil,
-                emptySubtitle: "试试其他歌名、歌手、专辑或文件名",
                 onClear: isSearchActive ? nil : { model.filter = "" },
                 horizontalPadding: Theme.Layout.contentInset
             )
@@ -306,28 +293,19 @@ struct CloudView: View {
         HStack {
             if let sizeInfo {
                 Text(sizeInfo)
-                    .font(.system(size: 12))
+                    .font(Theme.Typography.secondary)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button {
+            DetailPlayButton(disabled: model.items.isEmpty) {
                 player.play(tracks: model.tracks, source: .cloud, context: .cloud)
-            } label: {
-                Label("播放全部", systemImage: "play.fill")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Theme.accentGradient, in: Capsule())
             }
-            .buttonStyle(.pressable)
-            .disabled(model.items.isEmpty)
             #if os(macOS)
             ListFilterField(placeholder: "搜索云盘歌曲", text: $model.filter)
             #endif
         }
         .padding(.horizontal, Theme.Layout.contentInset)
-        .padding(.top, 12)
+        .padding(.top, Theme.Spacing.control)
     }
 
     /// Paging progress and a partial load's retry, so a search's results are
@@ -336,22 +314,22 @@ struct CloudView: View {
     private var status: some View {
         if !model.items.isEmpty {
             if model.isLoadingMore {
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Spacing.small) {
                     Spacer()
                     ProgressView().controlSize(.small)
                     Text(isFiltering ? String(localized: "正在加载云盘，搜索结果会继续更新…")
                                      : String(localized: "正在加载云盘…"))
-                        .font(.subheadline)
+                        .font(Theme.Typography.secondary)
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
-                .padding(.vertical, 12)
+                .padding(.vertical, Theme.Spacing.control)
             } else if !model.isComplete, let message = model.errorMessage {
-                VStack(spacing: 8) {
+                VStack(spacing: Theme.Spacing.small) {
                     Text("云盘未完整加载，搜索结果可能不完整")
-                        .font(.subheadline)
+                        .font(Theme.Typography.secondary)
                     Text(message)
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                     Button("重试") { Task { await model.load() } }
                         .buttonStyle(.bordered)

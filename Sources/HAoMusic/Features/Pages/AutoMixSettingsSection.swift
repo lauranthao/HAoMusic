@@ -7,16 +7,13 @@ struct AutoMixSettingsSection: View {
     var body: some View {
         Section("AutoMix") {
             Toggle("AutoMix", isOn: $settings.automixEnabled)
-            Text("让歌曲丝滑衔接，让听感更流畅")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             if settings.automixEnabled {
                 Toggle("自动过渡", isOn: $settings.automixTransitionsEnabled)
                 Toggle(isOn: $settings.automixOrderEnabled) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                         Text("智能顺序")
                         Text("按歌曲契合度排序，会增加网络用量。")
-                            .font(.caption)
+                            .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -41,20 +38,11 @@ private struct StemTransitionSettings: View {
             get: { settings.automixStemsEnabled && downloader.vocalsInstalled },
             set: { settings.automixStemsEnabled = $0 }
         )) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("增强过渡")
-                Text("分离人声与伴奏，让衔接更自然。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text("增强过渡")
         }
         .disabled(!downloader.vocalsInstalled)
         .accessibilityLabel("增强过渡")
-        .accessibilityHint("分离人声与伴奏，让衔接更自然。")
         StemModelsSettingsSection()
-        Text("下载后可用，耗电较高。")
-            .font(.caption)
-            .foregroundStyle(.secondary)
             // On a single view, so the models are hashed once per appearance.
             .task {
                 downloader.refresh()

@@ -48,22 +48,18 @@ struct QishuiHomeView: View {
         VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
             SectionHeader(title: "听歌模式")
                 .padding(.horizontal, Theme.Layout.contentInset)
-            if !account.isLoggedIn || scenesFailed {
-                HStack(spacing: 8) {
-                    Text(account.isLoggedIn ? "听歌模式暂时不可用" : "听歌模式会根据你的口味连续推荐，需登录后使用")
-                        .font(.system(size: 13))
+            if !account.isLoggedIn {
+                HomeLoginPrompt(title: "听歌模式",
+                                message: "登录后使用",
+                                onLogin: { showingLogin = true })
+            } else if scenesFailed {
+                HStack(spacing: Theme.Spacing.small) {
+                    Text("加载失败")
+                        .font(Theme.Typography.secondary)
                         .foregroundStyle(.secondary)
-                    if !account.isLoggedIn {
-                        Button("登录") { showingLogin = true }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .buttonStyle(.borderless)
-                    } else {
-                        Button("重试") { Task { await loadScenes() } }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .buttonStyle(.borderless)
-                    }
+                    Button("重试") { Task { await loadScenes() } }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
                 .padding(.horizontal, Theme.Layout.contentInset)
             } else {
@@ -75,13 +71,13 @@ struct QishuiHomeView: View {
     private var sceneGrid: some View {
         let items = scenes.isEmpty ? QishuiListeningScene.preferences : scenes
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.component) {
                 ForEach(items) { scene in
                     Button {
                         selectedMode = scene.mode
                         player.playQishuiScene(scene)
                     } label: {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                             Image(systemName: icon(for: scene.mode))
                                 .font(.system(size: 22, weight: .medium))
                                 .foregroundStyle(selectedMode == scene.mode ? Theme.accent : .primary)
@@ -91,10 +87,10 @@ struct QishuiHomeView: View {
                                 .lineLimit(1)
                         }
                         .frame(width: 104, height: 76, alignment: .leading)
-                        .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .padding(Theme.Spacing.control)
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
                             .fill(.quaternary.opacity(selectedMode == scene.mode ? 0.9 : 0.5)))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
                             .strokeBorder(selectedMode == scene.mode ? Theme.accent.opacity(0.6) : .clear, lineWidth: 1))
                     }
                     .buttonStyle(.plain)

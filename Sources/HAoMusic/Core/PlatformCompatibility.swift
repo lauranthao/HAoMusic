@@ -46,6 +46,13 @@ public enum Platform {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
+    /// Width of the main screen, for sizing a shelf before its first
+    /// GeometryReader measurement lands. `UIScreen` does not exist on
+    /// macOS, so call sites must use this instead of `UIScreen.main`.
+    public static var screenWidth: CGFloat {
+        NSScreen.main?.frame.width ?? 1200
+    }
+
     public static func copyToPasteboard(string: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(string, forType: .string)
@@ -105,6 +112,14 @@ public extension PlatformImage {
 public enum Platform {
     public static var isReduceMotionEnabled: Bool {
         UIAccessibility.isReduceMotionEnabled
+    }
+
+    /// Width of the main screen, for sizing a shelf before its first
+    /// GeometryReader measurement lands. macOS reads NSScreen instead
+    /// (see the macOS branch above), so call sites must use this rather
+    /// than `UIScreen.main` directly.
+    public static var screenWidth: CGFloat {
+        UIScreen.main.bounds.width
     }
 
     public static func copyToPasteboard(string: String) {

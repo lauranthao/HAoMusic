@@ -147,12 +147,12 @@ private struct DesktopLyricsBox: View {
             if let line = currentLine, !line.text.isEmpty {
                 // The box itself stays put; only the text crossfades and the
                 // capsule width eases to the new line's size.
-                VStack(spacing: 5) {
+                VStack(spacing: Theme.Spacing.tight) {
                     if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
                         Text(romaji)
-                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .font(.system(size: 15, weight: .semibold, design: .default))
                             .foregroundStyle(.white.opacity(0.78))
-                            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                            .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
                             .contentTransition(.opacity)
                     }
                     mainText(for: line)
@@ -160,29 +160,29 @@ private struct DesktopLyricsBox: View {
                         .contentTransition(.opacity)
                     if settings.showLyricsTranslation, let translation = line.translation {
                         Text(translation)
-                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .font(.system(size: 16, weight: .semibold, design: .default))
                             .foregroundStyle(.white.opacity(0.78))
-                            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                            .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
                             .contentTransition(.opacity)
                     }
                 }
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .padding(.horizontal, 26)
-                .padding(.vertical, 10)
+                .padding(.horizontal, Theme.Spacing.group)
+                .padding(.vertical, Theme.Spacing.small)
                 .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
                         .fill(.black.opacity(0.42))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(.white.opacity(0.1), lineWidth: 0.5)
+                            RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
+                                .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
                         )
                 )
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: currentLine?.id)
-        .animation(.easeInOut(duration: 0.25), value: currentLine == nil)
+        .animation(AppAnimation.spring, value: currentLine?.id)
+        .animation(AppAnimation.quick, value: currentLine == nil)
         .fixedSize()
     }
 
@@ -205,7 +205,7 @@ private struct DesktopLyricsBox: View {
                     weight: .bold,
                     color: .white,
                     alignment: .center,
-                    rounded: true,
+                    rounded: false,
                     alphas: LyricMainText.alphas(for: line, words: words, at: player.livePlaybackTime)
                 )
             }
@@ -216,7 +216,7 @@ private struct DesktopLyricsBox: View {
                 weight: .bold,
                 color: .white,
                 alignment: .center,
-                rounded: true
+                rounded: false
             )
         }
     }

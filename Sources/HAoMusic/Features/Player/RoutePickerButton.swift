@@ -179,10 +179,10 @@ private struct OutputDevicePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("输出设备")
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 6)
+                .font(Theme.Typography.cardTitle)
+                .padding(.horizontal, Theme.Spacing.component)
+                .padding(.top, Theme.Spacing.control)
+                .padding(.bottom, Theme.Spacing.small)
 
             deviceRow(
                 .systemDefault,
@@ -204,21 +204,21 @@ private struct OutputDevicePanel: View {
                 }
                 if section.group == .airPlay, section.devices.isEmpty {
                     Text("AirPlay 音箱需先在控制中心或“声音”设置中选择一次，才会出现在这里")
-                        .font(.system(size: 11))
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, Theme.Spacing.component)
+                        .padding(.vertical, Theme.Spacing.tight)
                 }
             }
 
             Divider()
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+                .padding(.horizontal, Theme.Spacing.component)
+                .padding(.vertical, Theme.Spacing.small)
 
             settingsRow
         }
-        .padding(.bottom, 6)
+        .padding(.bottom, Theme.Spacing.small)
         .frame(width: 290)
         .focusable()
         .focusEffectDisabled()
@@ -239,11 +239,12 @@ private struct OutputDevicePanel: View {
 
     private func sectionHeader(_ group: AudioOutputGroup) -> some View {
         Text(group.title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(Theme.Typography.caption)
+            .fontWeight(.semibold)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
+            .padding(.horizontal, Theme.Spacing.component)
+            .padding(.top, Theme.Spacing.small)
+            .padding(.bottom, Theme.Spacing.micro)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -253,7 +254,7 @@ private struct OutputDevicePanel: View {
         PanelRow(isHighlighted: highlighted == row,
                  onHover: { hover(row, $0) },
                  action: { pick(row) }) {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.small) {
                 ZStack {
                     Circle()
                         .fill(isSelected ? AnyShapeStyle(Theme.accent)
@@ -265,13 +266,13 @@ private struct OutputDevicePanel: View {
                 }
                 .frame(width: 26, height: 26)
 
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                     title
-                        .font(.system(size: 13))
+                        .font(Theme.Typography.trackTitle)
                         .lineLimit(1)
                     if let subtitle {
                         subtitle
-                            .font(.system(size: 11))
+                            .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -295,7 +296,7 @@ private struct OutputDevicePanel: View {
                  action: { pick(.soundSettings) }) {
             HStack {
                 Text("声音设置…")
-                    .font(.system(size: 13))
+                    .font(Theme.Typography.trackTitle)
                 Spacer()
             }
         }
@@ -386,8 +387,8 @@ private struct PanelRow<Content: View>: View {
     var body: some View {
         Button(action: action) {
             content()
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .padding(.horizontal, Theme.Spacing.small)
+                .padding(.vertical, Theme.Spacing.tight)
                 .background(
                     RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
                         .fill(Color.primary.opacity(isHovered || isHighlighted ? 0.08 : 0))

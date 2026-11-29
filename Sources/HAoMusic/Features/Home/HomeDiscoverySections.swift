@@ -20,20 +20,9 @@ struct HomeDiscoverySections: View {
     @ViewBuilder
     private func section(_ slot: HomeDiscoverySlot) -> some View {
         if slot.requiresLogin(on: provider), !isLoggedIn {
-            VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-                SectionHeader(title: LocalizedStringKey(slot.title))
-                    .padding(.horizontal, Theme.Layout.contentInset)
-                HStack(spacing: 8) {
-                    Text("登录后查看")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                    Button("登录") { onLogin() }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .buttonStyle(.borderless)
-                }
-                .padding(.horizontal, Theme.Layout.contentInset)
-            }
+            HomeLoginPrompt(title: LocalizedStringKey(slot.title),
+                            message: "登录后查看",
+                            onLogin: onLogin)
         } else if let content = model.contents[slot], !content.isEmpty {
             switch content {
             case .playlists(let lists): playlistShelf(title: slot.title, lists: lists)
@@ -43,27 +32,27 @@ struct HomeDiscoverySections: View {
             VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
                 SectionHeader(title: LocalizedStringKey(slot.title))
                     .padding(.horizontal, Theme.Layout.contentInset)
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Spacing.small) {
                     Text("加载失败")
-                        .font(.system(size: 13))
+                        .font(Theme.Typography.secondary)
                         .foregroundStyle(.secondary)
                     Button("重试") { Task { await model.load(loggedIn: isLoggedIn, force: true) } }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
                 .padding(.horizontal, Theme.Layout.contentInset)
             }
         } else if model.loadingSlots.contains(slot) {
-            VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-                SectionHeader(title: LocalizedStringKey(slot.title))
-                    .padding(.horizontal, Theme.Layout.contentInset)
-                HStack {
-                    Spacer()
-                    ProgressView().controlSize(.small)
-                    Spacer()
+            switch slot {
+            case .trending, .regional, .encounterSongs, .similarSongs:
+                VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+                    SectionHeader(title: LocalizedStringKey(slot.title))
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                    SongRowsSkeleton()
                 }
-                .padding(.vertical, 20)
+            default:
+                SkeletonShelf()
+                    .padding(.horizontal, Theme.Layout.contentInset)
             }
         }
     }
@@ -94,7 +83,7 @@ struct HomeDiscoverySections: View {
         let tracks = Array(songs.prefix(30))
         let columns = stride(from: 0, to: tracks.count, by: 3)
             .map { Array(tracks[$0..<min($0 + 3, tracks.count)]) }
-        let width = UIScreen.main.bounds.width
+        let width = Platform.screenWidth
         let columnWidth = max(240, (width - Theme.Layout.contentInset * 2) * 0.86)
         return VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
             SectionHeader(title: LocalizedStringKey(title))
@@ -106,5 +95,35 @@ struct HomeDiscoverySections: View {
                 }
             }
         }
+    }
+}
+
+/// The login-gated slot block: icon + title
+/// + message + a full 44pt borderedProminent button, at least 160pt tall.
+/// Replaces the old inline "登录后查看" + borderless 登录 text, whose tap
+/// target was ~20pt. Shared with QishuiHomeView.
+struct HomeLoginPrompt: View {
+    let title: LocalizedStringKey
+    let message: LocalizedStringKey
+    let onLogin: () -> Void
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.component) {
+            Image(systemName: "person.crop.circle")
+                .font(.system(size: 28, weight: .regular))
+                .foregroundStyle(.tertiary)
+            Text(title)
+                .font(Theme.Typography.cardTitle)
+            Text(message)
+                .font(Theme.Typography.secondary)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("登录", action: onLogin)
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+                .frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity, minHeight: 160)
+        .padding(.horizontal, Theme.Layout.contentInset)
     }
 }

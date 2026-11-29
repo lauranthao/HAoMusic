@@ -17,23 +17,26 @@ struct DownloadedMusicView: View {
     private var collection: DownloadCollection? { downloads.collections.first { $0.id == collectionID } }
     private var tracks: [Track] { downloads.downloadedSongs(in: collectionID) }
     private var pendingCount: Int { downloads.pendingJobs.count }
+    /// One empty/loading-state height for this page and DownloadTasksView:
+    /// 300pt, the same value ErrorStateView/EmptyStateView use in Cards.
+    static let stateMinHeight: CGFloat = 300
 
     var body: some View {
         let displayed = tracks
         let visible = !downloads.isReady && downloads.errorMessage == nil ? [] : displayed
-        TrackListScrollView(trackIDs: visible.map(\.id), spacing: 16) {
-            VStack(alignment: .leading, spacing: 16) {
+        TrackListScrollView(trackIDs: visible.map(\.id), spacing: Theme.Spacing.component) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
                 if isSelecting { selectionHeader(tracks: displayed) } else { header(tracks: displayed) }
 
                 if !downloads.isReady, downloads.errorMessage == nil {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                    ProgressView().frame(maxWidth: .infinity, minHeight: Self.stateMinHeight)
                 } else if let error = downloads.errorMessage, displayed.isEmpty {
                     EmptyStateView(icon: "exclamationmark.triangle", title: "无法读取下载", subtitle: LocalizedStringKey(error))
-                        .frame(minHeight: 300)
+                        .frame(minHeight: Self.stateMinHeight)
                 } else if displayed.isEmpty {
                     EmptyStateView(icon: "arrow.down.circle", title: "还没有下载歌曲",
                                    subtitle: "在歌曲菜单或歌单页面选择下载，即可离线收听")
-                        .frame(minHeight: 300)
+                        .frame(minHeight: Self.stateMinHeight)
                 }
             }
         } rows: { layout in
@@ -82,12 +85,13 @@ struct DownloadedMusicView: View {
     }
 
     private func selectionHeader(tracks: [Track]) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.control) {
             Text("已选择 \(selectedIDs.count) 首")
-                .font(.system(size: 12))
+                .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
+                .monospacedDigit()
                 .lineLimit(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Spacing.small)
             let ids = Set(tracks.map(\.id))
             let allSelected = !ids.isEmpty && ids.isSubset(of: selectedIDs)
             Button(allSelected ? String(localized: "取消全选") : String(localized: "全选")) {
@@ -103,11 +107,11 @@ struct DownloadedMusicView: View {
             .disabled(selectedIDs.isEmpty)
             .accessibilityIdentifier("remove-selected-downloads")
         }
-        .font(.system(size: 12.5, weight: .medium))
+        .font(Theme.Typography.caption.weight(.medium))
         .buttonStyle(.borderless)
         .disabled(isRemoving)
         .padding(.horizontal, Theme.Layout.contentInset)
-        .padding(.top, 12)
+        .padding(.top, Theme.Layout.sectionHeaderSpacing)
     }
 
     private func removeSelection() {
@@ -125,39 +129,29 @@ struct DownloadedMusicView: View {
         }
     }
 
+    /// One header layout on every width: count on its own line, actions
+    /// below it — the same height in selection and normal mode.
     private func header(tracks: [Track]) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                songCount(tracks: tracks)
-                Spacer(minLength: 12)
-                actionRow(tracks: tracks)
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                songCount(tracks: tracks)
-                ViewThatFits(in: .horizontal) {
-                    actionRow(tracks: tracks)
-                    VStack(alignment: .leading, spacing: 8) {
-                        downloadQueueButton
-                        playAllButton(tracks: tracks)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: Theme.Spacing.control) {
+            songCount(tracks: tracks)
+            actionRow(tracks: tracks)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Layout.contentInset)
-        .padding(.top, 12)
+        .padding(.top, Theme.Layout.sectionHeaderSpacing)
     }
 
     private func songCount(tracks: [Track]) -> some View {
         Text("已下载 \(tracks.count) 首")
-            .font(.system(size: 12))
+            .font(Theme.Typography.caption)
             .foregroundStyle(.secondary)
+            .monospacedDigit()
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
     }
 
     private func actionRow(tracks: [Track]) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.small) {
             downloadQueueButton
             playAllButton(tracks: tracks)
         }
@@ -168,16 +162,16 @@ struct DownloadedMusicView: View {
         Button {
             openDestination(.downloadTasks)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Spacing.small) {
                 Image(systemName: "arrow.down.circle")
                 Text("下载任务")
                 if pendingCount > 0 { Text("\(pendingCount)").monospacedDigit() }
             }
-            .font(.system(size: 12.5, weight: .medium))
+            .font(Theme.Typography.caption.weight(.medium))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
+            .padding(.horizontal, Theme.Spacing.control)
+            .padding(.vertical, 6)
             .background(.primary.opacity(0.06), in: Capsule())
         }
         .buttonStyle(.pressable)
@@ -188,12 +182,12 @@ struct DownloadedMusicView: View {
             player.play(tracks: tracks, source: .none)
         } label: {
             Label("播放全部", systemImage: "play.fill")
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(Theme.Typography.caption.weight(.semibold))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
+                .padding(.horizontal, Theme.Spacing.control)
+                .padding(.vertical, 6)
                 .background(Theme.accentGradient, in: Capsule())
         }
         .buttonStyle(.pressable)
@@ -213,10 +207,10 @@ struct DownloadTasksView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                HStack(spacing: Theme.Spacing.small) {
                     Text("任务：\(downloads.pendingJobs.count)")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(Theme.Typography.caption).foregroundStyle(.secondary).monospacedDigit()
                     Spacer()
                     taskButton("全部暂停", icon: "pause.fill", enabled: downloads.pendingJobs.contains { [.queued, .resolving, .downloading, .waitingNetwork].contains($0.status) }) {
                         Task { await downloads.pauseAll() }
@@ -249,13 +243,13 @@ struct DownloadTasksView: View {
                     .disabled(downloads.pendingJobs.isEmpty)
                 }
                 .padding(.horizontal, Theme.Layout.contentInset)
-                .padding(.top, 12)
+                .padding(.top, Theme.Layout.sectionHeaderSpacing)
 
                 if downloads.pendingJobs.isEmpty {
                     EmptyStateView(icon: "arrow.down.circle", title: "暂无下载任务")
-                        .frame(minHeight: 300)
+                        .frame(minHeight: DownloadedMusicView.stateMinHeight)
                 } else {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(spacing: Theme.Spacing.small) {
                         ForEach(displayedJobs) { job in
                             DownloadTaskRow(job: job, manager: downloads, progress: downloads.progress)
                         }
@@ -278,8 +272,8 @@ struct DownloadTasksView: View {
     private func taskButton(_ title: LocalizedStringKey, icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 12.5, weight: .medium))
-                .padding(.horizontal, 14).padding(.vertical, 7)
+                .font(Theme.Typography.caption.weight(.medium))
+                .padding(.horizontal, Theme.Spacing.control).padding(.vertical, 6)
                 .background(.primary.opacity(0.06), in: Capsule())
         }
         .buttonStyle(.pressable)
@@ -298,19 +292,21 @@ private struct DownloadTaskRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Theme.Spacing.control) {
             CachedAsyncImage(url: job.track.album.picUrl?.resizedImageURL(160), animated: false)
                 .frame(width: artworkSize, height: artworkSize)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(job.track.name).font(.body.weight(.medium)).lineLimit(1)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+            VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                HStack(spacing: Theme.Spacing.small) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
+                        Text(job.track.name).font(Theme.Typography.trackTitle).lineLimit(1)
                         if !job.track.artistNames.isEmpty {
-                            Text(job.track.artistNames).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(job.track.artistNames).font(Theme.Typography.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Theme.Spacing.small)
                     if job.status.canResume {
                         control(job.status == .paused ? "play.fill" : "arrow.clockwise", title: "继续下载") {
                             MeteredDownloadCenter.shared.request(bulk: false, count: 1, network: manager.network) { metered in
@@ -325,26 +321,35 @@ private struct DownloadTaskRow: View {
                 let value = progress.values[job.id]
                 let received = value?.received ?? job.receivedBytes
                 let expected = value?.expected ?? job.expectedBytes
-                if [.downloading, .waitingNetwork, .paused].contains(job.status), expected > 0 {
-                    ProgressView(value: min(1, Double(received) / Double(expected)))
-                        .tint(Theme.accent).controlSize(.small)
+                // One progress rule: indeterminate spinner while queued or
+                // resolving (a queued job must not look like a stuck one),
+                // bar while downloading/waiting/paused, nothing when done.
+                if [.queued, .resolving].contains(job.status) {
+                    ProgressView().controlSize(.small)
+                } else if [.downloading, .waitingNetwork, .paused].contains(job.status) {
+                    if expected > 0 {
+                        ProgressView(value: min(1, Double(received) / Double(expected)))
+                            .tint(Theme.accent).controlSize(.small)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
                 }
                 HStack {
                     Text(job.errorMessage ?? (waitsForWiFi ? String(localized: "等待 Wi-Fi") : job.status.label))
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Theme.Spacing.small)
                     if expected > 0 {
                         Text("\(ByteCountFormatter.string(fromByteCount: received, countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: expected, countStyle: .file))")
                             .monospacedDigit()
                     }
-                }.font(.system(size: 11)).foregroundStyle(.secondary)
+                }.font(Theme.Typography.badge).foregroundStyle(.secondary)
                 if waitsForWiFi {
                     Button("使用当前网络下载") { Task { await manager.resume(job.id, allowsMetered: true) } }
-                        .font(.system(size: 11.5)).buttonStyle(.plain).foregroundStyle(Theme.accent)
+                        .font(Theme.Typography.badge).buttonStyle(.plain).foregroundStyle(Theme.accent)
                 }
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous)
+        .padding(Theme.Spacing.small)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
             .fill(isHovering ? Color.primary.opacity(0.06) : .clear))
         .onHover { isHovering = $0 }
         .accessibilityElement(children: .contain)
@@ -353,11 +358,8 @@ private struct DownloadTaskRow: View {
     private func control(_ icon: String, title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.callout.weight(.medium))
-                #if os(macOS)
-                .frame(width: 28, height: 28)
-                #else
+                // One 44pt hit area on both platforms (iOS and macOS).
                 .frame(width: 44, height: 44)
-                #endif
         }
         .buttonStyle(.pressable)
         .foregroundStyle(.secondary)

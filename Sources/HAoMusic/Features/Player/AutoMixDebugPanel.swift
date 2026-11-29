@@ -38,7 +38,7 @@ struct AutoMixDebugPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.component) {
                     nowGroup
                     orderGroup
                     nextGroup
@@ -47,7 +47,7 @@ struct AutoMixDebugPanel: View {
                     controlsGroup
                     seamsGroup
                 }
-                .padding(14)
+                .padding(Theme.Spacing.component)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
@@ -59,8 +59,8 @@ struct AutoMixDebugPanel: View {
                 Text(verbatim: "mirror of PlayerService — read only")
                     .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.horizontal, Theme.Spacing.component)
+            .padding(.vertical, Theme.Spacing.small)
         }
         .font(.system(size: 11, design: .monospaced))
         // Wide enough for the queue-order candidate table's ten columns; the
@@ -103,7 +103,7 @@ struct AutoMixDebugPanel: View {
                 .frame(width: 76, alignment: .leading)
             Text(verbatim: String(format: "×%.4f", deck.rate))
                 .fontWeight(deck.rateIsSuspect ? .bold : .regular)
-                .foregroundStyle(deck.rateIsSuspect ? Color.red : Color.primary)
+                .foregroundStyle(deck.rateIsSuspect ? Theme.destructive : Color.primary)
             Text(verbatim: String(format: "pad %+.2f · ride %+.2f · trim %+.2f dB · %@",
                                   deck.ratePadDB, deck.rideDB, deck.trimDB, deck.role))
                 .foregroundStyle(.secondary)
@@ -174,7 +174,7 @@ struct AutoMixDebugPanel: View {
                             showAllCandidates.toggle()
                         }
                         .buttonStyle(.plain)
-                        .font(.caption2)
+                        .font(Theme.Typography.badge)
                         .foregroundStyle(.tertiary)
                     }
                     Text(verbatim: "tempo / key / style / energy are 0–1 and only sort "
@@ -190,7 +190,7 @@ struct AutoMixDebugPanel: View {
     }
 
     private var candidateHeader: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.small) {
             Text(verbatim: "candidate").frame(width: 128, alignment: .leading)
             Text(verbatim: "tier").frame(width: 92, alignment: .leading)
             ForEach(["tmp", "key", "sty", "enr", "age", "art", "fut"], id: \.self) { column in
@@ -204,7 +204,7 @@ struct AutoMixDebugPanel: View {
     }
 
     private func candidateRow(_ c: AutoMixDebugCandidate) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.small) {
             Text(verbatim: c.title)
                 .lineLimit(1).truncationMode(.tail)
                 .frame(width: 128, alignment: .leading)
@@ -227,7 +227,7 @@ struct AutoMixDebugPanel: View {
         DebugGroup("Plan (armed)") {
             if let note = model.snapshot.forceNote {
                 Text(verbatim: note)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.destructive)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let plan = model.snapshot.plan {
@@ -292,7 +292,7 @@ struct AutoMixDebugPanel: View {
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.25),
+                            .background(Theme.destructive.opacity(0.25),
                                         in: RoundedRectangle(cornerRadius: 3))
                     }
                     Spacer(minLength: 0)
@@ -360,11 +360,11 @@ struct AutoMixDebugPanel: View {
                 }
             }
 
-            Divider().padding(.vertical, 3)
+            Divider().padding(.vertical, Theme.Spacing.tight)
             seamLatencyControls
-            Divider().padding(.vertical, 3)
+            Divider().padding(.vertical, Theme.Spacing.tight)
             jumpControl
-            Divider().padding(.vertical, 3)
+            Divider().padding(.vertical, Theme.Spacing.tight)
             markControl(seam: nil, label: "Mark the armed seam")
         }
     }
@@ -466,7 +466,7 @@ struct AutoMixDebugPanel: View {
             if jump.losesPrerender {
                 Text(verbatim: "the track cannot hold the pre-render's runway — "
                      + "this seam will take the live fallback")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.destructive)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -476,7 +476,7 @@ struct AutoMixDebugPanel: View {
     /// armed right now; a history entry passes itself.
     @ViewBuilder
     private func markControl(seam: AutoMixDebugSeam?, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
             HStack(spacing: 8) {
                 Text(verbatim: label).foregroundStyle(.secondary)
                 Button { mark(.good, seam) } label: { Text(verbatim: "good") }
@@ -514,7 +514,7 @@ struct AutoMixDebugPanel: View {
                 DebugRow("state", "none this session")
             } else {
                 ForEach(model.snapshot.seams) { seam in
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                         Text(verbatim: "\(seam.from ?? "—")  →  \(seam.to ?? "—")")
                             .fontWeight(.semibold)
                         DebugRow("path", seam.path)
@@ -543,7 +543,7 @@ struct AutoMixDebugPanel: View {
                         }
                         markControl(seam: seam, label: "mark")
                     }
-                    .padding(.vertical, 3)
+                    .padding(.vertical, Theme.Spacing.tight)
                     if seam.id != model.snapshot.seams.last?.id { Divider() }
                 }
             }
@@ -570,7 +570,7 @@ struct AutoMixDebugPanel: View {
         }
         if let diff = model.replayDiff {
             Text(verbatim: "re-planned differently: \(diff)")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.destructive)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -605,15 +605,15 @@ private struct DebugGroup<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
             Text(verbatim: title.uppercased())
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.secondary)
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(8)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+        .padding(Theme.Spacing.small)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Theme.Radius.small))
     }
 }
 
@@ -644,7 +644,7 @@ private struct DebugRow: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
             }
             .buttonStyle(.plain)
-            .font(.caption2)
+            .font(Theme.Typography.badge)
             .foregroundStyle(.tertiary)
         }
     }

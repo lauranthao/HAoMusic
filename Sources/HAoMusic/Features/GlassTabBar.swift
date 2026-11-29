@@ -31,9 +31,9 @@ struct GlassTabBar: View {
     @State private var dragX: CGFloat?
     @State private var isDragging = false
 
-    private let innerInset: CGFloat = 4
-    private let contentHeight: CGFloat = 56
-    private let settle = Animation.spring(response: 0.35, dampingFraction: 0.82)
+    private let innerInset: CGFloat = Theme.Spacing.tight
+    private var contentHeight: CGFloat { Theme.Layout.FloatingChrome.tabBarHeight - 2 * innerInset }
+    private let settle = AppAnimation.spring
 
     var body: some View {
         GeometryReader { geo in
@@ -62,24 +62,23 @@ struct GlassTabBar: View {
         }
         .frame(height: contentHeight)
         .padding(innerInset)
-        .background { Capsule().fill(.regularMaterial) }
+        .compatGlass(in: Capsule())
         .overlay {
-            Capsule().strokeBorder(.white.opacity(colorScheme == .dark ? 0.08 : 0.22),
-                                   lineWidth: 0.5)
+            Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
         }
         .clipShape(Capsule())
-        .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 12, y: 4)
-        .padding(.horizontal, 12)
+        .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
+        .padding(.horizontal, Theme.Spacing.control)
     }
 
     private func itemLabel(_ item: GlassTabBar.Item) -> some View {
         let isSelected = selection == item.tab
-        return VStack(spacing: 3) {
+        return VStack(spacing: Theme.Spacing.micro) {
             Image(systemName: item.icon)
                 .font(.system(size: 23, weight: .semibold))
                 .symbolVariant(.fill)
             Text(item.title)
-                .font(.system(size: 10, weight: .semibold))
+                .font(Theme.Typography.badge)
         }
         .foregroundStyle(isSelected
                          ? AnyShapeStyle(Theme.accent)
@@ -100,16 +99,19 @@ struct GlassTabBar: View {
         min(max(Int(x / cellW), 0), count - 1)
     }
 
+    /// Drag guard: minimumDistance 8 and a horizontal intent
+    /// (abs(width) > abs(height)) before the pill lifts, and the tab only
+    /// changes on release — never live while dragging, and never on a tap
+    /// or a vertical scroll.
     private func dragGesture(cellW: CGFloat, count: Int) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 8)
             .onChanged { value in
-                // Wait for a clear horizontal intent before "lifting" the pill,
-                // so a plain tap slides rather than teleporting to the finger.
-                if !isDragging && abs(value.translation.width) < 8 { return }
+                guard isDragging
+                        || (abs(value.translation.width) >= 8
+                            && abs(value.translation.width) > abs(value.translation.height))
+                else { return }
                 isDragging = true
                 dragX = value.location.x
-                let tab = items[index(for: value.location.x, cellW: cellW, count: count)].tab
-                if tab != selection { selection = tab }   // live switch, pill tracks finger
             }
             .onEnded { value in
                 let tab = items[index(for: value.location.x, cellW: cellW, count: count)].tab

@@ -44,10 +44,23 @@ struct LoginSheet: View {
     @EnvironmentObject private var toasts: ToastCenter
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    /// One sheet width rule, shared with PlatformLoginSheet: 320 compact,
+    /// 480 regular width (iPad/Mac split), 400 on macOS.
+    var sheetWidth: CGFloat {
+        #if os(iOS)
+        horizontalSizeClass == .regular ? 480 : 320
+        #else
+        400
+        #endif
+    }
 
     var body: some View {
-        VStack(spacing: 20) {
-            VStack(spacing: 6) {
+        VStack(spacing: Theme.Spacing.section) {
+            VStack(spacing: Theme.Spacing.small) {
                 Text("登录账号")
                     .font(.title3.weight(.semibold))
                 Picker("", selection: $mode) {
@@ -57,11 +70,20 @@ struct LoginSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 280)
                 .disabled(smsLoggingIn || syncedLoggingIn)
-                .padding(.top, 6)
+                .padding(.top, Theme.Spacing.small)
             }
-            .padding(.top, 28)
+            .padding(.top, Theme.Layout.contentInset)
+            .padding(.horizontal, Theme.Layout.contentInset)
+
+            switch mode {
+            case .qr:
+                qrSection
+            case .sms:
+                smsSection
+            case .cookie:
+                cookieSection
+            }
 
             SyncedLoginButtons(onStart: {
                 syncedLoggingIn = true
@@ -73,16 +95,7 @@ struct LoginSheet: View {
                 else if mode == .qr, !account.isLoggedIn { startLogin(reusingKey: true) }
             })
             .disabled(smsLoggingIn || cookieAttempt != nil)
-            .padding(.horizontal, 24)
-
-            switch mode {
-            case .qr:
-                qrSection
-            case .sms:
-                smsSection
-            case .cookie:
-                cookieSection
-            }
+            .padding(.horizontal, Theme.Layout.contentInset)
 
             Button("取消") {
                 isPresented = false
@@ -91,13 +104,13 @@ struct LoginSheet: View {
                 dismiss()
             }
             .buttonStyle(.plain)
-            .font(.system(size: 12.5))
+            .font(Theme.Typography.caption)
             .foregroundStyle(.secondary)
-            .padding(.bottom, 20)
+            .padding(.bottom, Theme.Spacing.section)
         }
-        .frame(width: 320)
+        .frame(width: sheetWidth)
         .overlay(alignment: .top) {
-            if let toast = toasts.current { ToastView(toast: toast).padding(.top, 8) }
+            if let toast = toasts.current { ToastView(toast: toast).padding(.top, Theme.Spacing.control) }
         }
         .onAppear {
             isPresented = true
@@ -126,16 +139,18 @@ struct LoginSheet: View {
     // MARK: - QR
 
     private var qrSection: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: Theme.Spacing.section) {
             Text("使用官方 App 扫码登录")
-                .font(.system(size: 12.5))
+                .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
 
             ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
                     .fill(.white)
                     .frame(width: 208, height: 208)
-                    .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                    .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
 
                 if let qrImage {
                     Image(platformImage: qrImage)
@@ -148,35 +163,39 @@ struct LoginSheet: View {
                 }
 
                 if overlayVisible {
-                    VStack(spacing: 10) {
+                    VStack(spacing: Theme.Spacing.small) {
                         switch phase {
                         case .expired:
                             Image(systemName: "arrow.clockwise.circle.fill")
                                 .font(.system(size: 34))
                                 .foregroundStyle(Theme.accent)
                             Text("二维码已失效")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(Theme.Typography.caption.weight(.medium))
                             Button("刷新") {
                                 startLogin()
                             }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Theme.accent)
+                            .font(Theme.Typography.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, Theme.Spacing.control)
+                            .padding(.vertical, Theme.Spacing.small)
+                            .background(Theme.accentGradient, in: Capsule())
+                            .buttonStyle(.pressable)
                             .controlSize(.small)
                         case .scanned(let nickname):
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 34))
-                                .foregroundStyle(.green)
+                                .foregroundStyle(Theme.success)
                             Text("已扫码")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(Theme.Typography.secondary.weight(.semibold))
                             Text("\(nickname)，请在手机上确认")
-                                .font(.system(size: 11))
+                                .font(Theme.Typography.badge)
                                 .foregroundStyle(.secondary)
                         default:
                             EmptyView()
                         }
                     }
-                    .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(Theme.Spacing.control)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
                 }
             }
 
@@ -196,15 +215,15 @@ struct LoginSheet: View {
                     Text(message).foregroundStyle(Theme.accent)
                 }
             }
-            .font(.system(size: 12))
+            .font(Theme.Typography.caption)
             .foregroundStyle(.secondary)
 
             #if os(iOS)
-            Text("只有一台设备？截图二维码，到官方 App 的扫一扫里选择相册识别，然后回到这里即可")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+            Text("只有一台设备？截图二维码，到官方 App 的扫一扫里从相册识别")
+                .font(Theme.Typography.badge)
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Theme.Layout.contentInset)
             #endif
         }
     }
@@ -298,38 +317,24 @@ struct LoginSheet: View {
     // MARK: - SMS
 
     private var smsSection: some View {
-        VStack(spacing: 16) {
-            HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
-                Text("可能被风控拦截而不可用，推荐使用扫码登录")
-                    .font(.system(size: 11.5))
-                    .multilineTextAlignment(.leading)
-            }
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .padding(.horizontal, 28)
-
-            VStack(spacing: 12) {
-                HStack(spacing: 10) {
+        VStack(spacing: Theme.Spacing.component) {
+            VStack(spacing: Theme.Spacing.control) {
+                HStack(spacing: Theme.Spacing.small) {
                     Image(systemName: "iphone")
-                        .font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 20)
-                    Text("+86").font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 20)
+                    Text("+86").font(Theme.Typography.secondary.weight(.medium))
                     Rectangle().fill(.quaternary).frame(width: 1, height: 20)
                     TextField("手机号", text: $phone)
-                        .textFieldStyle(.plain).font(.system(size: 15))
+                        .textFieldStyle(.plain).font(Theme.Typography.secondary)
                         #if os(iOS)
                         .keyboardType(.phonePad).textContentType(.telephoneNumber)
                         #endif
                 }
                 .fieldChrome()
 
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Spacing.small) {
                     TextField("验证码", text: $code)
-                        .textFieldStyle(.plain).font(.system(size: 15))
+                        .textFieldStyle(.plain).font(Theme.Typography.secondary)
                         #if os(iOS)
                         .keyboardType(.numberPad).textContentType(.oneTimeCode)
                         #endif
@@ -345,19 +350,19 @@ struct LoginSheet: View {
                                 Text("获取验证码")
                             }
                         }
-                        .font(.system(size: 13, weight: .medium))
+                        .font(Theme.Typography.secondary.weight(.medium))
                         .foregroundStyle(canSendCode ? Theme.accent : .secondary)
                     }
                     .buttonStyle(.plain).disabled(!canSendCode)
                 }
                 .fieldChrome()
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, Theme.Layout.contentInset)
 
             if let smsMessage {
                 Text(smsMessage)
-                    .font(.system(size: 12)).foregroundStyle(Theme.accent)
-                    .multilineTextAlignment(.center).padding(.horizontal, 24)
+                    .font(Theme.Typography.caption).foregroundStyle(Theme.accent)
+                    .multilineTextAlignment(.center).padding(.horizontal, Theme.Layout.contentInset)
             }
 
             Button {
@@ -370,17 +375,24 @@ struct LoginSheet: View {
                         Text("登录")
                     }
                 }
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                .frame(maxWidth: .infinity).padding(.vertical, 13)
+                .font(Theme.Typography.secondary.weight(.semibold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, Theme.Spacing.control)
                 .background(
                     Capsule().fill(canLogin ? AnyShapeStyle(Theme.accentGradient)
                                             : AnyShapeStyle(Color.secondary.opacity(0.25)))
                 )
             }
             .buttonStyle(.pressable).disabled(!canLogin)
-            .padding(.horizontal, 28).padding(.top, 2)
+            .padding(.horizontal, Theme.Layout.contentInset).padding(.top, Theme.Spacing.micro)
+
+            // Demoted below the form: SMS is the less reliable path, QR is
+            // the default — one short line, no accent banner.
+            Text("短信登录可能被风控拦截")
+                .font(Theme.Typography.badge)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, Theme.Layout.contentInset)
         }
-        .frame(minHeight: 300)
     }
 
     private var canSendCode: Bool { !smsSending && smsCooldown == 0 && phone.count >= 11 }
@@ -430,9 +442,9 @@ struct LoginSheet: View {
     // MARK: - Cookie
 
     private var cookieSection: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Theme.Spacing.component) {
             Text("在浏览器登录网易云音乐后，粘贴包含 MUSIC_U 的 Cookie；可同时包含 __csrf。请勿分享 Cookie。")
-                .font(.system(size: 12))
+                .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.leading)
 
@@ -448,24 +460,30 @@ struct LoginSheet: View {
 
             if let cookieMessage {
                 Text(cookieMessage)
-                    .font(.system(size: 12))
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.accent)
                     .multilineTextAlignment(.center)
             }
 
             Button(action: loginWithCookie) {
-                if cookieAttempt != nil {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Text("登录")
+                Group {
+                    if cookieAttempt != nil {
+                        ProgressView().controlSize(.small).tint(.white)
+                    } else {
+                        Text("登录")
+                    }
                 }
+                .font(Theme.Typography.secondary.weight(.semibold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, Theme.Spacing.control)
+                .background(
+                    Capsule().fill(cookieAttempt != nil || smsLoggingIn || syncedLoggingIn || cookieHeader.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? AnyShapeStyle(Color.secondary.opacity(0.25)) : AnyShapeStyle(Theme.accentGradient))
+                )
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.accent)
+            .buttonStyle(.pressable)
             .disabled(cookieAttempt != nil || smsLoggingIn || syncedLoggingIn || cookieHeader.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(.horizontal, 28)
-        .frame(minHeight: 300)
+        .padding(.horizontal, Theme.Layout.contentInset)
     }
 
     private func cancelCookieLogin() {
@@ -528,8 +546,8 @@ struct LoginSheet: View {
 private extension View {
     func fieldChrome() -> some View {
         self
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.06), lineWidth: 1))
+            .padding(.horizontal, Theme.Spacing.control).padding(.vertical, Theme.Spacing.control)
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous).strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
     }
 }

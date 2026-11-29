@@ -52,7 +52,6 @@ struct SettingsSheet: View {
 
 struct SettingsView: View {
     @EnvironmentObject private var settings: SettingsManager
-    @EnvironmentObject private var account: AccountStore
     @Environment(\.openDestination) private var openDestination
     @State private var showsDisclaimer = false
     @StateObject private var customSources = CustomSourceStore.shared
@@ -91,7 +90,6 @@ struct SettingsView: View {
                 }
             }
             .background(SettingsWindowToolbar(onClose: { navigationPath.removeAll() }))
-            .frame(width: 520, height: 620)
             .overlay(alignment: .top) { SettingsToastOverlay() }
         #else
         // Navigation lives in `SettingsSheet`, which observes no settings.
@@ -103,21 +101,6 @@ struct SettingsView: View {
         Form {
             MusicAccountsSection(presentation: accountsPresentation)
 
-            Section("账号") {
-                if let profile = account.profile {
-                    LabeledContent("当前账号", value: profile.nickname)
-                    Button("退出登录", role: .destructive) {
-                        Task {
-                            do { try await AccountStore.shared.logout() }
-                            catch { ToastCenter.shared.show(error.localizedDescription) }
-                        }
-                    }
-                } else {
-                    Text("未登录")
-                        .foregroundStyle(.secondary)
-                }
-            }
-
             Section("播放") {
                 Picker("音质", selection: $settings.audioQuality) {
                     ForEach(AudioQuality.allCases) { quality in
@@ -125,7 +108,7 @@ struct SettingsView: View {
                     }
                 }
                 Text("无损与 Hi-Res 需要黑胶 VIP，未开通时自动回落到可用音质")
-                    .font(.caption)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
                 #if os(iOS)
                 NavigationLink(value: SettingsPage.soundEffects) {
@@ -140,9 +123,6 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settingsSoundEffectsButton")
                 #endif
                 Toggle("灰色歌曲解锁", isOn: $settings.enableUnblock)
-                Text("无版权或下架歌曲用已导入的自定义音源匹配播放；未导入音源时无法播放")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 NavigationLink(value: SettingsPage.audioSources) {
                     HStack {
                         Text("音源")
@@ -188,15 +168,12 @@ struct SettingsView: View {
                         Text(style.displayName).tag(style)
                     }
                 }
-                Text("iPhone 横放或 iPad 打开播放页时使用；竖屏仍按上面的「播放页模式」")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 #endif
                 Toggle("点击封面打开专辑", isOn: $settings.openAlbumOnArtworkClick)
                 #if os(iOS)
                 Toggle("左滑歌词查看评论", isOn: $settings.swipeToComments)
                 Text("关闭后仍可在播放页菜单中「查看评论」")
-                    .font(.caption)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
                 #endif
                 Toggle("显示歌词翻译", isOn: $settings.showLyricsTranslation)
@@ -206,17 +183,15 @@ struct SettingsView: View {
                         Text(annotation.displayName).tag(annotation)
                     }
                 }
-                Text("罗马音在歌词上方另起一行，汉字读音把假名标在汉字正上方；缺少官方罗马音时自动生成读音")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 Toggle("主界面环境色", isOn: $settings.showMainWindowAmbientBackground)
                 if settings.showMainWindowAmbientBackground {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                         HStack {
                             Text("背景色强度")
                             Spacer()
                             Text("\(Int(settings.mainWindowAmbientBackgroundIntensity * 100))%")
                                 .foregroundStyle(.secondary)
+                                .monospacedDigit()
                         }
                         Slider(
                             value: $settings.mainWindowAmbientBackgroundIntensity,
@@ -228,8 +203,9 @@ struct SettingsView: View {
                             Spacer()
                             Text("150%")
                         }
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
                     }
                 }
                 #if os(iOS)
@@ -247,9 +223,6 @@ struct SettingsView: View {
                 if settings.showDesktopLyrics {
                     Toggle("桌面歌词水平居中", isOn: $settings.desktopLyricsCentered)
                 }
-                Text("在屏幕上悬浮显示当前歌词，可拖动调整位置")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 #endif
             }
 
@@ -299,10 +272,10 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     switch page {
-                    case .storage: Text("存储空间").font(.headline)
-                    case .audioSources: Text("音源").font(.headline)
-                    case .shortcuts: Text("快捷键").font(.headline)
-                    case .licenses: Text("开源许可与致谢").font(.headline)
+                    case .storage: Text("存储空间").font(Theme.Typography.cardTitle)
+                    case .audioSources: Text("音源").font(Theme.Typography.cardTitle)
+                    case .shortcuts: Text("快捷键").font(Theme.Typography.cardTitle)
+                    case .licenses: Text("开源许可与致谢").font(Theme.Typography.cardTitle)
                     }
                 }
             }
@@ -342,11 +315,11 @@ private struct SettingsToastOverlay: View {
             if let toast = toasts.current {
                 ToastView(toast: toast)
                     .transition(.move(edge: .top).combined(with: .opacity))
-                    .padding(.top, 12)
+                    .padding(.top, Theme.Spacing.control)
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
-        .animation(.spring(duration: 0.3), value: toasts.current)
+        .animation(AppAnimation.spring, value: toasts.current)
         .allowsHitTesting(false)
     }
 }

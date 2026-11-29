@@ -15,10 +15,10 @@ struct InteractiveCardStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? pressScale : (isHovering ? hoverScale : 1.0))
             .shadow(
-                color: showShadow && isHovering ? .black.opacity(0.15) : .clear,
-                radius: isHovering ? 12 : 0,
-                x: 0,
-                y: isHovering ? 4 : 0
+                color: showShadow && isHovering ? Theme.Shadow.card.color : .clear,
+                radius: isHovering ? Theme.Shadow.card.radius : 0,
+                x: Theme.Shadow.card.x,
+                y: isHovering ? Theme.Shadow.card.y : 0
             )
             .animation(AppAnimation.spring, value: configuration.isPressed)
             .animation(AppAnimation.spring, value: isHovering)
@@ -85,8 +85,12 @@ struct ChipButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         #if os(macOS)
         configuration.label
+            // 12pt label + 6pt vertical padding keeps the chip ~28pt tall
+            // (Apple Music convention). 6 is a deliberate
+            // 2pt nudge inside a small control, not a scale step — do not
+            // force it to Spacing.small (8) or the chip grows past ~30pt.
             .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Theme.Spacing.control)
             .padding(.vertical, 6)
             .background(
                 Capsule().fill(
@@ -102,8 +106,9 @@ struct ChipButtonStyle: ButtonStyle {
             .onHover { isHovering = $0 }
         #else
         configuration.label
+            // Same ~28pt chip height as the macOS branch (see note above).
             .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, Theme.Spacing.control)
             .padding(.vertical, 6)
             .background(
                 Capsule().fill(

@@ -195,7 +195,7 @@ struct IOSUpdaterSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: Theme.Spacing.section) {
             switch updater.phase {
             case .checking:
                 ProgressView()
@@ -203,54 +203,54 @@ struct IOSUpdaterSheet: View {
 
             case .upToDate:
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 44)).foregroundStyle(.green)
-                Text("已是最新版本").font(.headline)
+                    .font(.system(size: 40)).foregroundStyle(Theme.success)
+                Text("已是最新版本").font(Theme.Typography.cardTitle)
                 doneButton
 
             case .available(let release):
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 44)).foregroundStyle(Theme.accent)
-                VStack(spacing: 4) {
-                    Text("发现新版本 \(release.displayVersion)").font(.headline)
+                    .font(.system(size: 40)).foregroundStyle(Theme.accent)
+                VStack(spacing: Theme.Spacing.tight) {
+                    Text("发现新版本 \(release.displayVersion)").font(Theme.Typography.cardTitle)
                     Text("当前版本 \(ReleaseChecker.currentVersion)（build \(ReleaseChecker.currentBuild)）")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(Theme.Typography.caption).foregroundStyle(.secondary).monospacedDigit()
                 }
-                Text("已装 TrollStore（巨魔）将自动安装；否则用「下载 IPA」手动侧载")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("已装 TrollStore 自动安装，否则下载 IPA 手动侧载")
+                    .font(Theme.Typography.caption).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                primaryButton("自动安装（TrollStore）") { updater.installViaTrollStore(release) }
-                Button("下载 IPA 手动侧载") { updater.download(release) }
+                primaryButton("自动安装") { updater.installViaTrollStore(release) }
+                Button("下载 IPA") { updater.download(release) }
                     .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Theme.Typography.secondary.weight(.medium))
                     .foregroundStyle(Theme.accent)
                 laterButton
 
             case .downloading(let progress):
                 ProgressRing(progress: progress)
                 Text("正在下载 \(Int(progress * 100))%")
-                    .font(.headline).monospacedDigit()
+                    .font(Theme.Typography.cardTitle).monospacedDigit()
 
             case .readyToInstall(let url):
                 Image(systemName: "square.and.arrow.down.fill")
                     .font(.system(size: 40)).foregroundStyle(Theme.accent)
-                Text("下载完成").font(.headline)
-                Text("已保存到「文件」App ▸ 我的 iPhone ▸ HAo Music。用下方按钮直接导入签名工具（全能签 / ESign 等），或在「文件」里手动打开。")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("下载完成").font(Theme.Typography.cardTitle)
+                Text("已保存到「文件」App，可导入签名工具。")
+                    .font(Theme.Typography.caption).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 primaryButton("导入到签名工具") { updater.share(url) }
                 doneButton
 
             case .handedOff:
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 44)).foregroundStyle(.green)
-                Text("已移交 TrollStore 安装").font(.headline)
-                Text("请在 TrollStore 中完成安装").font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 40)).foregroundStyle(Theme.success)
+                Text("已移交 TrollStore 安装").font(Theme.Typography.cardTitle)
+                Text("请在 TrollStore 中完成安装").font(Theme.Typography.caption).foregroundStyle(.secondary)
                 doneButton
 
             case .failed(let message):
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 40)).foregroundStyle(.orange)
-                Text(message).font(.subheadline)
+                Text(message).font(Theme.Typography.secondary)
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 doneButton
 
@@ -258,7 +258,7 @@ struct IOSUpdaterSheet: View {
                 EmptyView()
             }
         }
-        .padding(32)
+        .padding(Theme.Spacing.group)
         .frame(maxWidth: .infinity)
         .presentationDetents([.height(360)])
     }
@@ -266,8 +266,8 @@ struct IOSUpdaterSheet: View {
     private func primaryButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .font(Theme.Typography.secondary.weight(.semibold)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, Theme.Spacing.control)
                 .background(Theme.accentGradient, in: Capsule())
         }
         .buttonStyle(.pressable)
@@ -278,7 +278,7 @@ struct IOSUpdaterSheet: View {
             IOSUpdater.shared.showSheet = false
             dismiss()
         }
-        .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(.secondary)
+        .buttonStyle(.plain).font(Theme.Typography.caption).foregroundStyle(.secondary)
     }
 
     private var doneButton: some View {
@@ -286,7 +286,8 @@ struct IOSUpdaterSheet: View {
     }
 }
 
-/// Circular download-progress ring.
+/// Circular download-progress ring. Kept at 96pt: it is the sheet's one
+/// hero element, and the only 96pt element in Settings by design.
 struct ProgressRing: View {
     let progress: Double
 
@@ -296,12 +297,12 @@ struct ProgressRing: View {
                 .stroke(.primary.opacity(0.12), lineWidth: 8)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(Theme.accentGradient,
+                .stroke(Theme.accent,
                         style: StrokeStyle(lineWidth: 8, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.easeInOut(duration: 0.2), value: progress)
+                .animation(AppAnimation.quick, value: progress)
             Text("\(Int(progress * 100))")
-                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .font(Theme.Typography.detailTitle)
                 .monospacedDigit()
         }
         .frame(width: 96, height: 96)

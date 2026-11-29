@@ -49,8 +49,13 @@ final class NowPlayingArtworkStore: ObservableObject {
         cancelArtworkLoad()
         self.trackID = trackID
         self.artworkURL = artworkURL
-        artwork = nil
-        colors = .fallback
+        // Keep the previous artwork and palette until the new track's loads:
+        // resetting to the fallback here flashed the whole page dark on
+        // every track change. Only a track with no artwork at all clears.
+        if trackID == nil {
+            artwork = nil
+            colors = .fallback
+        }
 
         loadArtworkForCurrentTrack()
     }

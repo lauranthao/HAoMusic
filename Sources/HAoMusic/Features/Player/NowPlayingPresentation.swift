@@ -7,10 +7,10 @@ import SwiftUI
 enum NowPlayingPresentationMetrics {
     /// The compact layout starts at the safe-area edge, which already sits
     /// about 12pt below the Dynamic Island. One additional point produces the
-    /// same visible 13pt gap used below the indicator.
+    /// same visible 12pt gap used below the indicator.
     static let dynamicIslandSafeAreaClearance: CGFloat = 12
     static let indicatorTopSpacing: CGFloat = 1
-    static let indicatorToHeaderSpacing: CGFloat = 13
+    static let indicatorToHeaderSpacing: CGFloat = 12
     static let indicatorWidth: CGFloat = 44
     static let indicatorHeight: CGFloat = 5
     static let indicatorHitWidth: CGFloat = 180
@@ -19,42 +19,18 @@ enum NowPlayingPresentationMetrics {
     static let controlsTransitionOffset: CGFloat = 30
     static let controlsTransitionScale: CGFloat = 0.97
 
-    /// A strong ease-out lets the lyrics reclaim space immediately, then
-    /// settles gently instead of moving at a constant speed.
-    static let controlsLayoutAnimation = Animation.timingCurve(
-        0.16, 1, 0.3, 1,
-        duration: 0.38
-    )
-    /// Motion and opacity deliberately use separate tracks. The spring gives
-    /// the controls a restrained pop while the alpha curve fades them in
-    /// quickly and eases through the final few percent.
-    static let controlsRevealMotionAnimation = Animation.spring(
-        response: 0.44,
-        dampingFraction: 0.82,
-        blendDuration: 0.08
-    )
-    static let controlsDismissMotionAnimation = Animation.timingCurve(
-        0.16, 1, 0.3, 1,
-        duration: 0.28
-    )
-    static let controlsFadeInAnimation = Animation.timingCurve(
-        0.16, 1, 0.3, 1,
-        duration: 0.24
-    )
-    static let controlsFadeOutAnimation = Animation.timingCurve(
-        0.16, 1, 0.3, 1,
-        duration: 0.18
-    )
+    /// One motion pair for the controls: spring for movement, quick for fades.
+    static let controlsLayoutAnimation = AppAnimation.spring
+    static let controlsRevealMotionAnimation = AppAnimation.spring
+    static let controlsDismissMotionAnimation = AppAnimation.quick
+    static let controlsFadeInAnimation = AppAnimation.quick
+    static let controlsFadeOutAnimation = AppAnimation.quick
 
     static let dismissDistance: CGFloat = 110
     static let dismissPrediction: CGFloat = 190
     static let miniPlayerExpandDistance: CGFloat = 28
     static let miniPlayerExpandPrediction: CGFloat = 72
-    static let presentationAnimation = Animation.spring(
-        response: 0.52,
-        dampingFraction: 0.9,
-        blendDuration: 0.1
-    )
+    static let presentationAnimation = AppAnimation.spring
 
     static var immersiveHeaderTopInset: CGFloat {
         indicatorTopSpacing + indicatorHeight + indicatorToHeaderSpacing
@@ -187,7 +163,7 @@ struct IOSNowPlayingPresentation<Content: View>: View {
             Color.clear
 
             Capsule()
-                .fill(.white.opacity(0.38))
+                .fill(.primary.opacity(0.38))
                 .frame(
                     width: NowPlayingPresentationMetrics.indicatorWidth,
                     height: NowPlayingPresentationMetrics.indicatorHeight
@@ -238,7 +214,7 @@ struct IOSNowPlayingPresentation<Content: View>: View {
         ) {
             dismiss()
         } else {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            withAnimation(AppAnimation.spring) {
                 dragOffset = 0
             }
         }

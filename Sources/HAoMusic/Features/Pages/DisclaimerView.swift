@@ -51,40 +51,40 @@ struct DisclaimerView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                         Image(systemName: "exclamationmark.shield")
-                            .font(.system(size: 34, weight: .medium))
+                            .font(.system(size: 28, weight: .medium))
                             .foregroundStyle(Theme.accent)
                             .accessibilityHidden(true)
                         Text("免责声明")
-                            .font(.system(size: 28, weight: .bold))
+                            .font(Theme.Typography.pageTitle)
                             .accessibilityAddTraits(.isHeader)
                         Text(Disclaimer.summary)
-                            .font(.subheadline)
+                            .font(Theme.Typography.secondary)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(Disclaimer.clauses) { clause in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                             Text("\(clause.id). \(clause.title)")
-                                .font(.headline)
+                                .font(Theme.Typography.cardTitle)
                             Text(clause.body)
-                                .font(.callout)
+                                .font(Theme.Typography.secondary)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .accessibilityElement(children: .combine)
                     }
                 }
-                .padding(24)
+                .padding(Theme.Layout.contentInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Divider()
             footer
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
+                .padding(.horizontal, Theme.Layout.contentInset)
+                .padding(.vertical, Theme.Spacing.component)
         }
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 600)
@@ -100,20 +100,21 @@ struct DisclaimerView: View {
     @ViewBuilder
     private var footer: some View {
         if let onAgree {
-            VStack(spacing: 10) {
+            VStack(spacing: Theme.Spacing.small) {
                 Button(action: onAgree) {
                     Text("同意并继续")
-                        .font(.body.weight(.semibold))
+                        .font(Theme.Typography.secondary.weight(.semibold))
+                        .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
+                        .background(Theme.accentGradient, in: Capsule())
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
+                .buttonStyle(.pressable)
                 Button("不同意") {
                     if let onDecline { onDecline() } else { showsDeclineNotice = true }
                 }
                 .buttonStyle(.plain)
-                .font(.subheadline)
+                .font(Theme.Typography.secondary)
                 .foregroundStyle(.secondary)
             }
         } else {
@@ -121,7 +122,7 @@ struct DisclaimerView: View {
                 dismiss()
             } label: {
                 Text("关闭")
-                    .font(.body.weight(.semibold))
+                    .font(Theme.Typography.secondary.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
             }

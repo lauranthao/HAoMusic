@@ -9,15 +9,14 @@ struct DailySongsView: View {
 
     private let player = PlayerService.shared
     @EnvironmentObject private var account: AccountStore
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let displayed = isLoading || errorMessage != nil ? [] : tracks
         TrackListScrollView(trackIDs: displayed.map(\.id)) {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
                 header
                     .padding(.horizontal, Theme.Layout.contentInset)
-                    .padding(.top, 16)
+                    .padding(.top, Theme.Layout.pageTopPadding)
                 if isLoading {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                 } else if let errorMessage {
@@ -45,7 +44,8 @@ struct DailySongsView: View {
             PlayerClearanceSpacer()
         }
         .navigationTitle("每日推荐")
-        .detailArtworkBackground(tracks.first?.album.picUrl)
+        // Plain background: cover bleed lives only behind the player and
+        // detail headers; this page's banner already carries the cover.
         .task(id: account.provider) {
             if tracks.isEmpty || loadedProvider != account.provider {
                 loadedProvider = account.provider
@@ -72,17 +72,17 @@ struct DailySongsView: View {
     /// On a phone the banner art took a third of the screen before the first
     /// song; the page keeps its date, title and 播放全部 without it.
     private var plainHeader: some View {
-        HStack(alignment: .bottom, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+        HStack(alignment: .bottom, spacing: Theme.Spacing.control) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                HStack(spacing: Theme.Spacing.small) {
                     Image(systemName: "calendar")
                         .font(.system(size: 13, weight: .semibold))
                     Text(dateString)
                         .font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(.secondary)
-                Text("根据你的音乐口味 · 每天 6:00 更新")
-                    .font(.system(size: 12))
+                Text(dailyUpdateNote)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
             }
 
@@ -102,16 +102,16 @@ struct DailySongsView: View {
                            startPoint: .top, endPoint: .bottom)
 
             HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                    HStack(spacing: Theme.Spacing.small) {
                         Image(systemName: "calendar")
                             .font(.system(size: 26, weight: .medium))
                         Text(dateString)
                             .font(.system(size: 14, weight: .medium))
                             .opacity(0.85)
                     }
-                    Text("根据你的音乐口味 · 每天 6:00 更新")
-                        .font(.system(size: 12))
+                    Text(dailyUpdateNote)
+                        .font(Theme.Typography.caption)
                         .opacity(0.7)
                 }
                 .foregroundStyle(.white)
@@ -121,14 +121,15 @@ struct DailySongsView: View {
 
                 playAllButton
             }
-            .padding(20)
+            .padding(Theme.Spacing.section)
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
     }
 
-    /// Same play capsule as the detail pages (PlaylistPrimaryActions):
-    /// white/black capsule, 56pt, 15pt semibold — the red-gradient
-    /// capsule was a second "play" style for the same action.
+    /// The one primary play action: a solid accentDeep capsule with white
+    /// text (~5.5:1, the same fill/text pair as VIPBadge/QualityTag).
+    /// The old hardcoded black/white capsule switched on colorScheme was a
+    /// second play style for the same action and a hardcoded color.
     private var playAllButton: some View {
         Button {
             player.play(tracks: tracks, source: .daily, context: .daily)
@@ -137,18 +138,31 @@ struct DailySongsView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .frame(minWidth: 116)
                 .frame(height: 56)
-                .foregroundStyle(colorScheme == .dark ? .black : .white)
-                .background(colorScheme == .dark ? Color.white : Color.black, in: Capsule())
+                .foregroundStyle(.white)
+                .background(Theme.accentDeep, in: Capsule())
         }
         .buttonStyle(.plain)
         .disabled(tracks.isEmpty)
+        .opacity(tracks.isEmpty ? 0.4 : 1)
     }
 
-    private var dateString: String {
+    /// One shared string for the plain header and the banner header —
+    /// it was duplicated word for word in both.
+    private var dailyUpdateNote: String {
+        String(localized: "根据你的音乐口味 · 每天 6:00 更新")
+    }
+
+    /// Cached: building a DateFormatter on every body evaluation was
+    /// wasted work on every scroll frame.
+    private static let dateFormatter: DateFormatter = {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "zh_CN")
         fmt.setLocalizedDateFormatFromTemplate("MMMdEEEE")
-        return fmt.string(from: .now)
+        return fmt
+    }()
+
+    private var dateString: String {
+        Self.dateFormatter.string(from: .now)
     }
 
     private func load() async {

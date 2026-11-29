@@ -11,7 +11,7 @@ struct SyncSettingsSection: View {
 
     var body: some View {
         Section("iCloud") {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                 Toggle("同步", isOn: Binding(
                     get: { sync.enabled },
                     set: { enabled in
@@ -26,7 +26,7 @@ struct SyncSettingsSection: View {
                     }
                 ))
                 Text("在设备间接续播放，同步设置")
-                    .font(.caption)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
             }
             if sync.enabled {
@@ -42,9 +42,6 @@ struct SyncSettingsSection: View {
                     }
                 ))
 
-                Text("允许已连接的设备登录此账号，登录信息以同步密码加密")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 if sync.loginEnabled, sync.connected { passphraseButtons }
             }
             if !sync.connected, sync.enabled || errorMessage != nil {
@@ -56,7 +53,7 @@ struct SyncSettingsSection: View {
                 #endif
             }
             if let error = errorMessage {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.destructive)
             }
         }
         .loginPassphraseAlert(mode: $passphraseMode) { mode, passphrase, confirmation in

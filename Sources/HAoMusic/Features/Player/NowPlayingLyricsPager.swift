@@ -67,15 +67,15 @@ struct NowPlayingLyricsPager<Lyrics: View>: View {
     }
 
     private var pageIndicator: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.small) {
             ForEach([Page.lyrics, .comments], id: \.self) { item in
                 Capsule()
                     .fill(.white.opacity(item == page ? 0.8 : 0.28))
                     .frame(width: item == page ? 14 : 5, height: 5)
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: page)
-        .padding(.bottom, 2)
+        .animation(AppAnimation.spring, value: page)
+        .padding(.bottom, Theme.Spacing.micro)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -106,9 +106,8 @@ private struct NowPlayingCommentsPage: View {
     var body: some View {
         SongCommentsList(track: track, content: content, onShare: onShare)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.bottom, 12)
+            .padding(.bottom, Theme.Spacing.control)
             .mask(edgeMask)
-            .environment(\.colorScheme, .dark)
             .accessibilityIdentifier("nowPlayingComments")
             .onAppear { load(if: needsLoad) }
             // Watching the page and the phase together also restarts a load
@@ -130,8 +129,8 @@ private struct NowPlayingCommentsPage: View {
         LinearGradient(
             stops: [
                 .init(color: .clear, location: 0),
-                .init(color: .black, location: 0.03),
-                .init(color: .black, location: 0.94),
+                .init(color: .black, location: 0.12),
+                .init(color: .black, location: 0.85),
                 .init(color: .clear, location: 1),
             ],
             startPoint: .top,

@@ -13,7 +13,7 @@ struct LyricsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider().opacity(0.3)
+            Color.primary.opacity(0.08).frame(height: 0.5)
             content
         }
         .frame(width: 320)
@@ -22,21 +22,14 @@ struct LyricsPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
-                .strokeBorder(.primary.opacity(0.06), lineWidth: 0.5)
+                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
         )
     }
 
     private var header: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("歌词")
-                    .font(.headline)
-                if let contributor = player.lyrics?.contributor {
-                    Text("贡献者：\(contributor)")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
-                }
-            }
+            Text("歌词")
+                .font(Theme.Typography.cardTitle)
             Spacer()
             Button {
                 player.activePanel = nil
@@ -45,34 +38,40 @@ struct LyricsPanel: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 22, height: 22)
-                    .background(.primary.opacity(0.06), in: Circle())
+                    .background(.primary.opacity(0.08), in: Circle())
             }
             .buttonStyle(.pressable)
+            .frame(width: 44, height: 44)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Theme.Spacing.component)
+        .padding(.vertical, Theme.Spacing.control)
     }
 
     @ViewBuilder
     private var content: some View {
         if let lyrics = player.lyrics, !lyrics.isEmpty {
             ScrollViewReader { proxy in
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        Color.clear.frame(height: 120)
-                        ForEach(lyrics.lines) { line in
-                            lyricLine(line, isActive: line.id == activeIndex)
-                                .id(line.id)
+                // One inset rule for every lyrics list: half the viewport
+                // above and below the lines, so the active line can sit
+                // mid-viewport at any window size.
+                GeometryReader { geo in
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            Color.clear.frame(height: geo.size.height / 2)
+                            ForEach(lyrics.lines) { line in
+                                lyricLine(line, isActive: line.id == activeIndex)
+                                    .id(line.id)
+                            }
+                            Color.clear.frame(height: geo.size.height / 2)
                         }
-                        Color.clear.frame(height: 160)
+                        .padding(.horizontal, Theme.Spacing.section)
                     }
-                    .padding(.horizontal, 20)
                 }
                 .onChange(of: lyricsCursor.activeIndex) { index in
                     guard index != activeIndex else { return }
                     activeIndex = index
                     guard !isUserScrolling, let index else { return }
-                    withAnimation(.spring(response: 0.7, dampingFraction: 0.85)) {
+                    withAnimation(AppAnimation.spring) {
                         proxy.scrollTo(index, anchor: .center)
                     }
                 }
@@ -88,13 +87,16 @@ struct LyricsPanel: View {
         } else if player.lyrics?.isInstrumental == true {
             EmptyStateView(icon: "music.quarternote.3", title: "纯音乐", subtitle: "请欣赏")
         } else if player.hasCurrentTrack {
-            VStack(spacing: 10) {
-                ProgressView().controlSize(.small)
+            VStack(alignment: .leading, spacing: Theme.Spacing.control) {
+                SkeletonView().frame(height: 20)
+                SkeletonView().frame(width: 220, height: 20)
+                SkeletonView().frame(width: 160, height: 20)
                 Text("歌词加载中…")
-                    .font(.system(size: 12))
+                    .font(Theme.Typography.secondary)
                     .foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.Spacing.section)
         } else {
             EmptyStateView(icon: "quote.bubble", title: "暂无歌词")
         }
@@ -118,7 +120,7 @@ struct LyricsPanel: View {
         Button {
             player.seek(to: line.time)
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                 if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
                     Text(romaji)
                         .font(.system(size: isActive ? 12 : 11))
@@ -134,7 +136,7 @@ struct LyricsPanel: View {
                 )
                 if settings.showLyricsTranslation, let translation = line.translation {
                     Text(translation)
-                        .font(.system(size: isActive ? 13 : 12))
+                        .font(.system(size: isActive ? 12 : 11))
                         .foregroundStyle(isActive ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
                 }
             }
@@ -142,11 +144,11 @@ struct LyricsPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .opacity(isActive ? 1 : 0.75)
-            .blur(radius: isActive || isUserScrolling ? 0 : 0.3)
+            .blur(radius: isActive || isUserScrolling ? 0 : 0.4)
         }
         .buttonStyle(.plain)
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: isActive)
-        .animation(.easeOut(duration: 0.25), value: isUserScrolling)
+        .animation(AppAnimation.spring, value: isActive)
+        .animation(AppAnimation.quick, value: isUserScrolling)
     }
 }
 
@@ -158,53 +160,52 @@ struct QueuePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider().opacity(0.3)
+            Color.primary.opacity(0.08).frame(height: 0.5)
             if let current = player.currentTrack {
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                         PlaybackHandoffList()
-                            .padding(.bottom, 6)
+                            .padding(.bottom, Theme.Spacing.tight)
                         sectionLabel("正在播放")
                         QueueRow(track: current, isCurrent: true)
 
                         if !player.upcomingTracks.isEmpty {
                             sectionLabel("即将播放")
-                                .padding(.top, 10)
+                                .padding(.top, Theme.Spacing.small)
                             ForEach(Array(player.upcomingTracks.prefix(100).enumerated()),
                                     id: \.offset) { index, track in
                                 QueueRow(track: track, isCurrent: false, upcomingIndex: index)
                             }
                         }
                     }
-                    .padding(10)
+                    .padding(Theme.Spacing.control)
                 }
             } else {
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 12) {
+                    VStack(spacing: Theme.Spacing.control) {
                         PlaybackHandoffList()
-                        EmptyStateView(icon: "list.bullet", title: "播放队列是空的",
-                                       subtitle: "播放一些音乐吧")
+                        EmptyStateView(icon: "list.bullet", title: "继续播放")
                     }
-                    .padding(10)
+                    .padding(Theme.Spacing.control)
                 }
             }
         }
-        .frame(width: 340)
+        .frame(width: 320)
         .frame(maxHeight: .infinity)
-        .background(.regularMaterial)
+        .compatGlass(interactive: true, in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
-                .strokeBorder(.primary.opacity(0.06), lineWidth: 0.5)
+                .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
         )
     }
 
     private var header: some View {
         HStack {
             Text("播放队列")
-                .font(.headline)
+                .font(Theme.Typography.cardTitle)
             Text("\(player.upcomingTracks.count + (player.hasCurrentTrack ? 1 : 0)) 首")
-                .font(.system(size: 11))
+                .font(Theme.Typography.badge)
                 .foregroundStyle(.tertiary)
             Spacer()
             Button {
@@ -214,20 +215,22 @@ struct QueuePanel: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 22, height: 22)
-                    .background(.primary.opacity(0.06), in: Circle())
+                    .background(.primary.opacity(0.08), in: Circle())
             }
             .buttonStyle(.pressable)
+            .frame(width: 44, height: 44)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, Theme.Spacing.component)
+        .padding(.vertical, Theme.Spacing.control)
     }
 
     private func sectionLabel(_ text: LocalizedStringKey) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.tertiary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .font(Theme.Typography.badge)
+            .fontWeight(.semibold)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, Theme.Spacing.small)
+            .padding(.vertical, Theme.Spacing.tight)
     }
 }
 
@@ -240,23 +243,23 @@ private struct QueueRow: View {
     @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.small) {
             Button {
                 guard !isCurrent else { return }
                 if let upcomingIndex { player.jumpToUpcoming(at: upcomingIndex, matching: track.id) }
                 else { player.jumpTo(track) }
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Spacing.small) {
                     CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(96), animated: false)
                         .frame(width: 36, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                    VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                         Text(track.name)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(Theme.Typography.trackTitle)
                             .foregroundStyle(isCurrent ? Theme.accent : .primary)
                             .lineLimit(1)
                         Text(track.artistNames)
-                            .font(.system(size: 11))
+                            .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -281,21 +284,23 @@ private struct QueueRow: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.tertiary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
                     .accessibilityLabel("移除")
                     .help("移除")
                 } else {
                     Text(Formatters.duration(track.duration))
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(.quaternary)
+                        .font(Theme.Typography.badge.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                 }
             }
             .frame(width: 32)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(.primary.opacity(isHovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.standard))
+        .padding(.horizontal, Theme.Spacing.small)
+        .padding(.vertical, Theme.Spacing.tight)
+        .background(.primary.opacity(isHovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.standard))
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
     }

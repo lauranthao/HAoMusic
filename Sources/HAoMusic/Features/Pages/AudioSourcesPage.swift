@@ -53,7 +53,7 @@ struct AudioSourcesPage: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Text("粘贴音源脚本的直链地址，导入后会按脚本名保存。")
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
                 .navigationTitle("导入链接")

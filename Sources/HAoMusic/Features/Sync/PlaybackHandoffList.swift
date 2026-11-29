@@ -23,7 +23,7 @@ struct PlaybackHandoffList: View {
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(record.deviceName)
-                                    .font(.system(size: 12.5, weight: .medium))
+                                    .font(.system(size: 12, weight: .medium))
                                     .lineLimit(1)
                                 Text(session.currentTrack.name)
                                     .font(.system(size: 11))
@@ -41,7 +41,7 @@ struct PlaybackHandoffList: View {
                                 }
                             } label: {
                                 Text("接续")
-                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(Theme.accent)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)

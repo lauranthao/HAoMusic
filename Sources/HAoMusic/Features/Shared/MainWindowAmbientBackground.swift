@@ -4,54 +4,20 @@ import SwiftUI
 import AppKit
 #endif
 
-/// A non-interactive artwork tint layered above opaque system surfaces. The low
-/// opacity keeps system materials and controls readable.
+/// Cover bleed lives ONLY behind the player and detail headers — never as
+/// a whole-window tint. This view used to paint the now-playing artwork
+/// colors across the entire main window; per the Phase 2b binding decision
+/// it now renders nothing, so the window keeps its quiet neutral glass.
+/// Kept as a type (with its overlay) so existing call sites keep compiling;
+/// the tint itself is gone, along with its one-off .easeInOut(0.6) curves.
 struct MainWindowAmbientBackground: View {
     let colors: ArtworkColors
     let intensity: Double
 
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var gradientOpacity: Double {
-        MainWindowAmbientOpacity.gradient(
-            isDark: colorScheme == .dark,
-            intensity: intensity
-        )
-    }
-
-    private var glowOpacity: Double {
-        MainWindowAmbientOpacity.glow(
-            isDark: colorScheme == .dark,
-            intensity: intensity
-        )
-    }
-
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [colors.primary, colors.secondary],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .opacity(gradientOpacity)
-
-            RadialGradient(
-                colors: [colors.primary.opacity(glowOpacity), .clear],
-                center: .topTrailing,
-                startRadius: 0,
-                endRadius: 680
-            )
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .animation(
-            Platform.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.6),
-            value: colors
-        )
-        .animation(
-            Platform.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.6),
-            value: intensity
-        )
+        EmptyView()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

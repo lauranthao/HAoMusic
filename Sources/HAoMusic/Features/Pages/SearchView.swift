@@ -214,10 +214,13 @@ struct SearchView: View {
             Task { await model.load(tab: model.tab) }
         }
         .onChange(of: searchText) { newValue in
-            model.setQuery(newValue)
+            // Debounce-then-clear: the old results stay visible while the
+            // user is still typing, and are cleared only when the debounced
+            // load actually starts (setQuery clears them).
             Task {
                 try? await Task.sleep(nanoseconds: 400_000_000)
                 if searchText == newValue {
+                    model.setQuery(newValue)
                     await model.load(tab: model.tab)
                 }
             }
@@ -234,10 +237,13 @@ struct SearchView: View {
         #if os(macOS)
         if model.tab == .songs, !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
             TrackListScrollView(trackIDs: model.songs.map(\.id)) {
-                VStack(spacing: 20) {
+                VStack(spacing: Theme.Layout.sectionSpacing) {
                     tabPicker
                     if model.isLoading && currentEmpty {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                    } else if model.songs.isEmpty {
+                        EmptyStateView(icon: "magnifyingglass", title: "没有找到相关结果")
+                            .frame(minHeight: 300)
                     }
                 }
             } rows: { layout in
@@ -256,7 +262,7 @@ struct SearchView: View {
 
     private var mixedResults: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
                 if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                     tabPicker
 
@@ -283,24 +289,22 @@ struct SearchView: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .padding(.horizontal, Theme.Layout.contentInset)
-        .padding(.top, 12)
+        .padding(.top, Theme.Layout.pageTopPadding)
     }
 
     private var emptySearchPrompt: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: Theme.Layout.group) {
             if !history.records.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.control) {
                     HStack {
-                        Text("搜索记录")
-                            .font(.title2.weight(.semibold))
-                        Spacer()
+                        SectionHeader(title: "搜索记录")
                         Button("清除") { history.clear() }
-                            .font(.system(size: 13))
+                            .font(Theme.Typography.secondary)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, Theme.Layout.contentInset)
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: Theme.Spacing.small) {
                             Spacer().frame(width: Theme.Layout.contentInset - 8)
                             ForEach(history.records, id: \.self) { record in
                                 Button { runSearch(record) } label: { Text(record) }
@@ -308,30 +312,19 @@ struct SearchView: View {
                             }
                             Spacer().frame(width: Theme.Layout.contentInset - 8)
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, Theme.Spacing.micro)
                     }
                     .shelfEdgeClip()
                 }
-            }
-
-            if history.records.isEmpty {
-                VStack(spacing: 16) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 40, weight: .light))
-                        .foregroundStyle(.tertiary)
-                        .padding(.top, 60)
-                    Text("探索海量华语流行与经典音乐")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                    Text("输入歌曲名称、歌手名或歌单关键字开始搜索")
-                        .font(.subheadline)
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 32)
+            } else {
+                // Bare empty state: no slogan, no hint. The search field
+                // above is the affordance; recents appear here once they exist.
+                EmptyStateView(icon: "magnifyingglass", title: "搜索")
+                    .frame(minHeight: 300)
+                    .padding(.horizontal, Theme.Layout.emptyStateInset)
             }
         }
-        .padding(.top, 12)
+        .padding(.top, Theme.Layout.pageTopPadding)
     }
 
     private var currentEmpty: Bool {
@@ -349,7 +342,7 @@ struct SearchView: View {
         switch model.tab {
         case .all:
             if !model.songs.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
                     SectionHeader(title: "单曲") {
                         model.tab = .songs
                     }
@@ -359,17 +352,17 @@ struct SearchView: View {
                 }
             }
             if !model.artists.isEmpty {
-                Shelf(title: "歌手", seeAll: { model.tab = .artists }) {
+                Shelf(title: "歌手", seeAll: { model.tab = .artists }, rowHeight: Theme.Layout.artistShelfHeight) {
                     artistCards(model.artists.prefix(8))
                 }
             }
             if !model.albums.isEmpty {
-                Shelf(title: "专辑", seeAll: { model.tab = .albums }) {
+                Shelf(title: "专辑", seeAll: { model.tab = .albums }, rowHeight: Theme.Layout.coverShelfHeight) {
                     albumCards(model.albums.prefix(8))
                 }
             }
             if !model.playlists.isEmpty {
-                Shelf(title: "歌单", seeAll: { model.tab = .playlists }) {
+                Shelf(title: "歌单", seeAll: { model.tab = .playlists }, rowHeight: Theme.Layout.coverShelfHeight) {
                     playlistCards(model.playlists.prefix(8))
                 }
             }
@@ -381,7 +374,7 @@ struct SearchView: View {
             TrackListView(tracks: model.songs)
                 .padding(.horizontal, Theme.Layout.contentInset - 10)
         case .artists:
-            CardGrid(minWidth: 140) {
+            CardGrid {
                 artistCards(model.artists)
             }
             .padding(.horizontal, Theme.Layout.contentInset)
@@ -407,6 +400,7 @@ struct SearchView: View {
                     CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
                         .frame(width: 128, height: 128)
                         .clipShape(Circle())
+                        .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                     Text(artist.name)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.primary)

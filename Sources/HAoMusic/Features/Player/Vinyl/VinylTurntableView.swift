@@ -98,33 +98,33 @@ public struct VinylTurntableView: View {
 
                 if translation < -swipeThreshold || velocity < -100 {
                     // Swipe Left -> Next Track (下一首)
-                    withAnimation(.easeOut(duration: 0.20)) {
+                    withAnimation(AppAnimation.quick) {
                         dragOffset = -discSize * 1.25
                     }
                     onNextTrack?()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
                         dragOffset = discSize * 1.25
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.80)) {
+                        withAnimation(AppAnimation.spring) {
                             dragOffset = 0
                             isDragging = false
                         }
                     }
                 } else if translation > swipeThreshold || velocity > 100 {
                     // Swipe Right -> Previous Track (上一首)
-                    withAnimation(.easeOut(duration: 0.20)) {
+                    withAnimation(AppAnimation.quick) {
                         dragOffset = discSize * 1.25
                     }
                     onPreviousTrack?()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
                         dragOffset = -discSize * 1.25
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.80)) {
+                        withAnimation(AppAnimation.spring) {
                             dragOffset = 0
                             isDragging = false
                         }
                     }
                 } else {
                     // Reset back to center
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
+                    withAnimation(AppAnimation.spring) {
                         dragOffset = 0
                         isDragging = false
                     }

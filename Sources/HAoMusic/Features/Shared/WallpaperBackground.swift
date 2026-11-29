@@ -41,16 +41,16 @@ struct WallpaperBackgroundView: View {
     /// The veil washes the photo out just enough for text to stay readable
     /// in both schemes; the photo is still visible through it.
     /// A vertical gradient, not a flat wash: full strength at the top
-    /// (where titles sit) fading toward the bottom. The stops are
-    /// fractions of the old flat opacity (1.0 / 0.6 / 0.35) — the top
-    /// keeps exactly the value that was already proven readable, and the
-    /// fade itself needs a real photo on device to judge.
+    /// (where titles sit) and still strong at the bottom (where the tab
+    /// bar and its labels sit over the photo). The old fade fell to
+    /// 0.35× at the bottom and text over bright photos went unreadable
+    /// there; the stops are now 1.0 / 0.85 / 0.75 of the veil opacity.
     private var veil: some View {
         LinearGradient(
             stops: [
                 .init(color: veilColor.opacity(veilOpacity), location: 0),
-                .init(color: veilColor.opacity(veilOpacity * 0.6), location: 0.4),
-                .init(color: veilColor.opacity(veilOpacity * 0.35), location: 1),
+                .init(color: veilColor.opacity(veilOpacity * 0.85), location: 0.4),
+                .init(color: veilColor.opacity(veilOpacity * 0.75), location: 1),
             ],
             startPoint: .top, endPoint: .bottom
         )

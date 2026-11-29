@@ -40,7 +40,9 @@ struct SongCommentsView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider().opacity(0.4)
+            Rectangle()
+                .fill(.primary.opacity(0.08))
+                .frame(height: 0.5)
             phaseContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -55,11 +57,11 @@ struct SongCommentsView: View {
         .overlay(alignment: .top) {
             if showsToastHere, let toast = toasts.current {
                 ToastView(toast: toast)
-                    .padding(.top, 12)
+                    .padding(.top, Theme.Spacing.control)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.spring(duration: 0.3), value: toasts.current)
+        .animation(AppAnimation.spring, value: toasts.current)
         .accessibilityIdentifier("songCommentsSheet")
         .task {
             if content.phase == .idle { await content.loadFirstPage() }
@@ -78,18 +80,19 @@ struct SongCommentsView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.control) {
             CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(96), animated: false)
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                 Text(track.name)
-                    .font(.headline)
+                    .font(Theme.Typography.cardTitle)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.subheadline)
+                    .font(Theme.Typography.secondary)
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,7 +110,7 @@ struct SongCommentsView: View {
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel("关闭")
         }
-        .padding(16)
+        .padding(Theme.Spacing.component)
     }
 
     private var subtitle: String {
@@ -152,9 +155,7 @@ struct SongCommentsList: View {
     private var phaseContent: some View {
         switch content.phase {
         case .idle, .loading:
-            ProgressView()
-                .controlSize(.small)
-                .tint(.secondary)
+            commentSkeleton
         case .failed(let message):
             ErrorStateView(message: message) {
                 Task { await content.retry() }
@@ -165,6 +166,31 @@ struct SongCommentsList: View {
             } else {
                 commentList
             }
+        }
+    }
+
+    private var commentSkeleton: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(0..<4, id: \.self) { _ in
+                    HStack(alignment: .top, spacing: Theme.Spacing.control) {
+                        Circle()
+                            .fill(.quaternary.opacity(0.5))
+                            .frame(width: 36, height: 36)
+                        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                            SkeletonView(cornerRadius: Theme.Radius.badge)
+                                .frame(width: 96, height: 12)
+                            SkeletonView(cornerRadius: Theme.Radius.badge)
+                                .frame(width: 220, height: 12)
+                            SkeletonView(cornerRadius: Theme.Radius.badge)
+                                .frame(width: 160, height: 12)
+                        }
+                    }
+                    .padding(.vertical, Theme.Spacing.small)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.component)
+            .padding(.bottom, Theme.Spacing.control)
         }
     }
 
@@ -190,17 +216,17 @@ struct SongCommentsList: View {
                 }
                 footer
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+            .padding(.horizontal, Theme.Spacing.component)
+            .padding(.bottom, Theme.Spacing.control)
         }
     }
 
     private func sectionTitle(_ title: LocalizedStringKey) -> some View {
         Text(title)
-            .font(.system(size: 13, weight: .semibold))
+            .font(Theme.Typography.caption.weight(.semibold))
             .foregroundStyle(.secondary)
-            .padding(.top, 14)
-            .padding(.bottom, 2)
+            .padding(.top, Theme.Spacing.component)
+            .padding(.bottom, Theme.Spacing.micro)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -222,24 +248,25 @@ struct SongCommentsList: View {
                     .controlSize(.small)
                     .tint(.secondary)
             } else if let error = content.loadMoreError {
-                VStack(spacing: 6) {
+                VStack(spacing: Theme.Spacing.small) {
                     Text(error)
-                        .font(.footnote)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     Button("重试") {
                         Task { await content.retry() }
                     }
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
             } else if !content.hasMore, !content.latest.isEmpty {
                 Text("没有更多评论了")
-                    .font(.footnote)
+                    .font(Theme.Typography.caption)
                     .foregroundStyle(.tertiary)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
+        .padding(.vertical, Theme.Spacing.component)
     }
 
     private func share(_ comment: SongComment) {
@@ -274,22 +301,18 @@ private struct SongCommentRow: View {
     let onLike: () -> Void
     let onShare: () -> Void
 
+    private static let nameFont = Theme.Typography.trackTitle
+    private static let metaFont = Theme.Typography.caption
+    private static let bodyFont = Theme.Typography.body
+    private static let replyFont = Theme.Typography.secondary
     #if os(macOS)
-    private static let nameFont = Font.system(size: 12.5, weight: .medium)
-    private static let metaFont = Font.system(size: 11)
-    private static let bodyFont = Font.system(size: 13.5)
-    private static let replyFont = Font.system(size: 12.5)
     private static let avatarSize: CGFloat = 34
     #else
-    private static let nameFont = Font.footnote.weight(.medium)
-    private static let metaFont = Font.caption2
-    private static let bodyFont = Font.subheadline
-    private static let replyFont = Font.footnote
     private static let avatarSize: CGFloat = 36
     #endif
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Theme.Spacing.control) {
             CachedAsyncImage(url: comment.avatarURL?.resizedImageURL(96), animated: false) {
                 ZStack {
                     Circle().fill(.quaternary.opacity(0.5))
@@ -302,9 +325,9 @@ private struct SongCommentRow: View {
             .clipShape(Circle())
             .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                HStack(alignment: .top, spacing: Theme.Spacing.small) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                         Text(comment.nickname.isEmpty ? String(localized: "匿名用户") : comment.nickname)
                             .font(Self.nameFont)
                             .lineLimit(1)
@@ -333,18 +356,19 @@ private struct SongCommentRow: View {
                         .textSelectionOnMac()
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, Theme.Spacing.small)
+                        .padding(.vertical, Theme.Spacing.small)
                         .background(.quaternary.opacity(0.45),
                                     in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, Theme.Spacing.small)
         .overlay(alignment: .bottom) {
-            Divider()
-                .opacity(0.5)
-                .padding(.leading, Self.avatarSize + 10)
+            Rectangle()
+                .fill(.primary.opacity(0.08))
+                .frame(height: 0.5)
+                .padding(.leading, Self.avatarSize + Theme.Spacing.control)
         }
         .contentShape(Rectangle())
         .contextMenu {
@@ -383,17 +407,17 @@ private struct SongCommentRow: View {
 
     private var likeButton: some View {
         Button(action: onLike) {
-            HStack(spacing: 3) {
+            HStack(spacing: Theme.Spacing.micro) {
                 Image(systemName: comment.liked ? "hand.thumbsup.fill" : "hand.thumbsup")
                 if comment.likedCount > 0 {
                     Text(Formatters.playCount(comment.likedCount))
                         .monospacedDigit()
                 }
             }
-            .font(.system(size: 11.5, weight: .medium))
+            .font(Theme.Typography.badge)
             .foregroundStyle(comment.liked ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))
-            .padding(.vertical, 4)
-            .padding(.horizontal, 2)
+            .padding(.vertical, Theme.Spacing.tight)
+            .padding(.horizontal, Theme.Spacing.micro)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
