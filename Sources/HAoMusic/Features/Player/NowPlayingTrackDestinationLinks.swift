@@ -17,6 +17,7 @@ struct NowPlayingTrackDestinationLinks: View {
     }
 
     var body: some View {
+        Group {
         // No artist text and no album to link to: hide the line entirely
         // instead of rendering an empty Text under the title.
         if artists.isEmpty && track.artistNames.isEmpty && !hasAlbumLink {
@@ -58,6 +59,7 @@ struct NowPlayingTrackDestinationLinks: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("打开专辑：\(track.album.name)")
             }
+        }
         }
         }
         .font(font)
