@@ -889,7 +889,7 @@ final class PlayerService: ObservableObject {
         // normal chain, which may still find the song on another source.
         if let song = track.platformSong, song.source != .qq, song.source != .netease,
            let data = try? await PlatformMusicAPI.shared.songURLs(ids: [track.id], level: quality).first,
-           let urlString = data?.url ?? "", !urlString.isEmpty, let url = URL(string: urlString) {
+           let urlString = data.url, !urlString.isEmpty, let url = URL(string: urlString) {
             unblockSource = song.source.name
             _ = await installResolvedAsset(AVURLAsset(url: url), for: track, generation: generation,
                                            durationMS: track.durationMS > 0 ? track.durationMS : nil, resumeAt: resumeAt)
@@ -1390,7 +1390,7 @@ final class PlayerService: ObservableObject {
         // KuGou / Qishui / Bodian tracks have no NetEase lyrics page either.
         if let song = track.platformSong, song.source != .qq, song.source != .netease,
            let response = try? await PlatformMusicAPI.shared.lyric(id: track.id),
-           let raw = response.lrc?.lyric ?? "", !raw.isEmpty {
+           let raw = response.lrc?.lyric, !raw.isEmpty {
             guard generation == resolveGeneration else { return }
             lyrics = LyricsParser.parse(response)
             updateLyricsCursor(at: progress)

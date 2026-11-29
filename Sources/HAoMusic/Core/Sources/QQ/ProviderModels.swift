@@ -92,6 +92,18 @@ enum ProviderSongSource: String, Codable, Sendable {
         let raw = try decoder.singleValueContainer().decode(String.self)
         self = ProviderSongSource(rawValue: raw) ?? .netease
     }
+
+    /// Display name shown in the player ("unblockSource") and cache keys.
+    /// Mirrors MusicProvider.name; ProviderSongSource itself had none.
+    var name: String {
+        switch self {
+        case .netease: return "网易云音乐"
+        case .qq: return "QQ 音乐"
+        case .kugou: return "酷狗音乐"
+        case .qishui: return "汽水音乐"
+        case .bodian: return "波点音乐"
+        }
+    }
 }
 
 struct KugouCloudReference: Hashable, Codable, Sendable {
@@ -333,15 +345,6 @@ struct ProviderPlaylist: Identifiable, Hashable, Codable, Sendable {
         source = .netease
     }
 
-}
-
-/// QQ「猜你喜欢」电台的听歌场景：无 poolID 时走默认雷达池。
-struct QQMusicRecommendationMode: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let poolID: String?
-
-    static let guessYouLike = Self(id: "guess-you-like", name: "猜你喜欢", poolID: nil)
 }
 
 /// QQ 峰尖榜总览项

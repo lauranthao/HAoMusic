@@ -1143,7 +1143,7 @@ final class PlayerService: ObservableObject {
         // normal chain, which may still find the song on another source.
         if let song = track.platformSong, song.source != .qq, song.source != .netease,
            let data = try? await PlatformMusicAPI.shared.songURLs(ids: [track.id], level: quality).first,
-           let urlString = data?.url ?? "", !urlString.isEmpty, let url = URL(string: urlString) {
+           let urlString = data.url, !urlString.isEmpty, let url = URL(string: urlString) {
             let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
             return ResolvedSource(
                 url: url,
@@ -2834,7 +2834,7 @@ final class PlayerService: ObservableObject {
         // KuGou / Qishui / Bodian tracks have no NetEase lyrics page either.
         if let song = track.platformSong, song.source != .qq, song.source != .netease,
            let response = try? await PlatformMusicAPI.shared.lyric(id: track.id),
-           let raw = response.lrc?.lyric ?? "", !raw.isEmpty {
+           let raw = response.lrc?.lyric, !raw.isEmpty {
             guard !Task.isCancelled, generation == resolveGeneration else { return }
             applyLyrics(response)
             if let scope { await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: response, scope: scope) }
