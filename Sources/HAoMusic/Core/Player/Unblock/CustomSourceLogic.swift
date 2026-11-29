@@ -7,11 +7,14 @@ import Foundation
 /// wanted LX token as a plain string).
 enum CustomSourceLogic {
     /// Platforms HAo Music can supply a song ID for, in fallback order
-    /// after the track's own platform. Kuwo is deliberately absent: only
-    /// these three are searched, and no verified `musicInfo` shape for
-    /// `kw` exists in the reference — a script that declares only `kw`
-    /// simply finds nothing.
-    static let searchablePlatforms = ["wy", "tx", "kg"]
+    /// after the track's own platform. Kuwo is included on purpose: Coda
+    /// lists the `kw` name but never queries it, so a script that declares
+    /// only `kw` finds nothing there; HAo Music has a real Kuwo client
+    /// (KuwoMusicAPI.searchSongs), so `kw` is searched by name like the
+    /// other platforms and a `kw` script can unlock songs from any
+    /// platform. The mobile playback route behind it is 128k-only, so a
+    /// script asking for higher tiers still gets the 128k stream.
+    static let searchablePlatforms = ["wy", "tx", "kg", "kw"]
 
     /// LX quality tokens, lowest to highest.
     static let tokenOrder = ["128k", "320k", "flac", "flac24bit"]

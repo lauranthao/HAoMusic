@@ -132,7 +132,8 @@ struct AlbumDetailView: View {
                 guard generation == loadGeneration, !Task.isCancelled else { return }
                 isSubscribed = dynamic.isSub ?? false
             }
-            if let artistID = response.album.artist?.id,
+            let headerArtist = Self.resolvedHeaderArtist(album: response.album, tracks: response.songs)
+            if let artistID = headerArtist.flatMap({ $0.id }),
                let albums = try? await MusicAPI.artistAlbums(id: artistID, limit: 12) {
                 guard generation == loadGeneration, !Task.isCancelled else { return }
                 otherAlbums = albums.hotAlbums.filter { $0.id != albumID }
@@ -152,12 +153,12 @@ struct AlbumDetailView: View {
             PlaylistDetailHero(
                 coverURL: album.picUrl,
                 title: album.name,
-                subtitle: album.artist?.name ?? String(localized: "专辑"),
-                avatarURL: album.artist?.picUrl,
+                subtitle: headerArtist?.name,
+                avatarURL: headerArtist?.picUrl,
                 metadataText: album.publishTime > 0
                     ? "\(tracks.count) 首歌曲 · \(totalDuration) · \(Formatters.date(fromMS: album.publishTime))"
                     : "\(tracks.count) 首歌曲 · \(totalDuration)",
-                subtitleDestination: album.artist.map { Destination.artist($0.id) }
+                subtitleDestination: headerArtist.flatMap { $0.id }.map { Destination.artist($0) }
             ) {
                 PlaylistPrimaryActions(
                     isSaved: isSubscribed,
@@ -172,8 +173,8 @@ struct AlbumDetailView: View {
                     saveAccessibilityLabel: isSubscribed ? String(localized: "取消收藏专辑") : String(localized: "收藏专辑")
                 ) {
                     Menu {
-                        if let artist = album.artist {
-                            NavigationLink(value: Destination.artist(artist.id)) {
+                        if let artistID = headerArtist.flatMap({ $0.id }) {
+                            NavigationLink(value: Destination.artist(artistID)) {
                                 Label("查看歌手", systemImage: "person.fill")
                             }
                         }
@@ -229,16 +230,24 @@ struct AlbumDetailView: View {
                     .font(.title.weight(.bold))
                     .lineLimit(2)
 
-                if let artist = album.artist {
-                    NavigationLink(value: Destination.artist(artist.id)) {
-                        Text(artist.name)
+                if let headerArtist {
+                    if let artistID = headerArtist.id {
+                        NavigationLink(value: Destination.artist(artistID)) {
+                            Text(headerArtist.name)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(Theme.accent)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text(headerArtist.name)
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
                 }
 
-                Text("\(tracks.count) 首 · \(totalDuration) · \(Formatters.date(fromMS: album.publishTime))")
+                Text(album.publishTime > 0
+                    ? "\(tracks.count) 首 · \(totalDuration) · \(Formatters.date(fromMS: album.publishTime))"
+                    : "\(tracks.count) 首 · \(totalDuration)")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.tertiary)
 
@@ -306,6 +315,65 @@ struct AlbumDetailView: View {
     private var totalDuration: String {
         let totalMS = tracks.reduce(into: 0) { $0 += $1.durationMS }
         return Formatters.longDuration(TimeInterval(totalMS) / 1000)
+    }
+
+    /// The artist row the headers show. `id` is nil when the name is
+    /// display-only (no detail page can resolve it), never a dead link.
+    private struct HeaderArtist {
+        let id: Int?
+        let name: String
+        let picUrl: String?
+    }
+
+    private var headerArtist: HeaderArtist? {
+        return Self.resolvedHeaderArtist(album: album, tracks: tracks)
+    }
+
+    /// Album artist first when it has a usable id; else the most-credited
+    /// track artist when that one resolves; else the album artist's bare
+    /// name; else the most-credited track artist's bare name. A nil id
+    /// means "show the name, do not link it".
+    private static func resolvedHeaderArtist(album: AlbumDetail?, tracks: [Track]) -> HeaderArtist? {
+        if let artist = album?.artist, !artist.name.isEmpty, artist.id != 0 {
+            return HeaderArtist(id: artist.id, name: artist.name, picUrl: artist.picUrl)
+        }
+        if let ref = commonArtist(in: tracks), ref.id != 0 {
+            return HeaderArtist(id: ref.id, name: ref.name, picUrl: nil)
+        }
+        if let artist = album?.artist, !artist.name.isEmpty {
+            return HeaderArtist(id: nil, name: artist.name, picUrl: artist.picUrl)
+        }
+        if let ref = commonArtist(in: tracks) {
+            return HeaderArtist(id: nil, name: ref.name, picUrl: nil)
+        }
+        return nil
+    }
+
+    /// Most-credited artist across the tracks; ties keep first-seen order.
+    /// Only used when the album itself carries no usable artist.
+    private static func commonArtist(in tracks: [Track]) -> ArtistRef? {
+        var counts: [String: Int] = [:]
+        var first: [String: ArtistRef] = [:]
+        var order: [String] = []
+        for track in tracks {
+            for artist in track.artists where !artist.name.isEmpty {
+                if first[artist.name] == nil {
+                    first[artist.name] = artist
+                    order.append(artist.name)
+                }
+                counts[artist.name, default: 0] += 1
+            }
+        }
+        var best: ArtistRef?
+        var bestCount = 0
+        for name in order {
+            let count = counts[name, default: 0]
+            if count > bestCount {
+                bestCount = count
+                best = first[name]
+            }
+        }
+        return best
     }
 
     private func toggleSubscribe() {

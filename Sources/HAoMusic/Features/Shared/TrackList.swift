@@ -155,11 +155,16 @@ struct TrackRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("打开专辑：\(track.album.name)")
                     .frame(maxWidth: 220, alignment: .leading)
-                } else {
+                } else if !track.album.name.isEmpty {
                     Text(track.album.name)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .frame(maxWidth: 220, alignment: .leading)
+                } else {
+                    // No album name: keep the column's width so rows stay
+                    // aligned, but show nothing instead of an empty label.
+                    Color.clear
                         .frame(maxWidth: 220, alignment: .leading)
                 }
             }
@@ -277,17 +282,21 @@ struct TrackRow: View {
     @ViewBuilder
     private var artistLinks: some View {
         #if os(iOS)
-        Text(track.artistNames)
-            .font(isCompact ? .footnote : .system(size: 11.5))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        #else
-        let artists = track.artists.filter { $0.id != 0 && !$0.name.isEmpty }
-        if artists.isEmpty {
+        if !track.artistNames.isEmpty {
             Text(track.artistNames)
                 .font(isCompact ? .footnote : .system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+        }
+        #else
+        let artists = track.artists.filter { $0.id != 0 && !$0.name.isEmpty }
+        if artists.isEmpty {
+            if !track.artistNames.isEmpty {
+                Text(track.artistNames)
+                    .font(isCompact ? .footnote : .system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         } else {
             HStack(spacing: 0) {
                 ForEach(Array(artists.enumerated()), id: \.offset) { index, artist in
@@ -491,9 +500,14 @@ struct TrackRow: View {
             }
         }
         Divider()
-        Button("复制链接") {
-            Platform.copyToPasteboard(string: Upstream.songPageURL(id: track.id)?.absoluteString ?? "")
-            ToastCenter.shared.show(String(localized: "链接已复制"))
+        // The copied link is a NetEase song page: platform tracks carry
+        // stable negative ids, for which that URL is a dead link, so the
+        // entry only appears for NetEase ids.
+        if track.id > 0 {
+            Button("复制链接") {
+                Platform.copyToPasteboard(string: Upstream.songPageURL(id: track.id)?.absoluteString ?? "")
+                ToastCenter.shared.show(String(localized: "链接已复制"))
+            }
         }
     }
 }
@@ -771,7 +785,7 @@ struct TrackListView: View {
                     .background(Theme.accent.opacity(selected ? 0.07 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.standard))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text("\(track.name), \(track.artistNames)"))
+                .accessibilityLabel(track.artistNames.isEmpty ? Text(track.name) : Text("\(track.name), \(track.artistNames)"))
                 .accessibilityValue(selected ? Text("已选择") : Text("未选择"))
                 .accessibilityIdentifier("select-download-\(track.id)")
             } else { row }

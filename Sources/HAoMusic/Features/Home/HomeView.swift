@@ -363,10 +363,10 @@ final class HomeViewModel: ObservableObject {
             return byID
         }
         radarPlaylists = Self.radarPlaylistIDs.compactMap { id in
-            guard let brief = briefs[id] else { return nil }
+            guard let brief = briefs[id], let rawName = brief.name, !rawName.isEmpty else { return nil }
             // Names arrive as "今天从《…》听起|私人雷达" — split into title/subtitle.
-            let parts = (brief.name ?? "").components(separatedBy: "|")
-            let title = parts.count > 1 ? parts.last! : (brief.name ?? String(localized: "雷达歌单"))
+            let parts = rawName.components(separatedBy: "|")
+            let title = parts.count > 1 ? parts.last! : rawName
             let subtitle = parts.count > 1 ? parts.dropLast().joined(separator: "|") : nil
             return RadarPlaylist(id: id, title: title, subtitle: subtitle, coverURL: brief.coverImgUrl)
         }

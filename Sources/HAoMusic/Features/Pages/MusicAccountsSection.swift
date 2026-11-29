@@ -32,7 +32,9 @@ struct MusicAccountsSection: View {
             .accessibilityIdentifier("musicAccountCards")
             .disabled(manager.isSwitching)
             Menu {
-                ForEach(MusicProvider.allCases) { provider in
+                // Only platforms with a login flow can add an account;
+                // anonymous platforms (Kuwo) are browsed as guests instead.
+                ForEach(MusicProvider.allCases.filter { $0.supports(.login) }) { provider in
                     Button(provider.name) {
                         // Scanning adds the account to the list; the active platform stays as is.
                         presentation.addingProvider = provider
@@ -137,7 +139,8 @@ struct MusicAccountsSection: View {
     }
 
     /// A blank card for a platform with no account: tapping browses it as a guest,
-    /// and its login button adds an account for that platform.
+    /// and its login button adds an account for that platform. Platforms
+    /// without login (Kuwo is anonymous) show no login button.
     private func guestCard(_ provider: MusicProvider) -> some View {
         let isCurrent = manager.isBrowsingAsGuest(provider)
         return VStack(spacing: 8) {
@@ -159,11 +162,13 @@ struct MusicAccountsSection: View {
             .padding(.top, 4)
             Text(isCurrent ? "游客" : "未登录").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
             Text(provider.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            Button("登录") { presentation.addingProvider = provider }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-                .buttonStyle(.borderless)
-                .lineLimit(1)
+            if provider.supports(.login) {
+                Button("登录") { presentation.addingProvider = provider }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .buttonStyle(.borderless)
+                    .lineLimit(1)
+            }
         }
         .padding(.bottom, 4)
         .padding(12)
@@ -183,7 +188,9 @@ struct MusicAccountsSection: View {
                     Task { await perform { try await manager.browseAsGuest(provider) } }
                 }
             }
-            Button("登录\(provider.name)", systemImage: "person.badge.plus") { presentation.addingProvider = provider }
+            if provider.supports(.login) {
+                Button("登录\(provider.name)", systemImage: "person.badge.plus") { presentation.addingProvider = provider }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(isCurrent ? [.isSelected] : [.isButton])

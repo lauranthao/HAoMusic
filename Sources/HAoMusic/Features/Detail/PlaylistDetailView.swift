@@ -253,7 +253,7 @@ struct PlaylistDetailView: View {
             PlaylistDetailHero(
                 coverURL: heroCoverURL,
                 title: isLikedList ? String(localized: "我喜欢的音乐") : detail.name,
-                subtitle: detail.creator?.nickname ?? String(localized: "网易云音乐"),
+                subtitle: creatorName(for: detail),
                 avatarURL: detail.creator?.avatarUrl,
                 metadataText: "\(detail.trackCount) 首歌曲 · \(Formatters.playCount(detail.playCount)) 次播放",
                 showsAvatar: detail.creator != nil
@@ -333,6 +333,15 @@ struct PlaylistDetailView: View {
         }
     }
 
+    /// Creator display name, or nil when the service gives no creator:
+    /// the hero hides the subtitle row instead of inventing one (the old
+    /// fallback claimed every creator-less playlist was "网易云音乐",
+    /// which is wrong on QQ / 酷狗 / 汽水 / 波点).
+    private func creatorName(for detail: PlaylistDetail) -> String? {
+        guard let nickname = detail.creator?.nickname, !nickname.isEmpty else { return nil }
+        return nickname
+    }
+
     private func deletePlaylist() {
         Task {
             do {
@@ -364,11 +373,13 @@ struct PlaylistDetailView: View {
                     .font(.title.weight(.bold))
                     .lineLimit(2)
 
-                if let creator = detail.creator {
+                if let creator = detail.creator, !creator.nickname.isEmpty {
                     HStack(spacing: 6) {
-                        CachedAsyncImage(url: creator.avatarUrl?.resizedImageURL(48), animated: false)
-                            .frame(width: 18, height: 18)
-                            .clipShape(Circle())
+                        if let avatarUrl = creator.avatarUrl {
+                            CachedAsyncImage(url: avatarUrl.resizedImageURL(48), animated: false)
+                                .frame(width: 18, height: 18)
+                                .clipShape(Circle())
+                        }
                         Text(creator.nickname)
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(.secondary)

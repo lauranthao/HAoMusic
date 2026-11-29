@@ -7,11 +7,17 @@ import SwiftUI
 struct PlaylistDetailHero<Actions: View>: View {
     let coverURL: String?
     let title: String
-    let subtitle: String
+    /// Nil/empty hides the subtitle row (and its avatar) instead of
+    /// inventing a creator or a generic type word.
+    let subtitle: String?
     let avatarURL: String?
-    let metadataText: String
+    /// Nil/empty hides the metadata line.
+    let metadataText: String?
     var circularArtwork = false
     var showsAvatar = true
+    /// False hides the artwork entirely (e.g. the logged-out 我的 hero,
+    /// which has no avatar at all and must not show a grey circle).
+    var showsArtwork = true
     /// When set, the subtitle is a tappable link to this destination.
     var subtitleDestination: Destination? = nil
     @ViewBuilder var actions: () -> Actions
@@ -20,9 +26,11 @@ struct PlaylistDetailHero<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            artwork
-                .shadow(color: .black.opacity(0.18), radius: 18, y: 10)
-                .accessibilityHidden(true)
+            if showsArtwork {
+                artwork
+                    .shadow(color: .black.opacity(0.18), radius: 18, y: 10)
+                    .accessibilityHidden(true)
+            }
 
             Text(title)
                 .font(.title2.bold())
@@ -32,43 +40,39 @@ struct PlaylistDetailHero<Actions: View>: View {
                 .padding(.top, 24)
                 .padding(.horizontal, 16)
 
-            HStack(spacing: 8) {
-                if showsAvatar {
-                    Group {
-                        if let avatarURL {
-                            CachedAsyncImage(url: avatarURL.resizedImageURL(80), animated: false)
-                        } else {
-                            Image(systemName: "person.crop.circle.fill")
-                                .resizable()
-                                .foregroundStyle(.secondary)
+            if let subtitle, !subtitle.isEmpty {
+                HStack(spacing: 8) {
+                    if showsAvatar, let avatarURL {
+                        CachedAsyncImage(url: avatarURL.resizedImageURL(80), animated: false)
+                            .frame(width: 24, height: 24)
+                            .clipShape(Circle())
+                            .accessibilityHidden(true)
+                    }
+                    if let subtitleDestination {
+                        NavigationLink(value: subtitleDestination) {
+                            Text(subtitle)
+                                .foregroundStyle(Theme.accent)
                         }
-                    }
-                    .frame(width: 24, height: 24)
-                    .clipShape(Circle())
-                    .accessibilityHidden(true)
-                }
-                if let subtitleDestination {
-                    NavigationLink(value: subtitleDestination) {
+                        .buttonStyle(.plain)
+                    } else {
                         Text(subtitle)
-                            .foregroundStyle(Theme.accent)
                     }
-                    .buttonStyle(.plain)
-                } else {
-                    Text(subtitle)
                 }
-            }
-            .font(.subheadline)
-            .lineLimit(1)
-            .padding(.top, 8)
-            .padding(.horizontal, 16)
-
-            Text(metadataText)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(.subheadline)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
                 .padding(.top, 8)
                 .padding(.horizontal, 16)
+            }
+
+            if let metadataText, !metadataText.isEmpty {
+                Text(metadataText)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 16)
+            }
 
             actions()
                 .padding(.top, 16)

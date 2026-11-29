@@ -173,9 +173,10 @@ struct ArtistDetailView: View {
         PlaylistDetailHero(
             coverURL: artist.picUrl,
             title: artist.name,
-            subtitle: artist.alias.isEmpty ? String(localized: "歌手") : artist.alias.joined(separator: " / "),
+            subtitle: artist.alias.isEmpty ? nil : artist.alias.joined(separator: " / "),
             avatarURL: nil,
-            metadataText: "\(artist.musicSize) 首歌曲 · \(artist.albumSize) 张专辑",
+            metadataText: artist.musicSize == 0 && artist.albumSize == 0
+                ? nil : "\(artist.musicSize) 首歌曲 · \(artist.albumSize) 张专辑",
             circularArtwork: true,
             showsAvatar: false
         ) {

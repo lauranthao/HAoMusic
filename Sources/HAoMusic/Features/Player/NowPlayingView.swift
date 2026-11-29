@@ -2028,13 +2028,19 @@ private struct CompactTrackHeader: View {
 
                         Divider()
 
-                        Button {
-                            Platform.copyToPasteboard(
-                                string: Upstream.songPageURL(id: track.id)?.absoluteString ?? ""
-                            )
-                            ToastCenter.shared.show(String(localized: "链接已复制"))
-                        } label: {
-                            Label("复制链接", systemImage: "link")
+                        // The copied link is a NetEase song page: platform
+                        // tracks carry stable negative ids, for which that
+                        // URL is a dead link, so the entry only appears for
+                        // NetEase ids.
+                        if track.id > 0 {
+                            Button {
+                                Platform.copyToPasteboard(
+                                    string: Upstream.songPageURL(id: track.id)?.absoluteString ?? ""
+                                )
+                                ToastCenter.shared.show(String(localized: "链接已复制"))
+                            } label: {
+                                Label("复制链接", systemImage: "link")
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -2286,10 +2292,12 @@ private struct CompactQueueRow: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)
-                    Text(track.artistNames)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.48))
-                        .lineLimit(1)
+                    if !track.artistNames.isEmpty {
+                        Text(track.artistNames)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.48))
+                            .lineLimit(1)
+                    }
                 }
 
                 Spacer(minLength: 4)
@@ -2302,7 +2310,7 @@ private struct CompactQueueRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(track.name)，\(track.artistNames)")
+        .accessibilityLabel(track.artistNames.isEmpty ? track.name : "\(track.name)，\(track.artistNames)")
     }
 }
 

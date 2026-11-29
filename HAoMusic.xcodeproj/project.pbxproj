@@ -710,6 +710,9 @@
 				F55B39997812162CBD496CD4,
 				9E91CF27652B0542E03713DC,
 				E729DBD05C2BF6EB96325BBD,
+				EE140BA71421B9AF70973854,
+				627273E53E4A1B1320BA1A02,
+				41AB92590637AC82026CA652,
 			);
 			name = Sources;
 			path = Sources;
@@ -1073,6 +1076,12 @@
 		A46BAC88139F0B74182E0D82 = {isa = PBXBuildFile; fileRef = 34B2E663A4829F315EE3CCAA; };
 		D51E4DE5951D3368C2CDC402 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodianCatalog.swift; sourceTree = "<group>"; };
 		D492931A4CA13420D3BBD0AE = {isa = PBXBuildFile; fileRef = D51E4DE5951D3368C2CDC402; };
+		5CCC166278B856C4EECCCAEF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiguMusicAPI.swift; sourceTree = "<group>"; };
+		EEFE8DBA48F5A84EE399AFC1 = {isa = PBXBuildFile; fileRef = 5CCC166278B856C4EECCCAEF; };
+		BCF170A64F8287808B5CEDBC = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BilibiliMusicAPI.swift; sourceTree = "<group>"; };
+		439528EAA9F69614FD457077 = {isa = PBXBuildFile; fileRef = BCF170A64F8287808B5CEDBC; };
+		0D951C95602F417C2D017E07 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KuwoMusicAPI.swift; sourceTree = "<group>"; };
+		FC10D0F9061BFD7105DA2C88 = {isa = PBXBuildFile; fileRef = 0D951C95602F417C2D017E07; };
 		19ADD74EB6F41959BC398590 = {isa = PBXFileReference; lastKnownFileType = folder; name = QishuiVerificationAssets; path = QishuiVerificationAssets; sourceTree = "<group>"; };
 		5D55A28021F09E9D05DBD931 = {isa = PBXBuildFile; fileRef = 19ADD74EB6F41959BC398590; };
 		D72DC7CB54CC07D4F76B48A9 = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdPartyNotices/Coda.md; sourceTree = SOURCE_ROOT; };
@@ -1109,6 +1118,33 @@
 			);
 			name = Bodian;
 			path = Bodian;
+			sourceTree = "<group>";
+		};
+		EE140BA71421B9AF70973854 = {
+			isa = PBXGroup;
+			children = (
+				5CCC166278B856C4EECCCAEF,
+			);
+			name = Migu;
+			path = Migu;
+			sourceTree = "<group>";
+		};
+		627273E53E4A1B1320BA1A02 = {
+			isa = PBXGroup;
+			children = (
+				BCF170A64F8287808B5CEDBC,
+			);
+			name = Bilibili;
+			path = Bilibili;
+			sourceTree = "<group>";
+		};
+		41AB92590637AC82026CA652 = {
+			isa = PBXGroup;
+			children = (
+				0D951C95602F417C2D017E07,
+			);
+			name = Kuwo;
+			path = Kuwo;
 			sourceTree = "<group>";
 		};
 		7A70D71C385290AF96BF1031 = {
@@ -1365,6 +1401,9 @@
 				5842D96ECC5BB0E42B8C25B9,
 				A46BAC88139F0B74182E0D82,
 				D492931A4CA13420D3BBD0AE,
+				EEFE8DBA48F5A84EE399AFC1,
+				439528EAA9F69614FD457077,
+				FC10D0F9061BFD7105DA2C88,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

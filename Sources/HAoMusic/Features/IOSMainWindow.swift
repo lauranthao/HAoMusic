@@ -605,10 +605,12 @@ struct IOSMiniPlayerBar: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
-                Text(player.currentTrack?.artistNames ?? "")
-                    .font(artistFont)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if let artistNames = player.currentTrack?.artistNames, !artistNames.isEmpty {
+                    Text(artistNames)
+                        .font(artistFont)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
@@ -686,7 +688,8 @@ struct IOSLibraryView: View {
                         avatarURL: nil,
                         metadataText: "\(account.userPlaylists.count) 个歌单",
                         circularArtwork: true,
-                        showsAvatar: false
+                        showsAvatar: false,
+                        showsArtwork: profile.avatarUrl != nil
                     ) {
                         profileActions
                     }
@@ -698,7 +701,8 @@ struct IOSLibraryView: View {
                         avatarURL: nil,
                         metadataText: String(localized: "同步我喜欢的音乐、歌单与收藏"),
                         circularArtwork: true,
-                        showsAvatar: false
+                        showsAvatar: false,
+                        showsArtwork: false
                     ) {
                         Button {
                             showLogin = true

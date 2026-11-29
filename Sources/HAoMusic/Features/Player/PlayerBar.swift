@@ -31,7 +31,9 @@ struct PlayerBar: View {
 
     private func songInfoSection(compact: Bool) -> some View {
         HStack(spacing: 10) {
-            artworkButton
+            if player.hasCurrentTrack {
+                artworkButton
+            }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     MarqueeText(
@@ -43,10 +45,14 @@ struct PlayerBar: View {
                         VIPBadge()
                     }
                 }
-                Text(player.currentTrack?.artistNames ?? "HAo Music")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                // No track, no artist line: the old fallback printed the app
+                // name ("HAo Music") as if it were the singer.
+                if let track = player.currentTrack, !track.artistNames.isEmpty {
+                    Text(track.artistNames)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             // Only as wide as the title and artist need, so the like button
             // follows the title however wide the bar is.

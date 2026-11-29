@@ -6,7 +6,7 @@ import CryptoKit
 import Foundation
 
 enum MusicProvider: String, Codable, CaseIterable, Identifiable {
-    case netease, qq, kugou, qishui, bodian
+    case netease, qq, kugou, qishui, bodian, kuwo, bilibili, migu
     var id: String { rawValue }
     var supportsFavoriteChanges: Bool { supports(.favoriteChanges) }
     var supportsDownloads: Bool { supports(.downloads) }
@@ -19,6 +19,9 @@ enum MusicProvider: String, Codable, CaseIterable, Identifiable {
         case .kugou: return "酷狗音乐"
         case .qishui: return "汽水音乐"
         case .bodian: return "波点音乐"
+        case .kuwo: return "酷我音乐"
+        case .bilibili: return "哔哩哔哩"
+        case .migu: return "咪咕音乐"
         }
     }
 }

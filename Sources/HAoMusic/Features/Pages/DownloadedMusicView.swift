@@ -306,7 +306,9 @@ private struct DownloadTaskRow: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(job.track.name).font(.body.weight(.medium)).lineLimit(1)
-                        Text(job.track.artistNames).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if !job.track.artistNames.isEmpty {
+                            Text(job.track.artistNames).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 8)
                     if job.status.canResume {

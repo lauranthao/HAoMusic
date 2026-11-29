@@ -59,7 +59,13 @@ struct DailySongsView: View {
         #if os(iOS)
         plainHeader
         #else
-        bannerHeader
+        // The banner is built from the first track's cover: with no tracks
+        // it would be a grey placeholder block above the empty state.
+        if tracks.isEmpty {
+            plainHeader
+        } else {
+            bannerHeader
+        }
         #endif
     }
 

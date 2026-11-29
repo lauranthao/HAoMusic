@@ -185,12 +185,16 @@ final class ExploreViewModel: ObservableObject {
                 // 酷狗分类每次固定返回 40 个，没有下一页。
                 fresh = try await PlatformMusicAPI.shared.kugouSortedPlaylists(kugouSort!)
             case (_, "排行榜", _): charts = try await MusicAPI.toplists()
+            case (.migu, "全部", _), (.migu, "推荐歌单", _):
+                // Migu has no verified recommended-playlist endpoint and
+                // must never fall through to the NetEase default below.
+                throw MusicProviderError.unsupported
             case (_, "推荐歌单", _): fresh = try await MusicAPI.personalizedPlaylists(limit: 100)
             case (_, "精品歌单", _):
                 let result = try await MusicAPI.highQualityPlaylists(before: requestedBefore)
                 fresh = result.playlists; before = result.lasttime ?? 0; more = result.more ?? false
-            case (.qq, "全部", _), (.bodian, "全部", _):
-                // QQ/波点的“全部”不能 fallback 到网易 topPlaylists（build 2 的教训：切平台后不许再出现网易内容），
+            case (.qq, "全部", _), (.bodian, "全部", _), (.kuwo, "全部", _), (.bilibili, "全部", _):
+                // QQ/波点/酷我/B 站的“全部”不能 fallback 到网易 topPlaylists（build 2 的教训：切平台后不许再出现网易内容），
                 // 走本平台推荐歌单（MusicAPI.personalizedPlaylists 已按平台分发）。
                 fresh = try await MusicAPI.personalizedPlaylists(limit: 100)
             default:
@@ -339,6 +343,13 @@ struct ExploreView: View {
 struct ToplistGrid: View {
     let toplists: [ToplistItem]
 
+    /// "1. 歌名 - 歌手", with whichever half the service left out dropped
+    /// instead of a dangling " - ".
+    private func previewLine(index: Int, preview: ToplistTrackPreview) -> String {
+        let parts = [preview.first, preview.second].filter { !$0.isEmpty }
+        return "\(index + 1). \(parts.joined(separator: " - "))"
+    }
+
     var body: some View {
         LazyVGrid(
             columns: [GridItem(.adaptive(minimum: 300, maximum: 420), spacing: 20)],
@@ -355,12 +366,14 @@ struct ToplistGrid: View {
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                            Text(toplist.updateFrequency ?? "")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.tertiary)
+                            if let frequency = toplist.updateFrequency, !frequency.isEmpty {
+                                Text(frequency)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.tertiary)
+                            }
                             VStack(alignment: .leading, spacing: 3) {
-                                ForEach(Array(toplist.tracks.prefix(3).enumerated()), id: \.offset) { i, preview in
-                                    Text("\(i + 1). \(preview.first) - \(preview.second)")
+                                ForEach(Array(toplist.tracks.prefix(3).enumerated()).filter { !$0.element.first.isEmpty || !$0.element.second.isEmpty }, id: \.offset) { i, preview in
+                                    Text(previewLine(index: i, preview: preview))
                                         .font(.system(size: 11))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -406,6 +419,7 @@ extension MusicProvider {
         case .netease: return ExploreViewModel.categories
         case .qishui: return ["全部", "推荐歌单"]
         case .bodian: return ["全部", "推荐歌单"] + BodianMusicAPI.playlistCategories.map(\.name) + ["排行榜"]
+        case .bilibili: return ["全部", "推荐歌单", "排行榜"]
         case .kugou: return KugouMusicAPI.PlaylistSort.allCases.map(\.title) + ["排行榜"]
         default: return ["全部", "推荐歌单", "排行榜"]
         }
