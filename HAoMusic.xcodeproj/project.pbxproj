@@ -581,6 +581,7 @@
 				EE4BB5B292956CAE0EC39DE9,
 				13F68EA8D22160BDB9C2D1D0,
 				C580E4C73C1587E0D281D436,
+				4A0C494D31CF25FFF59AFFA2,
 			);
 			name = QQ;
 			path = QQ;
@@ -605,6 +606,9 @@
 				46CC781602BF03B4C4F098D2,
 				A16B605BB6A69C8962BC34B7,
 				056AE991D930C6E06D217919,
+				40F5953E1DE0FBD280C60723,
+				99C961AA25D9B7CF95579377,
+				96653325989A9A4A2DD9B7FA,
 			);
 			name = API;
 			path = API;
@@ -703,6 +707,9 @@
 			isa = PBXGroup;
 			children = (
 				12CB7EF42CF5864FA299CEB3,
+				F55B39997812162CBD496CD4,
+				9E91CF27652B0542E03713DC,
+				E729DBD05C2BF6EB96325BBD,
 			);
 			name = Sources;
 			path = Sources;
@@ -747,6 +754,8 @@
 				25D514483482989B7447D485,
 				5C45221C19A3418F576756EA,
 				43E5FDC109E0448C95375FEE,
+				2CA334F3868EA2CA6A3FC9A2,
+				C899DE7D81DF6ABB4F22DFB4,
 			);
 			name = Storage;
 			path = Storage;
@@ -802,6 +811,9 @@
 			isa = PBXGroup;
 			children = (
 				4CDFCF8A13075675D4A96B0C,
+				3E2C709E97B1B05B504ED1D0,
+				F4136D7876AAB423DE70DFAC,
+				18E85A22C3F4EC42D690A395,
 			);
 			name = Home;
 			path = Home;
@@ -830,6 +842,9 @@
 			
 				86CFA1A3BBBE4674D354D660,
 				DF17D59DC8F6062EE2DD98C0,
+				683B96215E00E46DA019FEE0,
+				F61B883F5B3023DEF5A7888A,
+				EB423F83D3C25BDAD329EDE7,
 			);
 			name = Pages;
 			path = Pages;
@@ -993,6 +1008,9 @@
 				EFD9CE84E8C64392A807A47E,
 				B5F91C062848796D4E55AC1F,
 				D2AA0D2A878F408CAF4A5762,
+				19ADD74EB6F41959BC398590,
+				D72DC7CB54CC07D4F76B48A9,
+				3922327E98D4084CBB2427FF,
 			);
 			name = Resources;
 			path = Resources;
@@ -1015,6 +1033,84 @@
 		};
 		518DA81DB9B99529C0C0AEBE = {isa = PBXGroup; children = (44D2CCE54A66785CB310A187, 2F3A6B1E78F896718625FF06,); sourceTree = "<group>"; };
 		2F3A6B1E78F896718625FF06 = {isa = PBXGroup; children = (D158EB2F11B83701EF3B5B87,); name = Products; sourceTree = "<group>"; };
+		2CA334F3868EA2CA6A3FC9A2 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicProvider.swift; sourceTree = "<group>"; };
+		B057CC29FD427704527BA1FE = {isa = PBXBuildFile; fileRef = 2CA334F3868EA2CA6A3FC9A2; };
+		C899DE7D81DF6ABB4F22DFB4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicAccountManager.swift; sourceTree = "<group>"; };
+		63C91B6A21483F603C53A39E = {isa = PBXBuildFile; fileRef = C899DE7D81DF6ABB4F22DFB4; };
+		40F5953E1DE0FBD280C60723 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeDiscovery.swift; sourceTree = "<group>"; };
+		1E05C69A2E919EC634DED194 = {isa = PBXBuildFile; fileRef = 40F5953E1DE0FBD280C60723; };
+		99C961AA25D9B7CF95579377 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicServiceCatalog.swift; sourceTree = "<group>"; };
+		B2DFD91FFF23A2822FBF21EF = {isa = PBXBuildFile; fileRef = 99C961AA25D9B7CF95579377; };
+		96653325989A9A4A2DD9B7FA = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformMusicAPI.swift; sourceTree = "<group>"; };
+		DF7D324D4F9204C8480EBF76 = {isa = PBXBuildFile; fileRef = 96653325989A9A4A2DD9B7FA; };
+		3E2C709E97B1B05B504ED1D0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeDiscoveryModel.swift; sourceTree = "<group>"; };
+		F0840269A03B8B12DF77B37B = {isa = PBXBuildFile; fileRef = 3E2C709E97B1B05B504ED1D0; };
+		F4136D7876AAB423DE70DFAC = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeDiscoverySections.swift; sourceTree = "<group>"; };
+		701953C7F1F10C299B246F2A = {isa = PBXBuildFile; fileRef = F4136D7876AAB423DE70DFAC; };
+		18E85A22C3F4EC42D690A395 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QishuiHomeView.swift; sourceTree = "<group>"; };
+		51027C19DAB4AB79B72B5131 = {isa = PBXBuildFile; fileRef = 18E85A22C3F4EC42D690A395; };
+		683B96215E00E46DA019FEE0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatformLoginSheet.swift; sourceTree = "<group>"; };
+		2A6206562B87F3BCB269588E = {isa = PBXBuildFile; fileRef = 683B96215E00E46DA019FEE0; };
+		F61B883F5B3023DEF5A7888A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicAccountsSection.swift; sourceTree = "<group>"; };
+		03D7BAD705BE45AE74833F0A = {isa = PBXBuildFile; fileRef = F61B883F5B3023DEF5A7888A; };
+		EB423F83D3C25BDAD329EDE7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QishuiSecurityVerificationView.swift; sourceTree = "<group>"; };
+		82569A360CA7CF81993C4E79 = {isa = PBXBuildFile; fileRef = EB423F83D3C25BDAD329EDE7; };
+		1BCCA6E202F933BAA813DB36 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KugouMusicAuth.swift; sourceTree = "<group>"; };
+		3E52453137A343DEC39C8867 = {isa = PBXBuildFile; fileRef = 1BCCA6E202F933BAA813DB36; };
+		3F84534F5BD8D3F4538A033A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KugouMusicAPI.swift; sourceTree = "<group>"; };
+		4D237AD9B08BB639B9361404 = {isa = PBXBuildFile; fileRef = 3F84534F5BD8D3F4538A033A; };
+		F2BD13528D79614F8F415C2F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QishuiMusicAPI.swift; sourceTree = "<group>"; };
+		EE68DE9A5F6EB853C3AE22E5 = {isa = PBXBuildFile; fileRef = F2BD13528D79614F8F415C2F; };
+		44DB0F1962781B12E299E0CD = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QishuiPassportSession.swift; sourceTree = "<group>"; };
+		AC97A4119F910EEE4E3AD835 = {isa = PBXBuildFile; fileRef = 44DB0F1962781B12E299E0CD; };
+		8237829A369ED73FE7684D76 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QishuiListeningScenes.swift; sourceTree = "<group>"; };
+		90FDE0C9F776DD8573CE2683 = {isa = PBXBuildFile; fileRef = 8237829A369ED73FE7684D76; };
+		A7F0741AF772DE09ECB34E30 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QishuiPlayback.swift; sourceTree = "<group>"; };
+		1E67FCEF65D11CF7E8C530FA = {isa = PBXBuildFile; fileRef = A7F0741AF772DE09ECB34E30; };
+		4A0C494D31CF25FFF59AFFA2 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QQMusicAdditionalLogin.swift; sourceTree = "<group>"; };
+		5842D96ECC5BB0E42B8C25B9 = {isa = PBXBuildFile; fileRef = 4A0C494D31CF25FFF59AFFA2; };
+		34B2E663A4829F315EE3CCAA = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodianMusicAPI.swift; sourceTree = "<group>"; };
+		A46BAC88139F0B74182E0D82 = {isa = PBXBuildFile; fileRef = 34B2E663A4829F315EE3CCAA; };
+		D51E4DE5951D3368C2CDC402 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodianCatalog.swift; sourceTree = "<group>"; };
+		D492931A4CA13420D3BBD0AE = {isa = PBXBuildFile; fileRef = D51E4DE5951D3368C2CDC402; };
+		19ADD74EB6F41959BC398590 = {isa = PBXFileReference; lastKnownFileType = folder; name = QishuiVerificationAssets; path = QishuiVerificationAssets; sourceTree = "<group>"; };
+		5D55A28021F09E9D05DBD931 = {isa = PBXBuildFile; fileRef = 19ADD74EB6F41959BC398590; };
+		D72DC7CB54CC07D4F76B48A9 = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdPartyNotices/Coda.md; sourceTree = SOURCE_ROOT; };
+		67F96E48A20A3159940B9D3B = {isa = PBXBuildFile; fileRef = D72DC7CB54CC07D4F76B48A9; };
+		3922327E98D4084CBB2427FF = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdPartyNotices/Bodian.md; sourceTree = SOURCE_ROOT; };
+		39BB671AB77398FD80587CCE = {isa = PBXBuildFile; fileRef = 3922327E98D4084CBB2427FF; };
+		F55B39997812162CBD496CD4 = {
+			isa = PBXGroup;
+			children = (
+				1BCCA6E202F933BAA813DB36,
+				3F84534F5BD8D3F4538A033A,
+			);
+			name = Kugou;
+			path = Kugou;
+			sourceTree = "<group>";
+		};
+		9E91CF27652B0542E03713DC = {
+			isa = PBXGroup;
+			children = (
+				F2BD13528D79614F8F415C2F,
+				44DB0F1962781B12E299E0CD,
+				8237829A369ED73FE7684D76,
+				A7F0741AF772DE09ECB34E30,
+			);
+			name = Qishui;
+			path = Qishui;
+			sourceTree = "<group>";
+		};
+		E729DBD05C2BF6EB96325BBD = {
+			isa = PBXGroup;
+			children = (
+				34B2E663A4829F315EE3CCAA,
+				D51E4DE5951D3368C2CDC402,
+			);
+			name = Bodian;
+			path = Bodian;
+			sourceTree = "<group>";
+		};
 		7A70D71C385290AF96BF1031 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -1249,6 +1345,26 @@
 				9878B45139D58766FFE2D873,
 				94EB18D71C13D55D3FAF6D81,
 				2FF52E00C6BB4D6596852EDE,
+				B057CC29FD427704527BA1FE,
+				63C91B6A21483F603C53A39E,
+				1E05C69A2E919EC634DED194,
+				B2DFD91FFF23A2822FBF21EF,
+				DF7D324D4F9204C8480EBF76,
+				F0840269A03B8B12DF77B37B,
+				701953C7F1F10C299B246F2A,
+				51027C19DAB4AB79B72B5131,
+				2A6206562B87F3BCB269588E,
+				03D7BAD705BE45AE74833F0A,
+				82569A360CA7CF81993C4E79,
+				3E52453137A343DEC39C8867,
+				4D237AD9B08BB639B9361404,
+				EE68DE9A5F6EB853C3AE22E5,
+				AC97A4119F910EEE4E3AD835,
+				90FDE0C9F776DD8573CE2683,
+				1E67FCEF65D11CF7E8C530FA,
+				5842D96ECC5BB0E42B8C25B9,
+				A46BAC88139F0B74182E0D82,
+				D492931A4CA13420D3BBD0AE,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1269,6 +1385,9 @@
 				68D5C42009DE4B829F8F18F0,
 				8B5D1FE857167BAF1E318164,
 				4F1E08B66E8C47C7B0327D40,
+				5D55A28021F09E9D05DBD931,
+				67F96E48A20A3159940B9D3B,
+				39BB671AB77398FD80587CCE,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

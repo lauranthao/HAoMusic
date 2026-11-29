@@ -30,7 +30,10 @@ final class PlaylistContent: ObservableObject {
     init(playlistID: Int,
          snapshots: PlaylistSnapshotStore? = .shared,
          accountScope: @escaping @MainActor () -> String? = { AccountStore.shared.offlineScope },
-         detailLoader: @escaping (Int) async throws -> MusicAPI.PlaylistDetailResponse = { try await MusicAPI.playlistDetail(id: $0) },
+         detailLoader: @escaping (Int) async throws -> MusicAPI.PlaylistDetailResponse = { id in
+             if id < 0 { return try await PlatformMusicAPI.shared.playlistDetail(id: id) }
+             return try await MusicAPI.playlistDetail(id: id)
+         },
          tracksLoader: @escaping ([Int]) async throws -> MusicAPI.SongDetailResponse = { try await MusicAPI.songDetails(ids: $0) }) {
         self.playlistID = playlistID
         self.detailLoader = detailLoader

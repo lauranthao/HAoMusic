@@ -114,7 +114,7 @@ public struct IOSMainWindow: View {
                 .environment(\.openDestination, openDestination)
             }
             .sheet(isPresented: $showLogin) {
-                LoginSheet()
+                AccountLoginSheet(provider: account.provider)
                     .environmentObject(account)
                     .environmentObject(toasts)
             }
@@ -426,7 +426,7 @@ private struct NowPlayingLoginPresenter: ViewModifier {
         content
             .environment(\.openLogin, { showLogin = true })
             .sheet(isPresented: $showLogin) {
-                LoginSheet()
+                AccountLoginSheet(provider: account.provider)
                     .environmentObject(account)
             }
     }
@@ -682,7 +682,7 @@ struct IOSLibraryView: View {
                     PlaylistDetailHero(
                         coverURL: profile.avatarUrl,
                         title: profile.nickname,
-                        subtitle: String(localized: "网易云音乐"),
+                        subtitle: account.provider.name,
                         avatarURL: nil,
                         metadataText: "\(account.userPlaylists.count) 个歌单",
                         circularArtwork: true,
@@ -694,7 +694,7 @@ struct IOSLibraryView: View {
                     PlaylistDetailHero(
                         coverURL: nil,
                         title: String(localized: "我的"),
-                        subtitle: String(localized: "登录网易云音乐"),
+                        subtitle: "登录\(account.provider.name)",
                         avatarURL: nil,
                         metadataText: String(localized: "同步我喜欢的音乐、歌单与收藏"),
                         circularArtwork: true,
@@ -703,7 +703,7 @@ struct IOSLibraryView: View {
                         Button {
                             showLogin = true
                         } label: {
-                            Text("登录网易云音乐")
+                            Text("登录\(account.provider.name)")
                                 .font(.system(size: 15, weight: .semibold))
                                 .frame(minWidth: 116, maxWidth: .infinity)
                                 .frame(height: 56)
@@ -843,6 +843,9 @@ struct IOSLibraryView: View {
                 }
                 Button { openDestination(.daily) } label: {
                     Label("每日推荐", systemImage: "calendar")
+                }
+                Button { presentSettingsSheet() } label: {
+                    Label("账号管理", systemImage: "person.crop.circle")
                 }
                 if account.isLoggedIn {
                     Button(role: .destructive) {

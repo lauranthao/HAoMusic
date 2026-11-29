@@ -56,6 +56,7 @@ struct SettingsView: View {
     @Environment(\.openDestination) private var openDestination
     @State private var showsDisclaimer = false
     @StateObject private var customSources = CustomSourceStore.shared
+    @StateObject private var accountsPresentation = MusicAccountsPresentation()
     #if os(macOS)
     @AppStorage(SettingsManager.Keys.menuBarPlayer) private var showMenuBarPlayer = false
     @State private var navigationPath: [SettingsPage] = []
@@ -252,6 +253,8 @@ struct SettingsView: View {
 
             SyncSettingsSection()
 
+            MusicAccountsSection(presentation: accountsPresentation)
+
             Section("账号") {
                 if let profile = account.profile {
                     LabeledContent("当前账号", value: profile.nickname)
@@ -273,6 +276,7 @@ struct SettingsView: View {
             )
         }
         .formStyle(.grouped)
+        .modifier(MusicAccountsPresenter(presentation: accountsPresentation))
         .sheet(isPresented: $showsDisclaimer) { DisclaimerView() }
         #if os(macOS)
         .navigationDestination(for: SettingsPage.self) { page in

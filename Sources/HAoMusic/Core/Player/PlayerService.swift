@@ -174,6 +174,9 @@ final class PlayerService: ObservableObject {
 
     @Published private(set) var isFMMode = false
     @Published private(set) var fmUpcoming: [Track] = []
+    /// The Qishui scene feed being walked by FM; nil when FM is NetEase
+    /// 私人漫游 or not running. Cleared by any explicit play() / startFM().
+    private var qishuiFeedState: QishuiFeedState?
     /// Where playback was most recently started from, newest first —
     /// surfaced as "Recently Played" in the Dock menu.
     @Published private(set) var recentContexts: [PlayContext] = []
@@ -473,6 +476,7 @@ final class PlayerService: ObservableObject {
         guard !tracks.isEmpty else { return }
         if let context { recordRecent(context) }
         isFMMode = false
+        qishuiFeedState = nil
         queue = tracks
         self.source = source
         playNextList.removeAll()
@@ -808,6 +812,8 @@ final class PlayerService: ObservableObject {
 
     func startFM() {
         guard !isFMMode || !isPlaying else { return }
+        if MusicProviderContext.shared.current == .qq { PlatformMusicAPI.shared.resetQQFM() }
+        qishuiFeedState = nil
         recordRecent(.fm)
         isFMMode = true
         queueOrder = .listed
@@ -820,6 +826,30 @@ final class PlayerService: ObservableObject {
         currentIndex = -1
         source = .none
         Task { await fmAdvance() }
+    }
+
+    /// Starts a Qishui listening scene: the first feed page plays as a
+    /// queue, and FM keeps pulling the next pages as the queue drains.
+    func playQishuiScene(_ scene: QishuiListeningScene) {
+        guard MusicProviderContext.shared.current == .qishui else { return }
+        pause()
+        let state = QishuiMusicAPI.shared.feedState(.scene(scene))
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let page = try await QishuiMusicAPI.shared.feedPage(state)
+                guard !page.songs.isEmpty else {
+                    ToastCenter.shared.show(String(localized: "此场景暂无推荐歌曲"))
+                    return
+                }
+                let tracks = try PlatformMusicAPI.shared.tracks(page.songs)
+                self.play(tracks: tracks, source: .none)
+                self.qishuiFeedState = page.state
+                self.isFMMode = true
+            } catch {
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+        }
     }
 
     func fmNext() {
@@ -841,16 +871,29 @@ final class PlayerService: ObservableObject {
             return
         }
         if fmUpcoming.isEmpty {
-            for attempt in 0..<3 {
-                if let tracks = try? await MusicAPI.personalFM(), !tracks.isEmpty {
-                    fmUpcoming = tracks
-                    break
+            if qishuiFeedState != nil {
+                // Qishui scene feed continues page by page.
+                if let page = try? await QishuiMusicAPI.shared.feedPage(qishuiFeedState!) {
+                    qishuiFeedState = page.state
+                    fmUpcoming = (try? PlatformMusicAPI.shared.tracks(page.songs)) ?? []
                 }
-                if attempt == 2 {
-                    ToastCenter.shared.show(String(localized: "获取私人漫游数据失败"))
+                if fmUpcoming.isEmpty {
+                    qishuiFeedState = nil
+                    ToastCenter.shared.show(String(localized: "此场景暂无更多推荐"))
                     return
                 }
-                try? await Task.sleep(for: .seconds(1))
+            } else {
+                for attempt in 0..<3 {
+                    if let tracks = try? await fetchFMTracks(), !tracks.isEmpty {
+                        fmUpcoming = tracks
+                        break
+                    }
+                    if attempt == 2 {
+                        ToastCenter.shared.show(String(localized: "获取私人漫游数据失败"))
+                        return
+                    }
+                    try? await Task.sleep(for: .seconds(1))
+                }
             }
         }
         guard !fmUpcoming.isEmpty else { return }
@@ -858,10 +901,23 @@ final class PlayerService: ObservableObject {
         pendingAutoAdvance = true
         startPlaying(track)
         if fmUpcoming.count < 1 {
-            if let more = try? await MusicAPI.personalFM() {
+            if qishuiFeedState != nil {
+                if let page = try? await QishuiMusicAPI.shared.feedPage(qishuiFeedState!) {
+                    qishuiFeedState = page.state
+                    fmUpcoming.append(contentsOf: (try? PlatformMusicAPI.shared.tracks(page.songs)) ?? [])
+                }
+            } else if let more = try? await fetchFMTracks() {
                 fmUpcoming.append(contentsOf: more)
             }
         }
+    }
+
+    /// FM feed per provider: NetEase 私人漫游, QQ 雷达 / 猜你喜欢,
+    /// KuGou 私人 FM, Bodian 推荐. Qishui scenes run through the feed
+    /// state in fmAdvance instead of this helper.
+    private func fetchFMTracks() async throws -> [Track] {
+        if MusicProviderContext.shared.current == .netease { return try await MusicAPI.personalFM() }
+        return try await PlatformMusicAPI.shared.personalFM()
     }
 
     // MARK: - Advancing
@@ -1079,6 +1135,21 @@ final class PlayerService: ObservableObject {
                 key: EngineAudioCache.Key(trackID: track.id, level: quality, source: "unblock:QQ 音乐", fileExtension: ext),
                 level: nil,
                 unblockSource: "QQ 音乐",
+                isTrial: false,
+                durationMS: track.durationMS > 0 ? track.durationMS : nil)
+        }
+        // A KuGou / Qishui / Bodian track plays straight from its own
+        // service, like the QQ branch above. Failure falls through to the
+        // normal chain, which may still find the song on another source.
+        if let song = track.platformSong, song.source != .qq, song.source != .netease,
+           let data = try? await PlatformMusicAPI.shared.songURLs(ids: [track.id], level: quality).first,
+           let urlString = data?.url ?? "", !urlString.isEmpty, let url = URL(string: urlString) {
+            let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
+            return ResolvedSource(
+                url: url,
+                key: EngineAudioCache.Key(trackID: track.id, level: quality, source: "unblock:\(song.source.name)", fileExtension: ext),
+                level: nil,
+                unblockSource: song.source.name,
                 isTrial: false,
                 durationMS: track.durationMS > 0 ? track.durationMS : nil)
         }
@@ -2760,6 +2831,15 @@ final class PlayerService: ObservableObject {
             if let scope { await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: response, scope: scope) }
             return
         }
+        // KuGou / Qishui / Bodian tracks have no NetEase lyrics page either.
+        if let song = track.platformSong, song.source != .qq, song.source != .netease,
+           let response = try? await PlatformMusicAPI.shared.lyric(id: track.id),
+           let raw = response.lrc?.lyric ?? "", !raw.isEmpty {
+            guard !Task.isCancelled, generation == resolveGeneration else { return }
+            applyLyrics(response)
+            if let scope { await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: response, scope: scope) }
+            return
+        }
         let response = try? await MusicAPI.lyric(id: track.id)
         guard !Task.isCancelled, generation == resolveGeneration, let response else { return }
         applyLyrics(response)
@@ -3838,6 +3918,10 @@ final class PlayerService: ObservableObject {
             let tracks = try await MusicAPI.intelligenceList(songID: seed, playlistID: liked.id)
             return (tracks, .playlist(liked.id))
         case .playlist:
+            if context.id < 0 {
+                return (try await PlatformMusicAPI.shared.playlistDetail(id: context.id).playlist.tracks,
+                        .playlist(context.id))
+            }
             let response = try await MusicAPI.playlistDetail(id: context.id)
             var tracks = response.playlist.tracks
             // /v6/playlist/detail only carries the first page of tracks.
@@ -3906,6 +3990,22 @@ final class PlayerService: ObservableObject {
         prefetchTask?.work.cancel()
         prefetchTask = nil
         gaplessPrefetchDeferred = false
+    }
+
+    /// Full reset on account switch / logout: the old account's queue,
+    /// progress and lyrics must not leak into the new one.
+    func resetForMusicAccountChange() {
+        suspendForAccountChange()
+        qishuiFeedState = nil
+        queue = []; shuffledQueue = []; autoMixQueue = []; playNextList = []
+        currentTrack = nil; currentIndex = -1
+        recentContexts = []; source = .none; fmUpcoming = []
+        progress = 0; duration = 0
+        isPlaying = false; isBuffering = false; isFMMode = false
+        showNowPlaying = false
+        lyrics = nil
+        persistState()
+        NowPlayingManager.shared.clear()
     }
 
     private func persistState() {

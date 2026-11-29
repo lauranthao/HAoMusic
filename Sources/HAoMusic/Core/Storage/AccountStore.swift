@@ -6,6 +6,8 @@ import Foundation
 final class AccountStore: ObservableObject {
     static let shared = AccountStore()
 
+    @Published private(set) var provider = MusicProviderContext.shared.current
+    @Published private(set) var sessionRevision = UUID()
     @Published var profile: UserProfile?
     @Published var likedTrackIDs: Set<Int> = []
     @Published var userPlaylists: [PlaylistSummary] = []
@@ -13,40 +15,69 @@ final class AccountStore: ObservableObject {
     @Published var likedArtists: [ArtistSummary] = []
     @Published var isBootstrapped = false
 
-    var isLoggedIn: Bool { MusicClient.shared.isLoggedIn && profile != nil }
-    var hasAuthCookie: Bool { MusicClient.shared.isLoggedIn }
+    var isLoggedIn: Bool { hasAuthCookie && profile != nil }
+    private var currentAuthenticationFingerprint: String? {
+        if provider == .netease { return MusicClient.shared.authenticationFingerprint }
+        guard hasAuthCookie else { return nil }
+        return "\(provider.rawValue):\(MusicProviderContext.shared.ticket)"
+    }
+    var hasAuthCookie: Bool {
+        switch provider {
+        case .netease: return MusicClient.shared.isLoggedIn
+        case .qq: return QQMusicAuth.shared.isLoggedIn
+        case .qishui: return QishuiMusicAPI.shared.isLoggedIn
+        case .bodian: return BodianMusicAPI.shared.isLoggedIn
+        case .kugou: return KugouMusicAuth.shared.isLoggedIn
+        }
+    }
     var authenticatedAccountID: Int? {
-        guard isLoggedIn, profileBinding == MusicClient.shared.authenticationFingerprint else { return nil }
+        guard provider == .netease, isLoggedIn, profileBinding == currentAuthenticationFingerprint else { return nil }
         return profile?.userId
     }
     var vipType: Int { profile?.vipType ?? 0 }
-    var offlineScope: String? {
-        guard hasAuthCookie else { return "guest" }
-        guard profileBinding == MusicClient.shared.authenticationFingerprint else { return nil }
-        return profile.map { Upstream.accountScope(userID: $0.userId) }
+    var displayUserID: String {
+        switch provider {
+        case .netease: return profile.map { String($0.userId) } ?? ""
+        case .qq: return QQMusicAuth.shared.uin
+        case .qishui: return QishuiMusicAPI.shared.userID
+        case .bodian: return BodianMusicAPI.shared.userID
+        case .kugou: return KugouMusicAuth.shared.userId
+        }
     }
+    var offlineScope: String? {
+        guard hasAuthCookie else { return provider == .netease ? "guest" : "\(provider.rawValue):guest" }
+        guard profileBinding == currentAuthenticationFingerprint else { return nil }
+        return profile.map { "\(provider.rawValue):\($0.userId)" }
+    }
+    private var mutationRevision = 0
+    private var pendingLikes = 0
+    private var pendingPlatformLikes: [Int: UUID] = [:]
     private var profileBinding: String?
     private var bootstrapGeneration = 0
     private var playlistSyncTask: Task<Void, Never>?
     private var playlistSyncID = UUID()
     private var networkObserver: AnyCancellable?
+    private var qqRenewalTask: Task<Void, Never>?
 
     var likedSongsPlaylist: PlaylistSummary? {
-        userPlaylists.first(where: \.isLikedSongsList) ?? userPlaylists.first
+        if provider != .netease { return userPlaylists.first(where: \.isLikedSongsList) }
+        return userPlaylists.first(where: \.isLikedSongsList) ?? userPlaylists.first
     }
 
     var createdPlaylists: [PlaylistSummary] {
+        if provider == .qishui { return userPlaylists.filter { !$0.isLikedSongsList && !$0.subscribed } }
         guard let uid = profile?.userId else { return [] }
         return userPlaylists.filter { $0.creator?.userId == uid && !$0.isLikedSongsList }
     }
 
     var subscribedPlaylists: [PlaylistSummary] {
+        if provider == .qishui { return userPlaylists.filter(\.subscribed) }
         guard let uid = profile?.userId else { return [] }
         return userPlaylists.filter { $0.creator?.userId != uid }
     }
 
     private init() {
-        if let snapshot = AccountSnapshotStorage.shared.load(fingerprint: MusicClient.shared.authenticationFingerprint) {
+        if provider == .netease, let snapshot = AccountSnapshotStorage.shared.load(fingerprint: MusicClient.shared.authenticationFingerprint) {
             profile = snapshot.profile
             likedTrackIDs = snapshot.likedTrackIDs
             userPlaylists = snapshot.playlists
@@ -54,9 +85,26 @@ final class AccountStore: ObservableObject {
         }
     }
 
+    func changeProvider(_ value: MusicProvider) async {
+        bootstrapGeneration += 1
+        cancelPlaylistSync()
+        qqRenewalTask?.cancel()
+        qqRenewalTask = nil
+        provider = value
+        sessionRevision = UUID()
+        pendingPlatformLikes = [:]
+        profileBinding = nil
+        profile = nil
+        likedTrackIDs = []; userPlaylists = []; likedAlbums = []; likedArtists = []
+        PlayerService.shared.activateAccount(scope: offlineScope)
+        DownloadManager.shared.activate(accountScope: offlineScope)
+        await bootstrap()
+    }
+
     /// Called at launch and after login succeeds.
     func bootstrap() async {
         observeLibraryNetwork()
+        if provider != .netease { await bootstrapPlatform(); return }
         bootstrapGeneration += 1
         let generation = bootstrapGeneration
         defer { if generation == bootstrapGeneration { isBootstrapped = true } }
@@ -73,10 +121,100 @@ final class AccountStore: ObservableObject {
         } catch {
             return
         }
+        try? MusicAccountManager.shared.rememberCurrent()
         await refreshLibrary()
     }
 
+    private func bootstrapPlatform() async {
+        bootstrapGeneration += 1
+        let generation = bootstrapGeneration
+        defer { if generation == bootstrapGeneration { isBootstrapped = true } }
+        guard hasAuthCookie else { applyProfile(nil, binding: nil); return }
+        if provider == .qq {
+            await QQMusicAuth.shared.refreshCredentialIfNeeded()
+            guard generation == bootstrapGeneration, provider == .qq, hasAuthCookie else { return }
+            scheduleQQCredentialRenewal()
+        }
+        guard let cached = platformProfile(), generation == bootstrapGeneration else { return }
+        applyProfile(cached, binding: currentAuthenticationFingerprint)
+        try? MusicAccountManager.shared.rememberCurrent()
+        if provider == .qq || provider == .qishui {
+            // 先用缓存资料显示，再向平台拉取真实昵称和头像
+            let active = provider
+            if active == .qq { await QQMusicAuth.shared.fetchProfile() } else { await QishuiMusicAPI.shared.refreshProfile() }
+            guard generation == bootstrapGeneration, provider == active, hasAuthCookie else { return }
+            if let refreshed = platformProfile(), refreshed != cached {
+                applyProfile(refreshed, binding: currentAuthenticationFingerprint)
+                try? MusicAccountManager.shared.rememberCurrent()
+            }
+        }
+        await refreshPlatformLibrary()
+        if generation == bootstrapGeneration, provider.supports(.collectionArtists) { await refreshSublists() }
+    }
+
+    /// Keeps the active QQ login alive: renews musickey ahead of expiry while the app runs.
+    /// The sleep uses the continuous clock, so a check overdue after system sleep or app
+    /// suspension fires as soon as the app runs again.
+    private func scheduleQQCredentialRenewal() {
+        qqRenewalTask?.cancel()
+        qqRenewalTask = Task { [weak self] in
+            let auth = QQMusicAuth.shared
+            while !Task.isCancelled, let delay = auth.nextRenewalCheckDelay() {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self, self.provider == .qq, auth.isLoggedIn else { return }
+                if await auth.refreshCredentialIfNeeded(), self.provider == .qq {
+                    try? MusicAccountManager.shared.rememberCurrent()
+                }
+            }
+        }
+    }
+
+    private func platformProfile() -> UserProfile? {
+        let userID: String, nickname: String, avatar: String?
+        switch provider {
+        case .qishui: (userID, nickname, avatar) = (QishuiMusicAPI.shared.userID, QishuiMusicAPI.shared.nickname, QishuiMusicAPI.shared.credentials["avatar"])
+        case .bodian: (userID, nickname, avatar) = (BodianMusicAPI.shared.userID, BodianMusicAPI.shared.nickname, BodianMusicAPI.shared.avatarURL)
+        case .qq: (userID, nickname, avatar) = (QQMusicAuth.shared.uin, QQMusicAuth.shared.nickname, QQMusicAuth.shared.exportedCredentials["logo"])
+        case .kugou, .netease: (userID, nickname, avatar) = (KugouMusicAuth.shared.userId, KugouMusicAuth.shared.nickname, KugouMusicAuth.shared.avatarURL?.absoluteString)
+        }
+        let vip = provider == .kugou ? KugouMusicAuth.shared.vipType : 0
+        let id = PlatformMusicAPI.identifier(provider: provider, kind: "account", value: userID)
+        var object: [String: Any] = ["userId": id, "nickname": nickname.isEmpty ? "\(provider.name)用户 \(userID)" : nickname, "vipType": vip]
+        object["avatarUrl"] = avatar
+        return try? PlatformMusicAPI.decode(UserProfile.self, object)
+    }
+
+    private func refreshPlatformLibrary() async {
+        guard isLoggedIn else { return }
+        let mutation = mutationRevision
+        let ticket = MusicProviderContext.shared.ticket
+        do {
+            let playlists = try await PlatformMusicAPI.shared.userPlaylists()
+            try MusicProviderContext.shared.check(ticket)
+            userPlaylists = playlists
+            if provider == .qq {
+                let favorites = try await PlatformMusicAPI.shared.favorites()
+                try MusicProviderContext.shared.check(ticket)
+                guard mutation == mutationRevision, pendingPlatformLikes.isEmpty else { return }
+                likedTrackIDs = Set(favorites.map(\.id))
+            } else if let liked = playlists.first(where: \.isLikedSongsList) {
+                let favorites = try await PlatformMusicAPI.shared.playlistDetail(id: liked.id).playlist.tracks
+                try MusicProviderContext.shared.check(ticket)
+                guard mutation == mutationRevision,
+                      (provider != .qishui && provider != .bodian) || pendingPlatformLikes.isEmpty else { return }
+                likedTrackIDs = Set(favorites.map(\.id))
+            } else if provider == .qishui {
+                guard mutation == mutationRevision, pendingPlatformLikes.isEmpty else { return }
+                likedTrackIDs = []
+            }
+            if provider == .qishui || provider == .qq || provider == .bodian { NowPlayingManager.shared.refreshLikeState() }
+            syncPlaylistContents()
+        } catch is CancellationError { return }
+        catch { /* Library keeps its previous content; retry on next refresh. */ }
+    }
+
     func refreshLibrary() async {
+        if provider != .netease { await refreshPlatformLibrary(); return }
         guard let uid = profile?.userId else { return }
         async let playlists = try? MusicAPI.userPlaylists(uid: uid)
         async let liked = try? MusicAPI.likedTrackIDs(uid: uid)
@@ -126,13 +264,23 @@ final class AccountStore: ObservableObject {
     }
 
     func refreshSublists() async {
+        // 汽水收藏的专辑/歌手接口这版未移植，栏目清空。
+        guard provider != .qishui, isLoggedIn else { likedAlbums = []; likedArtists = []; return }
         let scope = offlineScope
-        async let albums = try? MusicAPI.likedAlbums()
-        async let artists = try? MusicAPI.likedArtists()
-        let (fetchedAlbums, fetchedArtists) = await (albums, artists)
+        let albums: [AlbumSummary]?
+        let artists: [ArtistSummary]?
+        if provider == .netease {
+            async let fetchedAlbums = try? MusicAPI.likedAlbums()
+            async let fetchedArtists = try? MusicAPI.likedArtists()
+            (albums, artists) = await (fetchedAlbums, fetchedArtists)
+        } else {
+            async let fetchedAlbums = try? PlatformMusicAPI.shared.collectionAlbums()
+            async let fetchedArtists = try? PlatformMusicAPI.shared.collectionArtists()
+            (albums, artists) = await (fetchedAlbums, fetchedArtists)
+        }
         guard scope == offlineScope else { return }
-        likedAlbums = fetchedAlbums ?? likedAlbums
-        likedArtists = fetchedArtists ?? likedArtists
+        likedAlbums = albums ?? likedAlbums
+        likedArtists = artists ?? likedArtists
     }
 
     func isLiked(_ trackID: Int) -> Bool {
@@ -140,22 +288,40 @@ final class AccountStore: ObservableObject {
     }
 
     func toggleLike(trackID: Int) async {
+        guard provider.supportsFavoriteChanges else { return }
         guard isLoggedIn else {
             ToastCenter.shared.show(String(localized: "登录后即可收藏歌曲"))
             return
+        }
+        let serialize = provider == .qishui || provider == .qq || provider == .bodian
+        let session = sessionRevision
+        if serialize {
+            guard pendingPlatformLikes[trackID] == nil else { return }
+            pendingPlatformLikes[trackID] = session
+        }
+        mutationRevision += 1
+        pendingLikes += 1
+        defer {
+            if serialize, pendingPlatformLikes[trackID] == session { pendingPlatformLikes[trackID] = nil }
+            pendingLikes -= 1
+            mutationRevision += 1
         }
         let like = !likedTrackIDs.contains(trackID)
         let scope = offlineScope
         // Optimistic update
         if like { likedTrackIDs.insert(trackID) } else { likedTrackIDs.remove(trackID) }
         do {
-            try await MusicAPI.likeTrack(id: trackID, like: like)
+            if provider == .netease {
+                try await MusicAPI.likeTrack(id: trackID, like: like)
+            } else {
+                try await PlatformMusicAPI.shared.like(id: trackID, liked: like)
+            }
         } catch {
-            guard scope == offlineScope else { return }
+            guard session == sessionRevision, scope == offlineScope else { return }
             if like { likedTrackIDs.remove(trackID) } else { likedTrackIDs.insert(trackID) }
             ToastCenter.shared.show(error.localizedDescription)
         }
-        guard scope == offlineScope else { return }
+        guard session == sessionRevision, scope == offlineScope else { return }
         saveSnapshot()
         NowPlayingManager.shared.refreshLikeState()
     }
@@ -163,6 +329,16 @@ final class AccountStore: ObservableObject {
     /// Revoke by default. A login another device still offers is kept alive
     /// for it; sync still withdraws this device's record after sign-out.
     func logout() async throws {
+        try MusicAccountManager.shared.forgetCurrent()
+        PlayerService.shared.resetForMusicAccountChange()
+        if provider != .netease {
+            if provider == .qishui { try QishuiMusicAPI.shared.logout() }
+            else if provider == .bodian { try BodianMusicAPI.shared.logout() }
+            else if provider == .qq { QQMusicAuth.shared.logout() } else { KugouMusicAuth.shared.logout() }
+            MusicProviderContext.shared.activate(provider)
+            await changeProvider(provider)
+            return
+        }
         let cookies = MusicClient.shared.authenticationCookies()
         let revokeSession = SyncService.shared.shouldRevokeLoginSession(accountID: authenticatedAccountID)
         try MusicClient.shared.clearAuthCookies()
@@ -226,6 +402,7 @@ final class AccountStore: ObservableObject {
     }
 
     private func saveSnapshot() {
+        guard provider == .netease else { return }
         guard let profile, let binding = profileBinding, binding == MusicClient.shared.authenticationFingerprint else { return }
         try? AccountSnapshotStorage.shared.save(.init(authenticationFingerprint: binding, profile: profile,
                                                       likedTrackIDs: likedTrackIDs, playlists: userPlaylists, savedAt: Date()))

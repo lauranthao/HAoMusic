@@ -19,6 +19,8 @@ private struct SongShelfWidthKey: PreferenceKey {
 final class HomeViewModel: ObservableObject {
     /// Shared so the loaded page survives sidebar switches (no skeleton flash).
     static let shared = HomeViewModel()
+    /// Qishui charts load through the same model on QishuiHomeView.
+    static let qishui = HomeViewModel()
 
     enum State {
         case idle, loading, loaded
@@ -55,6 +57,9 @@ final class HomeViewModel: ObservableObject {
     @Published var newAlbums: [AlbumSummary] = []
     @Published var topArtists: [ArtistSummary] = []
     @Published var dailyFirstCover: String?
+    /// Logged-in daily picks on QQ / KuGou / Bodian (NetEase keeps its own
+    /// 每日推荐 card). QQ calls it 每日 30 首, the others 每日推荐.
+    @Published var dailySongs: [Track] = []
 
     /// Coda's home order: 飙升榜, 热歌榜, 新歌榜 first, the rest in API order.
     static let homeToplistLeadingIDs = [19_723_756, 3_778_678, 3_779_629]
@@ -179,6 +184,18 @@ final class HomeViewModel: ObservableObject {
         if case .loaded = state { return }
         state = .loading
 
+        // Non-NetEase platforms only get charts here; their shelves come
+        // from HomeDiscoveryModel, and new albums / artists / radar /
+        // regional / liked-artist shelves are NetEase-only by design.
+        if MusicProviderContext.shared.current != .netease {
+            async let chartsTask = try? PlatformMusicAPI.shared.topLists()
+            async let dailyTask: [Track]? = loggedIn ? try? PlatformMusicAPI.shared.dailySongs() : nil
+            toplists = await chartsTask ?? []
+            dailySongs = await dailyTask ?? []
+            state = toplists.isEmpty ? .error(String(localized: "网络连接失败")) : .loaded
+            return
+        }
+
         async let playlistsTask = fetchRecommendPlaylists(loggedIn: loggedIn)
         async let toplistsTask = try? MusicAPI.toplists()
         async let trendingTask = loadTrendingSongs()
@@ -211,6 +228,7 @@ final class HomeViewModel: ObservableObject {
         regionalSongs = []
         regionalArea = .all
         trendingSongs = []
+        dailySongs = []
         toplistTracks = [:]
         toplistPreviousRanks = [:]
         toplistGrowthRatios = [:]
@@ -242,7 +260,12 @@ final class HomeViewModel: ObservableObject {
         toplistRequests[id] = request
         defer { if toplistRequests[id] == request { toplistRequests[id] = nil } }
         do {
-            let tracks = try await MusicAPI.toplistPreviewTracks(id: id)
+            let tracks: (tracks: [Track], previousRanks: [Int: Int], growthRatios: [Int: Double])
+            if MusicProviderContext.shared.current == .netease {
+                tracks = try await MusicAPI.toplistPreviewTracks(id: id)
+            } else {
+                tracks = try await PlatformMusicAPI.shared.toplistPreviewTracks(id: id)
+            }
             try Task.checkCancellation()
             guard toplistRequests[id] == request else { return }
             toplistGrowthRatios[id] = tracks.growthRatios
@@ -301,6 +324,8 @@ struct HomeView: View {
     @EnvironmentObject private var player: PlayerService
     @Environment(\.openDestination) private var openDestination
     @StateObject private var model = HomeViewModel.shared
+    @StateObject private var discovery = HomeDiscoveryModel.shared
+    @State private var showingLogin = false
     /// Measured width of the 新碟上架 shelf, for sizing its two rows from
     /// the fitted card size (see loadedBody). Falls back to the screen
     /// width until the first measurement lands.
@@ -310,22 +335,38 @@ struct HomeView: View {
     @State private var songShelfWidth: CGFloat = 0
 
     var body: some View {
-        ScrollView {
-            switch model.state {
-            case .idle, .loading:
-                loadingBody
-            case .error(let message):
-                ErrorStateView(message: message) {
-                    Task { await model.reload(loggedIn: account.isLoggedIn) }
+        if account.provider == .qishui {
+            QishuiHomeView()
+                .id(account.offlineScope)
+        } else {
+            ScrollView {
+                switch model.state {
+                case .idle, .loading:
+                    loadingBody
+                case .error(let message):
+                    ErrorStateView(message: message) {
+                        Task {
+                            await model.reload(loggedIn: account.isLoggedIn)
+                            if account.provider != .netease {
+                                await discovery.load(loggedIn: account.isLoggedIn, force: true)
+                            }
+                        }
+                    }
+                    .frame(minHeight: 400)
+                case .loaded:
+                    loadedBody
                 }
-                .frame(minHeight: 400)
-            case .loaded:
-                loadedBody
             }
-        }
-        .navigationTitle("推荐")
-        .task(id: account.isLoggedIn) {
-            await model.load(loggedIn: account.isLoggedIn)
+            .navigationTitle("推荐")
+            .task(id: "\(account.sessionRevision)-\(account.isLoggedIn)") {
+                await model.load(loggedIn: account.isLoggedIn)
+                if account.provider != .netease {
+                    await discovery.load(loggedIn: account.isLoggedIn)
+                }
+            }
+            .sheet(isPresented: $showingLogin) {
+                PlatformLoginSheet(provider: account.provider)
+            }
         }
     }
 
@@ -348,14 +389,16 @@ struct HomeView: View {
 
     private var loadedBody: some View {
         LazyVStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
-            // Anonymous users go straight to recommended playlists;
-            // the login entry lives in the sidebar / 我的 tab only.
-            if account.isLoggedIn {
+            let isNetease = account.provider == .netease
+            // NetEase keeps its own columns (雷达 / 地区热门 / 新碟 / 歌手 /
+            // 每日推荐 / 私人漫游 / 心动模式). Other platforms only show
+            // what they have; nothing NetEase-only is transplanted.
+            if isNetease, account.isLoggedIn {
                 featureCards
                     .padding(.top, 8)
             }
 
-            if !model.recommendPlaylists.isEmpty {
+            if isNetease, !model.recommendPlaylists.isEmpty {
                 Shelf(title: "推荐歌单", rowHeight: Theme.Layout.coverShelfHeight) {
                     ForEach(Array(model.recommendPlaylists.prefix(12).enumerated()), id: \.element.id) { index, playlist in
                         playlistCard(playlist)
@@ -364,7 +407,7 @@ struct HomeView: View {
                 }
             }
 
-            if !model.radarPlaylists.isEmpty {
+            if isNetease, !model.radarPlaylists.isEmpty {
                 Shelf(title: "雷达歌单", rowHeight: Theme.Layout.coverShelfHeight) {
                     ForEach(model.radarPlaylists) { radar in
                         NavigationLink(value: Destination.radarPlaylist(radar.id)) {
@@ -386,17 +429,27 @@ struct HomeView: View {
                 HomeToplistsSection(model: model)
             }
 
-            if !model.trendingSongs.isEmpty {
-                trendingSection
+            if isNetease {
+                if !model.trendingSongs.isEmpty {
+                    trendingSection
+                }
+
+                regionalSection
+
+                if !account.likedArtists.isEmpty {
+                    likedArtistSection
+                }
+            } else {
+                if account.isLoggedIn, !model.dailySongs.isEmpty {
+                    dailySection
+                }
+
+                HomeDiscoverySections(model: discovery, provider: account.provider, isLoggedIn: account.isLoggedIn,
+                                      onLogin: { showingLogin = true },
+                                      playPlaylist: { playPlaylist($0) })
             }
 
-            regionalSection
-
-            if !account.likedArtists.isEmpty {
-                likedArtistSection
-            }
-
-            if !model.newAlbums.isEmpty {
+            if isNetease, !model.newAlbums.isEmpty {
                 // Two rows like Coda's new-albums shelf: each column stacks
                 // two album cards, and the columns scroll horizontally. Same
                 // cards, same data, same tap. The rows are sized from the
@@ -431,7 +484,7 @@ struct HomeView: View {
                 .onPreferenceChange(NewAlbumsWidthKey.self) { newAlbumsWidth = $0 }
             }
 
-            if !model.topArtists.isEmpty {
+            if isNetease, !model.topArtists.isEmpty {
                 Shelf(title: "推荐歌手", rowHeight: Theme.Layout.artistShelfHeight) {
                     ForEach(model.topArtists) { artist in
                         artistCard(artist)
@@ -444,6 +497,15 @@ struct HomeView: View {
         .padding(.top, Theme.Layout.pageTopPadding)
         .padding(.bottom, Theme.Layout.contentInset - 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Logged-in daily picks on QQ （每日 30 首） / KuGou / Bodian （每日推荐）.
+    private var dailySection: some View {
+        VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+            SectionHeader(title: account.provider == .qq ? "每日 30 首" : "每日推荐")
+                .padding(.horizontal, Theme.Layout.contentInset)
+            songColumnShelf(tracks: Array(model.dailySongs.prefix(30)), rowsPerColumn: 3)
+        }
     }
 
     // MARK: - Feature cards
@@ -668,9 +730,16 @@ struct HomeView: View {
 
     private func playPlaylist(_ id: Int) {
         Task {
-            guard let detail = try? await MusicAPI.playlistDetail(id: id) else { return }
+            let detail: MusicAPI.PlaylistDetailResponse?
+            if id < 0 {
+                // Platform playlist: detail already carries every track.
+                detail = try? await PlatformMusicAPI.shared.playlistDetail(id: id)
+            } else {
+                detail = try? await MusicAPI.playlistDetail(id: id)
+            }
+            guard let detail else { return }
             var tracks = detail.playlist.tracks
-            if tracks.isEmpty {
+            if tracks.isEmpty, id >= 0 {
                 let ids = detail.playlist.trackIds.map(\.id)
                 tracks = (try? await MusicAPI.songDetails(ids: Array(ids.prefix(500))))?.songs ?? []
             }

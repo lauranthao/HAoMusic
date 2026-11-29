@@ -90,9 +90,12 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
         return nil
     }
 
-    /// The track's own platform: QQ when it carries a QQ mid, otherwise NetEase.
+    /// The track's own platform: QQ when it carries a QQ mid, KuGou when
+    /// it carries a KuGou hash, otherwise NetEase.
     private static func ownPlatform(of track: Track) -> String? {
-        track.qqMid != nil ? "tx" : "wy"
+        if track.qqMid != nil { return "tx" }
+        if track.kugouHash != nil { return "kg" }
+        return "wy"
     }
 
     /// The song ID the script needs, or `nil` when the track cannot be
@@ -110,6 +113,9 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
             }
             return try await searchQQ(track)
         case "kg":
+            if let hash = track.kugouHash, !hash.isEmpty {
+                return ["hash": hash, "album_id": track.kugouAlbumAudioId ?? ""]
+            }
             guard let match = try await Self.searchKugouMatch(track: track) else { return nil }
             await UnblockMatchCache.shared.store(.kugou(hash: match.hash, albumID: match.albumID), for: .custom, trackID: track.id)
             return ["hash": match.hash, "album_id": match.albumID]

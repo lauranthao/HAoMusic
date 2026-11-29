@@ -23,7 +23,7 @@ struct DailySongsView: View {
                         .frame(minHeight: 300)
                 } else if tracks.isEmpty {
                     EmptyStateView(icon: "calendar.badge.clock", title: "暂无每日推荐",
-                                   subtitle: "多听几首歌培养口味，每天 6:00 更新")
+                                   subtitle: account.provider == .netease ? "多听几首歌培养口味，每天 6:00 更新" : "每天更新")
                         .frame(minHeight: 300)
                 }
             }
@@ -151,7 +151,11 @@ struct DailySongsView: View {
         isLoading = true
         errorMessage = nil
         do {
-            tracks = try await MusicAPI.dailyRecommendSongs()
+            if account.provider == .netease {
+                tracks = try await MusicAPI.dailyRecommendSongs()
+            } else {
+                tracks = try await PlatformMusicAPI.shared.dailySongs()
+            }
             isLoading = false
         } catch {
             isLoading = false

@@ -15,6 +15,9 @@
 | --- | --- | --- | --- |
 | [XIaodou0416/Beans-Music](https://github.com/XIaodou0416/Beans-Music) | MIT | QQ 音乐 / 酷狗 API 与登录（经 Kumone / Coda 改编） | [Beans-Music.md](Beans-Music.md) |
 | [youshen2/MeloX](https://github.com/youshen2/MeloX) | GPL-3.0（[LICENSE-GPL-3.0.txt](../LICENSE-GPL-3.0.txt)） | 播放器竖屏封面、流体背景、歌词列与歌词模型（经 Coda 改编后原样引入） | [MeloX.md](MeloX.md) |
+| [Wow-CaiCai/Coda](https://github.com/Wow-CaiCai/Coda) | AGPL-3.0（[LICENSE](../LICENSE)） | 五平台登录、账号切换、各平台首页、播放与歌词分发（`Core/Sources/Kugou`、`Core/Sources/Qishui`、`Core/Sources/Bodian`、`Core/API/PlatformMusicAPI.swift` 等） | [Coda.md](Coda.md) |
+| [Mintcolour/bodian-music-api](https://github.com/Mintcolour/bodian-music-api) | AGPL-3.0 | 波点登录、签名、播放鉴权、逐字歌词（`Core/Sources/Bodian/BodianMusicAPI.swift`） | [Bodian.md](Bodian.md) |
+| [ldm0715/bowen_music](https://github.com/ldm0715/bowen_music) | GPL-3.0 | 波点首页模块、排行榜、收藏关注（`Core/Sources/Bodian/BodianCatalog.swift`） | [Bodian.md](Bodian.md) |
 
 ## 3. 仅参考接口协议（未复制源码）
 

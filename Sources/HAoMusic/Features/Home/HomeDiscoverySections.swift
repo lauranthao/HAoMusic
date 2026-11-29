@@ -1,0 +1,110 @@
+// Renders the current platform's home slots from HomeDiscoveryModel,
+// in the platform's own order, with HAo shelves. Slots the platform left
+// out (e.g. a Bodian module) render nothing; login-gated slots show a
+// login prompt when signed out.
+import SwiftUI
+
+struct HomeDiscoverySections: View {
+    @ObservedObject var model: HomeDiscoveryModel
+    let provider: MusicProvider
+    let isLoggedIn: Bool
+    let onLogin: () -> Void
+    let playPlaylist: (Int) -> Void
+
+    var body: some View {
+        ForEach(provider.homeDiscoverySlots, id: \.self) { slot in
+            section(slot)
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ slot: HomeDiscoverySlot) -> some View {
+        if slot.requiresLogin(on: provider), !isLoggedIn {
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+                SectionHeader(title: slot.title)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                HStack(spacing: 8) {
+                    Text("登录后查看")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Button("登录") { onLogin() }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, Theme.Layout.contentInset)
+            }
+        } else if let content = model.contents[slot], !content.isEmpty {
+            switch content {
+            case .playlists(let lists): playlistShelf(title: slot.title, lists: lists)
+            case .songs(let songs): songShelf(title: slot.title, songs: songs)
+            }
+        } else if model.failedSlots.contains(slot) {
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+                SectionHeader(title: slot.title)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                HStack(spacing: 8) {
+                    Text("加载失败")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Button("重试") { Task { await model.load(loggedIn: isLoggedIn, force: true) } }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, Theme.Layout.contentInset)
+            }
+        } else if model.loadingSlots.contains(slot) {
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+                SectionHeader(title: slot.title)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                HStack {
+                    Spacer()
+                    ProgressView().controlSize(.small)
+                    Spacer()
+                }
+                .padding(.vertical, 20)
+            }
+        }
+    }
+
+    private func playlistShelf(title: String, lists: [PlaylistSummary]) -> some View {
+        Shelf(title: title, rowHeight: Theme.Layout.coverShelfHeight) {
+            ForEach(Array(lists.prefix(12).enumerated()), id: \.element.id) { index, playlist in
+                NavigationLink(value: Destination.playlist(playlist.id)) {
+                    CoverCardBody(
+                        coverURL: playlist.coverURL?.resizedImageURL(384),
+                        title: playlist.name,
+                        subtitle: playlist.copywriter,
+                        playCount: playlist.playCount,
+                        titleLineLimit: Theme.Layout.shelfTitleLineLimit
+                    ) {
+                        playPlaylist(playlist.id)
+                    }
+                }
+                .buttonStyle(.plain)
+                .staggeredAppearance(index: index, id: "home-slot-\(playlist.id)")
+            }
+        }
+    }
+
+    /// Songs per column, columns scrolling horizontally — same shape as the
+    /// NetEase song shelves (three songs per column).
+    private func songShelf(title: String, songs: [Track]) -> some View {
+        let tracks = Array(songs.prefix(30))
+        let columns = stride(from: 0, to: tracks.count, by: 3)
+            .map { Array(tracks[$0..<min($0 + 3, tracks.count)]) }
+        let width = UIScreen.main.bounds.width
+        let columnWidth = max(240, (width - Theme.Layout.contentInset * 2) * 0.86)
+        return VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+            SectionHeader(title: title)
+                .padding(.horizontal, Theme.Layout.contentInset)
+            SectionShelfScroll(edgeInset: Theme.Layout.trackListInset) {
+                ForEach(columns.indices, id: \.self) { index in
+                    TrackListView(tracks: columns[index], style: .compact, source: .none)
+                        .frame(width: columnWidth)
+                }
+            }
+        }
+    }
+}

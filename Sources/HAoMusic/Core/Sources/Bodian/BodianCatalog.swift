@@ -1,0 +1,138 @@
+// Bodian (波点音乐) 曲库：首页、排行榜、AI 歌单、关注歌手、会员等级。
+//
+// 接口形态照 ldm0715/bowen_music (GPL-3.0) 的接口笔记；代码为 HAo Music 重写。
+// 本文件只含移交范围内的部分：搜索、歌单创建 / 删除 / 改名、收藏写入、
+// 评论、最近播放、分类歌单均不在此文件（见移交报告“跳过”一节）。
+import Foundation
+
+extension BodianMusicAPI {
+    struct HomeSection {
+        enum Content { case songs([ProviderSong]), playlists([ProviderPlaylist]) }
+        let moduleID: Int
+        let type: Int
+        let title: String
+        let content: Content
+    }
+
+    struct Chart {
+        let playlist: ProviderPlaylist
+        let preview: [ProviderSong]
+    }
+
+    // MARK: 排行榜
+
+    /// 22 个公开榜单，分组返回；H5 外链榜没有 id，直接跳过。
+    func charts() async throws -> [Chart] {
+        let json = try await call("/api/service/home/bangNew")
+        let groups = json["data"] as? [[String: Any]] ?? []
+        var seen = Set<String>()
+        return groups.flatMap { $0["bangList"] as? [[String: Any]] ?? [] }.compactMap { row in
+            guard let id = Self.idString(row["id"]), seen.insert(id).inserted else { return nil }
+            var item = ProviderPlaylist(id: Int(id) ?? 0, name: Self.string(row["name"]), coverURL: Self.coverURL(row["pic"]),
+                                        trackCount: Self.int(row["total"]) ?? 0, source: .bodian)
+            item.bodian = BodianPlaylistReference(playlistID: id, source: 0, isChart: true)
+            return Chart(playlist: item, preview: (row["musics"] as? [[String: Any]] ?? []).compactMap(Self.song))
+        }
+    }
+
+    /// 一个榜单的前 `limit` 首（首页 bangNew 预览只带 5 首）。
+    func chartTopSongs(_ id: String, limit: Int) async throws -> [ProviderSong] {
+        let data = try await data("service/bang/\(id)/musics", [("pn", "1"), ("rn", String(limit))])
+        let rows = data["resultList"] as? [[String: Any]] ?? data["musics"] as? [[String: Any]] ?? []
+        return Array(rows.compactMap(Self.song).prefix(limit))
+    }
+
+    func chartSongs(_ id: String) async throws -> [ProviderSong] {
+        try await allPages("service/bang/\(id)/musics", field: "musics", firstPage: 1, maxItems: 300).compactMap(Self.song)
+    }
+
+    // MARK: 首页
+
+    /// 发现页：`service/home/index` 列模块，各模块形态按 type 分。
+    /// type 3/10 是单曲，4/11 是 AI 歌单组（按位置经 aiPlaylist 打开），
+    /// 5 是公开歌单卡片。
+    func homeSections() async throws -> [HomeSection] {
+        let modules = (try await data("service/home/index")["moduleList"] as? [[String: Any]] ?? [])
+            .compactMap { row -> (id: Int, type: Int, name: String)? in
+                guard let id = Self.int(row["id"]), let type = Self.int(row["type"]), [3, 4, 5, 10, 11].contains(type) else { return nil }
+                return (id, type, Self.string(row["name"]))
+            }
+        return await withTaskGroup(of: (Int, HomeSection?).self) { group in
+            for (position, module) in modules.enumerated() {
+                group.addTask { @MainActor in
+                    guard let data = try? await self.homeModule(module.id) else { return (position, nil) }
+                    let title = Self.string(data["moduleName"]).isEmpty ? module.name : Self.string(data["moduleName"])
+                    let content: HomeSection.Content
+                    switch module.type {
+                    case 3, 10: content = .songs((data["musicList"] as? [[String: Any]] ?? []).compactMap(Self.song))
+                    case 5: content = .playlists((data["songList"] as? [[String: Any]] ?? []).compactMap { Self.playlist($0) })
+                    default: content = .playlists(Self.aiPlaylists(data["songList"] as? [[String: Any]] ?? []))
+                    }
+                    switch content {
+                    case .songs(let items) where items.isEmpty: return (position, nil)
+                    case .playlists(let items) where items.isEmpty: return (position, nil)
+                    default: return (position, HomeSection(moduleID: module.id, type: module.type, title: title, content: content))
+                    }
+                }
+            }
+            var sections: [(Int, HomeSection)] = []
+            for await (position, section) in group { if let section { sections.append((position, section)) } }
+            return sections.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+
+    /// 一组就是一个 AI 歌单；预览歌曲提供封面。空组与无标题组不要。
+    nonisolated static func aiPlaylists(_ groups: [[String: Any]]) -> [ProviderPlaylist] {
+        groups.enumerated().compactMap { position, group in
+            let songs = (group["songs"] as? [[String: Any]] ?? []).compactMap(song)
+            let title = string(group["title"]).isEmpty ? string(group["passRecName"]) : string(group["title"])
+            guard !songs.isEmpty, !title.isEmpty else { return nil }
+            let reference = BodianPlaylistReference.ai(index: position, passRecName: string(group["passRecName"]))
+            var item = ProviderPlaylist(id: 0, name: title, coverURL: songs.first?.coverURL, trackCount: 30, source: .bodian)
+            item.bodian = reference
+            return item
+        }
+    }
+
+    func aiPlaylist(index: Int, passRecName: String) async throws -> (title: String, subtitle: String, songs: [ProviderSong]) {
+        let data = try await data("service/home/aiPlaylistDetail", [("index", String(index)), ("passRecName", passRecName)])
+        return (Self.string(data["title"]), Self.string(data["subTitle"]),
+                (data["musicList"] as? [[String: Any]] ?? []).compactMap(Self.song))
+    }
+
+    // MARK: 关注
+
+    func followedArtists() async throws -> [ProviderArtist] {
+        let uid = try requireAccount()
+        let rows = try await allPages("service/collect/7/list", extra: [("userId", uid), ("fromUid", uid)],
+                                      field: "artistList", firstPage: 1, maxItems: 1000)
+        return rows.compactMap(Self.artist)
+    }
+
+    // MARK: 会员
+
+    func membership(credentials: [String: String]) async throws -> MusicMembership {
+        guard Self.validSession(credentials), let uid = credentials["userid"] else { return .unknown }
+        let data = try await data("ucenter/users/pub/\(uid)", account: credentials, signed: true)
+        return MusicMembership.bodian(data["payInfo"] as? [String: Any])
+    }
+}
+
+extension MusicMembership {
+    /// 按官方客户端的顺序定级：`vipType` 1 是波点会员，除非付费档是
+    /// 听歌档；否则是大 会员。过期（毫秒时间戳在现在之前）算非会员。
+    static func bodian(_ payInfo: [String: Any]?, now: Date = Date()) -> Self {
+        guard let payInfo else { return .unknown }
+        func number(_ key: String) -> Int { BodianMusicAPI.int(payInfo[key]) ?? 0 }
+        func flag(_ key: String) -> Bool { (payInfo[key] as? Bool) == true }
+        let member = flag("isVipBoolean") || number("isVip") > 0 || flag("isPayVipBoolean") || flag("isBigVipBoolean")
+            || flag("isActVipBoolean") || flag("isBigPayVipBoolean") || flag("isCtVipBoolean")
+            || number("vipType") > 0 || number("payVipType") > 0 || number("actVipType") > 0
+        guard member else { return .none }
+        let expiries = ["expireDate", "payExpireDate", "bigExpireDate", "bigPayExpireDate", "ctExpireDate", "ctPayExpireDate", "actExpireDate"]
+            .map { BodianMusicAPI.int(payInfo[$0]) ?? 0 }.filter { $0 > 0 && $0 < 4_102_444_800_000 }
+        if let latest = expiries.max(), Date(timeIntervalSince1970: Double(latest) / 1000) <= now { return .none }
+        if number("vipType") == 1, number("payVipType") == 2 { return .bodianVIP }
+        return .bodianBigVIP
+    }
+}
