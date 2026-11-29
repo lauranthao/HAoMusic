@@ -312,7 +312,7 @@ enum MusicAPI {
             return try await PlatformMusicAPI.shared.recommendedPlaylists(limit: limit)
         }
         try MusicProviderContext.shared.requireNetease()
-        try await eapi(PersonalizedResponse.self, "/personalized/playlist",
+        return try await eapi(PersonalizedResponse.self, "/personalized/playlist",
                        ["limit": limit, "total": true, "n": 1000]).result
     }
 
@@ -326,7 +326,7 @@ enum MusicAPI {
             return try await PlatformMusicAPI.shared.recommendedPlaylists()
         }
         try MusicProviderContext.shared.requireNetease()
-        try await eapi(RecommendResourceResponse.self, "/v1/discovery/recommend/resource").recommend
+        return try await eapi(RecommendResourceResponse.self, "/v1/discovery/recommend/resource").recommend
     }
 
     struct RecommendSongsResponse: Decodable {
@@ -450,7 +450,7 @@ enum MusicAPI {
         }
         try MusicProviderContext.shared.requireNetease()
         guard id > 0 else { throw MusicProviderError.missingTrack }
-        try await eapi(PlaylistDetailResponse.self, "/v6/playlist/detail",
+        return try await eapi(PlaylistDetailResponse.self, "/v6/playlist/detail",
                        ["id": id, "n": 100_000, "s": 8])
     }
 
@@ -506,7 +506,7 @@ enum MusicAPI {
                                      before: Int = 0) async throws -> HighQualityResponse {
         if MusicProviderContext.shared.current != .netease { throw MusicProviderError.unsupported }
         try MusicProviderContext.shared.requireNetease()
-        try await eapi(HighQualityResponse.self, "/playlist/highquality/list",
+        return try await eapi(HighQualityResponse.self, "/playlist/highquality/list",
                        ["cat": category, "limit": limit, "lasttime": before, "total": true])
     }
 
@@ -519,7 +519,7 @@ enum MusicAPI {
             return try await PlatformMusicAPI.shared.topLists()
         }
         try MusicProviderContext.shared.requireNetease()
-        try await eapi(ToplistResponse.self, "/toplist").list
+        return try await eapi(ToplistResponse.self, "/toplist").list
     }
 
     /// Fetch only the first ten chart entries while preserving chart order.
@@ -607,7 +607,7 @@ enum MusicAPI {
         // which are not ported yet. Refuse here rather than silently
         // creating the list on the wrong account.
         try MusicProviderContext.shared.requireNetease()
-        try await eapi(PlaylistCreateResponse.self, "/playlist/create",
+        return try await eapi(PlaylistCreateResponse.self, "/playlist/create",
                        ["name": name, "privacy": isPrivate ? 10 : 0, "type": "NORMAL"]).id
     }
 
@@ -914,7 +914,7 @@ enum MusicAPI {
             return try await PlatformMusicAPI.shared.recommendations(fm: true)
         }
         try MusicProviderContext.shared.requireNetease()
-        try await eapi(FMResponse.self, "/v1/radio/get").data ?? []
+        return try await eapi(FMResponse.self, "/v1/radio/get").data ?? []
     }
 
     /// Through the eapi, as the like above: the same radio endpoints, the
@@ -948,7 +948,7 @@ enum MusicAPI {
             return try await PlatformMusicAPI.shared.newAlbums(limit: limit, offset: offset)
         }
         try MusicProviderContext.shared.requireNetease()
-        try await eapi(NewAlbumsResponse.self, "/album/new",
+        return try await eapi(NewAlbumsResponse.self, "/album/new",
                        ["area": area, "limit": limit, "offset": offset, "total": true]).albums
     }
 
@@ -1007,7 +1007,7 @@ enum MusicAPI {
             return try await PlatformMusicAPI.shared.topArtists(limit: limit)
         }
         try MusicProviderContext.shared.requireNetease()
-        try await eapi(ToplistArtistResponse.self, "/toplist/artist",
+        return try await eapi(ToplistArtistResponse.self, "/toplist/artist",
                        ["type": 1, "limit": limit, "offset": 0, "total": true]).list.artists
     }
 
