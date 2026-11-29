@@ -416,6 +416,7 @@ final class QishuiPassportSession: NSObject, WKNavigationDelegate {
         }
         decisionHandler(.allow)
     }
+}
 
 // The page scripts live in an extension so the session class above stays
 // readable; static stored properties are type-level and allowed here.
