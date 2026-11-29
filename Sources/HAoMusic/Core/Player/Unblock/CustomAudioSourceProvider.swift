@@ -112,7 +112,7 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
 
     /// The track's own platform: QQ when it carries a QQ mid, KuGou when
     /// it carries a KuGou hash, NetEase when it is a NetEase track (a
-    /// positive id). Qishui, Bodian and Migu tracks have no own platform —
+    /// positive id). Qishui and Bodian tracks have no own platform —
     /// Coda's platforms(for:) returns nil for .qishui/.bodian — their id
     /// lives in another id space, so no platform gets the track id
     /// directly; every platform is searched by name instead.
@@ -120,7 +120,7 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
         if track.qqMid != nil { return "tx" }
         if track.kugouHash != nil { return "kg" }
         if track.qishuiTrackID != nil || track.bodianMusicID != nil { return nil }
-        if track.platformSong?.source == .qishui || track.platformSong?.source == .bodian || track.platformSong?.source == .migu || track.platformSong?.source == .bilibili { return nil }
+        if track.platformSong?.source == .qishui || track.platformSong?.source == .bodian { return nil }
         if track.id > 0 { return "wy" }
         return nil
     }
@@ -198,20 +198,6 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
             info["songmid"] = audioID ?? upperHash
             info["albumAudioId"] = audioID ?? ""
             info["album_id"] = audioID ?? ""
-        case "kw":
-            // Deliberate departure from Coda (see CustomSourceLogic):
-            // Coda lists `kw` but never queries it. HAo Music searches
-            // Kuwo by name and hands the script the rid as songmid, the
-            // shape LX's kw SDK expects.
-            let rid: String?
-            if let kuwo = track.platformSong?.kuwo {
-                rid = kuwo.rid
-            } else {
-                guard let found = try await Self.searchKuwoMatch(track: track) else { return nil }
-                rid = found
-            }
-            guard let rid, !rid.isEmpty else { return nil }
-            info["songmid"] = rid
         default:
             return nil
         }
@@ -233,21 +219,6 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
         let albumID = match.kugouAlbumAudioId ?? ""
         await UnblockMatchCache.shared.store(.kugou(hash: hash, albumID: albumID), for: .custom, trackID: track.id)
         return (hash, albumID)
-    }
-
-    /// Searches Kuwo for the track's rid, so a script that declares the
-    /// `kw` platform can resolve it. The match is not cached: there is no
-    /// Kuwo arm in UnblockMatch, and a name search is cheap enough to
-    /// repeat (same shape as the QQ/KuGou searches above, minus the cache).
-    private static func searchKuwoMatch(track: Track) async throws -> String? {
-        let page = try await KuwoMusicAPI.shared.searchSongs(
-            keyword: AudioSourceTrackMatcher.keyword(for: track), limit: 10, offset: 0)
-        guard let match = page.songs.first(where: {
-            guard let rid = $0.kuwo?.rid, !rid.isEmpty else { return false }
-            return AudioSourceTrackMatcher.matches(track: track, title: $0.name, artist: $0.artists,
-                                                   durationMS: Int($0.duration * 1000))
-        }), let rid = match.kuwo?.rid, !rid.isEmpty else { return nil }
-        return rid
     }
 
     private static func searchNetEaseID(_ track: Track) async throws -> Int? {

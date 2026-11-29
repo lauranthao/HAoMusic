@@ -27,9 +27,6 @@ final class AccountStore: ObservableObject {
         case .qq: return QQMusicAuth.shared.isLoggedIn
         case .qishui: return QishuiMusicAPI.shared.isLoggedIn
         case .bodian: return BodianMusicAPI.shared.isLoggedIn
-        case .bilibili: return BilibiliMusicAPI.shared.isLoggedIn
-        case .kuwo: return false
-        case .migu: return MiguMusicAPI.shared.isLoggedIn
         case .kugou: return KugouMusicAuth.shared.isLoggedIn
         }
     }
@@ -44,9 +41,6 @@ final class AccountStore: ObservableObject {
         case .qq: return QQMusicAuth.shared.uin
         case .qishui: return QishuiMusicAPI.shared.userID
         case .bodian: return BodianMusicAPI.shared.userID
-        case .bilibili: return BilibiliMusicAPI.shared.userID
-        case .kuwo: return ""
-        case .migu: return MiguMusicAPI.shared.userID
         case .kugou: return KugouMusicAuth.shared.userId
         }
     }
@@ -144,10 +138,10 @@ final class AccountStore: ObservableObject {
         guard let cached = platformProfile(), generation == bootstrapGeneration else { return }
         applyProfile(cached, binding: currentAuthenticationFingerprint)
         try? MusicAccountManager.shared.rememberCurrent()
-        if provider == .qq || provider == .qishui || provider == .bilibili {
+        if provider == .qq || provider == .qishui {
             // 先用缓存资料显示，再向平台拉取真实昵称和头像
             let active = provider
-            if active == .qq { await QQMusicAuth.shared.fetchProfile() } else if active == .bilibili { await BilibiliMusicAPI.shared.refreshProfile() } else { await QishuiMusicAPI.shared.refreshProfile() }
+            if active == .qq { await QQMusicAuth.shared.fetchProfile() } else { await QishuiMusicAPI.shared.refreshProfile() }
             guard generation == bootstrapGeneration, provider == active, hasAuthCookie else { return }
             if let refreshed = platformProfile(), refreshed != cached {
                 applyProfile(refreshed, binding: currentAuthenticationFingerprint)
@@ -180,9 +174,6 @@ final class AccountStore: ObservableObject {
         switch provider {
         case .qishui: (userID, nickname, avatar) = (QishuiMusicAPI.shared.userID, QishuiMusicAPI.shared.nickname, QishuiMusicAPI.shared.credentials["avatar"])
         case .bodian: (userID, nickname, avatar) = (BodianMusicAPI.shared.userID, BodianMusicAPI.shared.nickname, BodianMusicAPI.shared.avatarURL)
-        case .bilibili: (userID, nickname, avatar) = (BilibiliMusicAPI.shared.userID, BilibiliMusicAPI.shared.nickname, BilibiliMusicAPI.shared.avatarURL)
-        case .kuwo: (userID, nickname, avatar) = ("", "酷我音乐用户", nil)
-        case .migu: (userID, nickname, avatar) = (MiguMusicAPI.shared.userID, MiguMusicAPI.shared.nickname, nil)
         case .qq: (userID, nickname, avatar) = (QQMusicAuth.shared.uin, QQMusicAuth.shared.nickname, QQMusicAuth.shared.exportedCredentials["logo"])
         case .kugou, .netease: (userID, nickname, avatar) = (KugouMusicAuth.shared.userId, KugouMusicAuth.shared.nickname, KugouMusicAuth.shared.avatarURL?.absoluteString)
         }
@@ -216,7 +207,7 @@ final class AccountStore: ObservableObject {
                 guard mutation == mutationRevision, pendingPlatformLikes.isEmpty else { return }
                 likedTrackIDs = []
             }
-            if provider == .qishui || provider == .qq || provider == .bodian || provider == .bilibili { NowPlayingManager.shared.refreshLikeState() }
+            if provider == .qishui || provider == .qq || provider == .bodian { NowPlayingManager.shared.refreshLikeState() }
             syncPlaylistContents()
         } catch is CancellationError { return }
         catch { /* Library keeps its previous content; retry on next refresh. */ }
@@ -342,8 +333,6 @@ final class AccountStore: ObservableObject {
         if provider != .netease {
             if provider == .qishui { try QishuiMusicAPI.shared.logout() }
             else if provider == .bodian { try BodianMusicAPI.shared.logout() }
-            else if provider == .bilibili { try BilibiliMusicAPI.shared.logout() }
-            else if provider == .migu { try MiguMusicAPI.shared.logout() }
             else if provider == .qq { QQMusicAuth.shared.logout() } else { KugouMusicAuth.shared.logout() }
             MusicProviderContext.shared.activate(provider)
             await changeProvider(provider)

@@ -20,7 +20,7 @@ struct CustomSourcesSection: View {
     @ObservedObject var presentation: CustomSourcesPresentation
 
     private static let platformNames = [
-        "wy": "网易云", "tx": "QQ 音乐", "kg": "酷狗音乐", "kw": "酷我音乐", "mg": "咪咕音乐",
+        "wy": "网易云", "tx": "QQ 音乐", "kg": "酷狗音乐",
     ]
     private static let qualityNames = [
         "128k": "标准", "320k": "高音质", "flac": "无损", "flac24bit": "Hi-Res",
