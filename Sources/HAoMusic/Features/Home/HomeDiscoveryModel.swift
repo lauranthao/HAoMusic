@@ -24,7 +24,7 @@ final class HomeDiscoveryModel: ObservableObject {
     private let availableSlots: () -> [Slot]
     private let fetchSongs: (Int) async throws -> [Track]
 
-    init(fetchHome: @escaping (Bool) async throws -> [Slot: Content] = { _ in try await Self.loadHome() },
+    init(fetchHome: @escaping (Bool) async throws -> [Slot: Content] = { _ in try await HomeDiscoveryModel.loadHome() },
          fetchPlaylists: @escaping (Bool) async throws -> [PlaylistSummary] = { loggedIn in
              if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.recommendedPlaylists(limit: 30) }
              async let general = MusicAPI.personalizedPlaylists(limit: 30)
