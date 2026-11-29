@@ -17,8 +17,12 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
 
     private static let probeTimeout: TimeInterval = 6
 
-    private static var wantedToken: String {
-        switch SettingsManager.shared.audioQuality {
+    /// The LX quality token for the app's quality setting. The
+    /// setting lives on the main actor; the provider runs off it,
+    /// so the read hops there (same as UnblockService's login check).
+    private static func wantedToken() async -> String {
+        let quality = await MainActor.run { SettingsManager.shared.audioQuality }
+        switch quality {
         case .standard: return "128k"
         case .higher, .exhigh: return "320k"
         case .lossless: return "flac"
@@ -69,11 +73,11 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
             for platform in CustomSourceLogic.platforms(own: Self.ownPlatform(of: track), declared: capabilities) {
                 do {
                     guard let info = try await musicInfo(platform) else { continue }
-                    let token = CustomSourceLogic.token(wanted: Self.wantedToken, declared: capabilities[platform] ?? [])
+                    let token = CustomSourceLogic.token(wanted: await Self.wantedToken(), declared: capabilities[platform] ?? [])
                     let url = try await runtime.musicURL(platform: platform, quality: token, musicInfo: info)
                     guard let address = URL(string: url), ["http", "https"].contains(address.scheme?.lowercased() ?? "") else { continue }
                     try await Self.validate(address, track: track)
-                    return ResolvedAudioSource(id: .custom, displayName: displayName, url: url)
+                    return ResolvedAudioSource(id: .custom, displayName: displayName, url: address)
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
