@@ -105,7 +105,14 @@ final class CarPlayContentStore {
     // MARK: - Curated
 
     /// Loads the Curated tab's two main buckets: high-quality and hot playlists.
+    /// Both are NetEase-only; other platforms leave them empty.
     func fetchCuratedPlaylists(force: Bool = false) async {
+        guard MusicProviderContext.shared.current == .netease else {
+            highQualityPlaylists = []
+            hotPlaylists = []
+            curatedFetchedAt = Date()
+            return
+        }
         if !force, Date().timeIntervalSince(curatedFetchedAt) < ttl,
            !highQualityPlaylists.isEmpty, !hotPlaylists.isEmpty { return }
 
@@ -119,14 +126,26 @@ final class CarPlayContentStore {
     // MARK: - Curated sub-categories (mirror App ExploreView's chips)
 
     /// Official playlists — backs the "Official" chip in the App's Curated tab.
+    /// NetEase-only; other platforms leave it empty.
     func fetchOfficialPlaylists(force: Bool = false) async {
+        guard MusicProviderContext.shared.current == .netease else {
+            officialPlaylists = []
+            officialFetchedAt = Date()
+            return
+        }
         if !force, Date().timeIntervalSince(officialFetchedAt) < ttl, !officialPlaylists.isEmpty { return }
         officialPlaylists = (try? await MusicAPI.topPlaylists(category: "官方", limit: 30))?.playlists ?? []
         officialFetchedAt = Date()
     }
 
     /// Chinese playlists — backs the "Chinese" chip in the App's Curated tab.
+    /// NetEase-only; other platforms leave it empty.
     func fetchChinesePlaylists(force: Bool = false) async {
+        guard MusicProviderContext.shared.current == .netease else {
+            chinesePlaylists = []
+            chineseFetchedAt = Date()
+            return
+        }
         if !force, Date().timeIntervalSince(chineseFetchedAt) < ttl, !chinesePlaylists.isEmpty { return }
         chinesePlaylists = (try? await MusicAPI.topPlaylists(category: "华语", limit: 30))?.playlists ?? []
         chineseFetchedAt = Date()
@@ -189,6 +208,8 @@ final class CarPlayContentStore {
     /// to peel off the "Personal Radar" subtitle and keep the rest as the title.
     func fetchRadarPlaylists(loggedIn: Bool, force: Bool = false) async {
         guard loggedIn else { radarPlaylists = []; return }
+        // Radar playlists are NetEase-only; other platforms leave them empty.
+        guard MusicProviderContext.shared.current == .netease else { radarPlaylists = []; return }
         if !force, Date().timeIntervalSince(radarFetchedAt) < ttl, !radarPlaylists.isEmpty { return }
         let ids = CarPlayRadarPlaylist.ids
         let briefs = await withTaskGroup(of: (Int, MusicAPI.PlaylistBrief.Body?).self) { group in

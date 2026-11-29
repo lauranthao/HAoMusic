@@ -246,7 +246,7 @@ struct PlaylistDetailView: View {
 
     // MARK: - Compact (Mobile) Header
 
-    // Coda-style hero: search bar above a large centred cover, creator row,
+    // Hero: search bar above a large centred cover, creator row,
     // counts, then the star / 播放 / more row.
     private func compactHeader(_ detail: PlaylistDetail) -> some View {
         PlaylistHeader(filter: $model.filter, placeholder: String(localized: "在歌单中搜索")) {

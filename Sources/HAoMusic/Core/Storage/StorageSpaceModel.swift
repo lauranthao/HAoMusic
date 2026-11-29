@@ -18,17 +18,17 @@ final class StorageSpaceModel: ObservableObject {
         self.images = images
         let musicCaches = Self.musicCacheDirectories
         self.reader = reader ?? StorageUsageReader(
-            roots: KumonePaths.storageRoots + [images.directory, Bundle.main.bundleURL] + musicCaches,
+            roots: HAoPaths.storageRoots + [images.directory, Bundle.main.bundleURL] + musicCaches,
             imageDirectory: images.directory, musicCacheDirectories: musicCaches,
             downloadDirectory: audio.directory.appendingPathComponent("downloads"),
-            volumeURL: KumonePaths.applicationSupport)
+            volumeURL: HAoPaths.applicationSupport)
         self.accountScope = accountScope
     }
 
     /// The song cache the player on this platform actually writes to.
     static var musicCacheDirectories: [URL] {
         #if os(macOS)
-        [KumoneDirectories.caches("Audio")]
+        [HAoDirectories.caches("Audio")]
         #else
         [AudioCache.shared.directory]
         #endif

@@ -41,6 +41,12 @@ final class CloudLibraryContent: ObservableObject {
     func load() async {
         generation += 1
         let generation = generation
+        // Cloud drive is NetEase-only here; other platforms show the empty state.
+        guard MusicProviderContext.shared.current == .netease else {
+            items = []
+            isLoading = false
+            return
+        }
         isLoading = items.isEmpty
         isLoadingMore = false
         errorMessage = nil

@@ -1004,7 +1004,7 @@ final class PlayerService: ObservableObject {
 
     private func handleUnplayable(_ track: Track) {
         consecutiveFailures += 1
-        // Coda-style: the toast names the song's own reason, never the raw
+        // The toast names the song's own reason, never the raw
         // upstream server message — that message came from the NetEase
         // primary resolve, so it used to masquerade as a QQ failure.
         let reason = track.playability(privilege: nil,
@@ -1696,9 +1696,13 @@ final class PlayerService: ObservableObject {
         case .daily:
             return (try await MusicAPI.dailyRecommendSongs(), .daily)
         case .cloud:
+            // Cloud drive is NetEase-only here; other platforms have no equivalent yet.
+            guard MusicProviderContext.shared.current == .netease else { return nil }
             let songs = try await MusicAPI.cloudSongs().data?.compactMap(\.simpleSong) ?? []
             return (songs, .cloud)
         case .recents:
+            // Recent plays and rankings are NetEase-only here.
+            guard MusicProviderContext.shared.current == .netease else { return nil }
             guard AccountStore.shared.isLoggedIn else { return nil }
             return (try await MusicAPI.recentSongs().map(\.song), .none)
         case .heartbeat:
@@ -1837,10 +1841,7 @@ final class PlayerService: ObservableObject {
     }
 
     private static var stateFileURL: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Kumone", isDirectory: true)
-        try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        return support.appendingPathComponent("player-state.json")
+        HAoDirectories.applicationSupport().appendingPathComponent("player-state.json")
     }
 }
 #endif

@@ -51,6 +51,10 @@ struct LoginKey {
     init(id: UUID, secret: SymmetricKey) {
         self.id = id
         self.secret = secret
+        // NOTE: the info strings below and the context string in `context`
+        // are cryptographic domain separators — sealed logins and verifiers
+        // written by earlier builds only verify under these exact strings,
+        // so they must not change. They are never shown to the user.
         sealing = HKDF<SHA256>.deriveKey(inputKeyMaterial: secret, info: Data("kumone.login.seal".utf8),
                                          outputByteCount: 32)
         let verifying = HKDF<SHA256>.deriveKey(inputKeyMaterial: secret, info: Data("kumone.login.verify".utf8),
@@ -108,40 +112,49 @@ struct LoginKeyStore {
 
     static var keychain: Self {
         let service = "sb.moe.kumone.sync-login-key"
+        func readSecret(serviceName: String, id: UUID) -> SymmetricKey? {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: serviceName,
+                kSecAttrAccount as String: id.uuidString,
+                kSecAttrSynchronizable as String: false,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+            ]
+            var result: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+                  let data = result as? Data, data.count == 32 else { return nil }
+            return SymmetricKey(data: data)
+        }
+        func deleteService(_ serviceName: String) {
+            SecItemDelete([
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: serviceName,
+                kSecAttrSynchronizable as String: false,
+            ] as CFDictionary)
+        }
+        func saveSecret(_ secret: SymmetricKey, serviceName: String, id: UUID) throws {
+            // One key at a time: a replaced key is useless and should not linger.
+            deleteService(serviceName)
+            let item: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: serviceName,
+                kSecAttrAccount as String: id.uuidString,
+                kSecAttrSynchronizable as String: false,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                kSecValueData as String: secret.withUnsafeBytes { Data($0) },
+            ]
+            let status = SecItemAdd(item as CFDictionary, nil)
+            guard status == errSecSuccess else {
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+            }
+        }
         return Self(
             load: { id in
-                let query: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: service,
-                    kSecAttrAccount as String: id.uuidString,
-                    kSecAttrSynchronizable as String: false,
-                    kSecReturnData as String: true,
-                    kSecMatchLimit as String: kSecMatchLimitOne,
-                ]
-                var result: CFTypeRef?
-                guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-                      let data = result as? Data, data.count == 32 else { return nil }
-                return SymmetricKey(data: data)
+                readSecret(serviceName: service, id: id)
             },
             save: { secret, id in
-                // One key at a time: a replaced key is useless and should not linger.
-                SecItemDelete([
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: service,
-                    kSecAttrSynchronizable as String: false,
-                ] as CFDictionary)
-                let item: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: service,
-                    kSecAttrAccount as String: id.uuidString,
-                    kSecAttrSynchronizable as String: false,
-                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-                    kSecValueData as String: secret.withUnsafeBytes { Data($0) },
-                ]
-                let status = SecItemAdd(item as CFDictionary, nil)
-                guard status == errSecSuccess else {
-                    throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-                }
+                try saveSecret(secret, serviceName: service, id: id)
             })
     }
 

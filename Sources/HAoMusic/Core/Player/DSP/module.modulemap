@@ -1,4 +1,4 @@
-module KumoneAudioDSP {
-    header "KumoneAudioDSP.h"
+module HAoAudioDSP {
+    header "HAoAudioDSP.h"
     export *
 }

@@ -83,44 +83,47 @@ final class SearchViewModel: ObservableObject {
         playlists = []
     }
 
-    /// Songs from NetEase and QQ, searched in parallel and merged: a QQ
-    /// song that duplicates a NetEase result (same name + artist +
-    /// duration within 2 seconds) is dropped, NetEase wins. QQ is capped
-    /// at 5 seconds so a slow QQ never delays the NetEase results.
-    /// Either source failing alone still shows the other's results; nil
-    /// only when both fail, so the tab retries.
-    private func mergedSongs(for query: String, limit: Int) async -> [Track]? {
-        async let neteaseTask = try? MusicAPI.search(query, type: .songs, limit: limit)
-        async let qqTask = qqSongs(for: query, limit: limit)
-        let (neteaseResult, qqTracks) = await (neteaseTask, qqTask)
-        let neteaseTracks = neteaseResult?.songs ?? []
-        guard neteaseResult != nil || !qqTracks.isEmpty else { return nil }
-        return neteaseTracks + qqTracks.filter { candidate in
-            !neteaseTracks.contains { existing in
-                existing.name.lowercased() == candidate.name.lowercased()
-                && existing.artistNames.lowercased() == candidate.artistNames.lowercased()
-                && abs(existing.durationMS - candidate.durationMS) <= 2000
-            }
+    /// 当前平台支不支持这个 tab（SearchViewModel.supports）。
+    static func supports(_ tab: Tab, provider: MusicProvider) -> Bool {
+        switch tab {
+        case .all: return true
+        case .songs: return provider.supports(.searchSongs)
+        case .artists: return provider.supports(.searchArtists)
+        case .albums: return provider.supports(.searchAlbums)
+        case .playlists: return provider.supports(.searchPlaylists)
         }
     }
 
-    private func qqSongs(for query: String, limit: Int) async -> [Track] {
-        await withTaskGroup(of: [Track].self) { group in
-            group.addTask {
-                guard let songs = try? await QQMusicAPI.shared.searchSongs(keyword: query, limit: limit) else { return [] }
-                return songs.compactMap { song -> Track? in
-                    guard let mid = song.qqMid, !mid.isEmpty else { return nil }
-                    return Track(qqSong: song)
-                }
-            }
+    /// 当前平台不支持的搜索类型直接返回空结果，绝不回落到别的平台。
+    /// MusicAPI.search 已按当前平台分发（网易 / QQ / 酷狗 / 汽水 / 波点）。
+    private func searchSupported(_ keyword: String, _ type: MusicAPI.SearchType, _ limit: Int, _ offset: Int) async throws -> MusicAPI.SearchResult {
+        let feature: MusicServiceFeature
+        switch type { case .songs: feature = .searchSongs; case .artists: feature = .searchArtists; case .albums: feature = .searchAlbums; case .playlists: feature = .searchPlaylists }
+        guard MusicProviderContext.shared.current.supports(feature) else {
+            return .init(songs: nil, albums: nil, artists: nil, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+        }
+        return try await MusicAPI.search(keyword, type: type, limit: limit, offset: offset)
+    }
+
+    /// 非网易的单平台搜索加 5 秒封顶：一个慢源不许拖住界面（原 QQ
+    /// 搜索的做法）。网易保持原有行为，不加封顶。
+    private func cappedSearch(_ keyword: String, _ type: MusicAPI.SearchType, _ limit: Int, _ offset: Int) async -> MusicAPI.SearchResult? {
+        guard MusicProviderContext.shared.current != .netease else {
+            return try? await searchSupported(keyword, type, limit, offset)
+        }
+        let work = Task { try? await self.searchSupported(keyword, type, limit, offset) }
+        let first = await withTaskGroup(of: MusicAPI.SearchResult?.self) { group in
+            group.addTask { await work.value }
             group.addTask {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
-                return []
+                return nil
             }
-            let first = await group.next() ?? []
+            let first = await group.next() ?? nil
             group.cancelAll()
             return first
         }
+        if first == nil { work.cancel() }
+        return first
     }
 
     func load(tab: Tab) async {
@@ -138,14 +141,14 @@ final class SearchViewModel: ObservableObject {
         // instead of keeping an empty result for this query.
         switch tab {
         case .all:
-            async let songsTask = mergedSongs(for: trimmed, limit: 12)
-            async let artistsTask = try? MusicAPI.search(trimmed, type: .artists, limit: 10)
-            async let albumsTask = try? MusicAPI.search(trimmed, type: .albums, limit: 10)
-            async let playlistsTask = try? MusicAPI.search(trimmed, type: .playlists, limit: 10)
+            async let songsTask = cappedSearch(trimmed, .songs, 12, 0)
+            async let artistsTask = cappedSearch(trimmed, .artists, 10, 0)
+            async let albumsTask = cappedSearch(trimmed, .albums, 10, 0)
+            async let playlistsTask = cappedSearch(trimmed, .playlists, 10, 0)
             let (songResult, artistResult, albumResult, playlistResult) =
                 await (songsTask, artistsTask, albumsTask, playlistsTask)
             guard generation == requestGeneration else { return }
-            songs = songResult ?? []
+            songs = songResult?.songs ?? []
             artists = artistResult?.artists ?? []
             albums = albumResult?.albums ?? []
             playlists = playlistResult?.playlists ?? []
@@ -153,21 +156,21 @@ final class SearchViewModel: ObservableObject {
                 loadedTabs.remove(tab)
             }
         case .songs:
-            let merged = await mergedSongs(for: trimmed, limit: 100)
+            let result = await cappedSearch(trimmed, .songs, 100, 0)
             guard generation == requestGeneration else { return }
-            if let merged { songs = merged } else { loadedTabs.remove(tab) }
+            if let result { songs = result.songs ?? [] } else { loadedTabs.remove(tab) }
         case .artists:
-            let result = try? await MusicAPI.search(trimmed, type: .artists, limit: 50)
+            let result = await cappedSearch(trimmed, .artists, 50, 0)
             guard generation == requestGeneration else { return }
-            if let result { artists = result.artists ?? artists } else { loadedTabs.remove(tab) }
+            if let result { artists = result.artists ?? [] } else { loadedTabs.remove(tab) }
         case .albums:
-            let result = try? await MusicAPI.search(trimmed, type: .albums, limit: 50)
+            let result = await cappedSearch(trimmed, .albums, 50, 0)
             guard generation == requestGeneration else { return }
-            if let result { albums = result.albums ?? albums } else { loadedTabs.remove(tab) }
+            if let result { albums = result.albums ?? [] } else { loadedTabs.remove(tab) }
         case .playlists:
-            let result = try? await MusicAPI.search(trimmed, type: .playlists, limit: 50)
+            let result = await cappedSearch(trimmed, .playlists, 50, 0)
             guard generation == requestGeneration else { return }
-            if let result { playlists = result.playlists ?? playlists } else { loadedTabs.remove(tab) }
+            if let result { playlists = result.playlists ?? [] } else { loadedTabs.remove(tab) }
         }
     }
 }
@@ -273,7 +276,7 @@ struct SearchView: View {
 
     private var tabPicker: some View {
         Picker("", selection: $model.tab) {
-            ForEach(SearchViewModel.Tab.allCases) { tab in
+            ForEach(SearchViewModel.Tab.allCases.filter { SearchViewModel.supports($0, provider: MusicProviderContext.shared.current) }) { tab in
                 Text(LocalizedStringKey(tab.rawValue)).tag(tab)
             }
         }
@@ -397,7 +400,7 @@ struct SearchView: View {
 
     private func artistCards(_ items: some Collection<ArtistSummary>) -> some View {
         ForEach(Array(items)) { artist in
-            // Value-based link on the shared route (Coda): pushed pages get
+            // Value-based link on the shared route: pushed pages get
             // the back row and navigation-path lifecycle handling.
             NavigationLink(value: Destination.artist(artist.id)) {
                 VStack(spacing: 10) {

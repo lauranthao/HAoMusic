@@ -6,7 +6,7 @@ import SwiftUI
 // without tailing a log while trying to hear a seam. macOS only — there is no
 // AutoMix on iOS (every plan is `.gapless`), so there is nothing to watch.
 //
-// DEBUG builds only (as is its menu and window scene in `KumoneApp`).
+// DEBUG builds only (as is its menu and window scene in `HAoMusicMacApp`).
 // `Scripts/build-app.sh` defaults to the `debug` configuration, so the builds
 // that go to the listening machine keep it; release builds never show it.
 // `AutoMixDebugModel` itself stays compiled everywhere and is inert unless

@@ -1,9 +1,8 @@
 // Hosts the official Qishui verification component. The native chrome reuses
 // the login sheet's title style and spacing; the verification UI itself
-// belongs to Qishui.
+// belongs to Qishui. iOS only.
 //
-// Reference: Coda (Wow-CaiCai/Coda, AGPL-3.0),
-// Features/Pages/QishuiSecurityVerificationView.swift. iOS only.
+// Licence attribution: see ThirdPartyNotices.
 import SwiftUI
 import WebKit
 

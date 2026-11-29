@@ -5,7 +5,7 @@ import CoreGraphics
 import AppKit
 #endif
 
-/// Artwork-driven page background, the way Coda does it: a detail page takes
+/// Artwork-driven page background: a detail page takes
 /// its background from its hero artwork — artist avatar, album or playlist
 /// cover, or the first track's cover. The average color, mixed toward neutral,
 /// fills the page; the blurred artwork floats over it at low opacity under a

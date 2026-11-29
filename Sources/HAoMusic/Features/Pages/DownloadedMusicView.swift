@@ -418,7 +418,7 @@ struct DownloadCollectionButton: View {
     var enabled = true
     var compact = false
     /// Renders as a text row (plus pause/resume/stop/remove rows) for use
-    /// inside a Menu, like Coda's more menus.
+    /// inside a Menu, like the more menus elsewhere.
     var menuPresentation = false
     @ObservedObject private var downloads = DownloadManager.shared
     @ObservedObject private var progress = DownloadManager.shared.progress

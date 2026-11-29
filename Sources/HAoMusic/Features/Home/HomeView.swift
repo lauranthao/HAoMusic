@@ -54,6 +54,16 @@ final class HomeViewModel: ObservableObject {
     @Published var failedToplistIDs: Set<Int> = []
     private var toplistRequests: [Int: UUID] = [:]
     private var toplistFetchedAt: [Int: Date] = [:]
+    /// The account this page was loaded for. A change clears every shelf
+    /// before the new account's content loads, so stale lists can never
+    /// survive a platform or account switch.
+    private var authentication: String?
+    /// When the current page finished loading. Same-account loads within
+    /// 30 minutes reuse the page; only daily picks refresh.
+    private var loadedAt: Date?
+    /// The account dailySongs belongs to, so a different account on the
+    /// same platform still gets its own daily picks.
+    private var dailyAccount: String?
     @Published var newAlbums: [AlbumSummary] = []
     @Published var topArtists: [ArtistSummary] = []
     @Published var dailyFirstCover: String?
@@ -61,7 +71,7 @@ final class HomeViewModel: ObservableObject {
     /// 每日推荐 card). QQ calls it 每日 30 首, the others 每日推荐.
     @Published var dailySongs: [Track] = []
 
-    /// Coda's home order: 飙升榜, 热歌榜, 新歌榜 first, the rest in API order.
+    /// Home order: 飙升榜, 热歌榜, 新歌榜 first, the rest in API order.
     static let homeToplistLeadingIDs = [19_723_756, 3_778_678, 3_779_629]
 
     static func orderedToplists(_ charts: [ToplistItem]) -> [ToplistItem] {
@@ -180,18 +190,66 @@ final class HomeViewModel: ObservableObject {
         likedArtistSongs = Self.interleaveSongs(groups, excluding: likedIDs, limit: 36)
     }
 
-    func load(loggedIn: Bool) async {
-        if case .loaded = state { return }
-        state = .loading
+    func load(loggedIn: Bool, force: Bool = false) async {
+        let binding = MusicProviderContext.shared.authenticationKey
+        if binding != authentication {
+            authentication = binding
+            recommendPlaylists = []
+            radarPlaylists = []
+            toplists = []
+            trendingSongs = []
+            newAlbums = []
+            topArtists = []
+            dailyFirstCover = nil
+            dailySongs = []
+            dailyAccount = nil
+            toplistTracks = [:]
+            toplistPreviousRanks = [:]
+            toplistGrowthRatios = [:]
+            failedToplistIDs = []
+            toplistRequests = [:]
+            toplistFetchedAt = [:]
+            regionalCache = [:]
+            regionalSongs = []
+            regionalArea = .all
+            likedArtistKey = nil
+            likedArtistSongs = []
+            loadedAt = nil
+            state = .idle
+        } else if !force, case .loaded = state, let loadedAt, Date().timeIntervalSince(loadedAt) < 1800 {
+            // Same account, fresh page: charts stay, but a fresh login may
+            // have unlocked daily picks the guest load skipped.
+            for chart in toplists.prefix(3) { await loadToplistTracks(id: chart.id) }
+            if loggedIn, MusicProviderContext.shared.current != .netease {
+                let key = AccountStore.shared.offlineScope
+                if dailySongs.isEmpty || dailyAccount != key {
+                    dailyAccount = key
+                    dailySongs = (try? await PlatformMusicAPI.shared.dailySongs()) ?? []
+                }
+            } else if loggedIn, MusicProviderContext.shared.current == .netease, dailyFirstCover == nil {
+                if let daily = try? await MusicAPI.dailyRecommendSongs() {
+                    dailyFirstCover = daily.first?.album.picUrl
+                }
+            }
+            return
+        }
+        if toplists.isEmpty && newAlbums.isEmpty { state = .loading }
 
         // Non-NetEase platforms only get charts here; their shelves come
         // from HomeDiscoveryModel, and new albums / artists / radar /
         // regional / liked-artist shelves are NetEase-only by design.
         if MusicProviderContext.shared.current != .netease {
-            async let chartsTask = try? PlatformMusicAPI.shared.topLists()
+            async let chartsTask = try? MusicAPI.toplists()
             async let dailyTask: [Track]? = loggedIn ? try? PlatformMusicAPI.shared.dailySongs() : nil
-            toplists = await chartsTask ?? []
-            dailySongs = await dailyTask ?? []
+            let charts = await chartsTask
+            let daily = await dailyTask
+            guard binding == MusicProviderContext.shared.authenticationKey, !Task.isCancelled else { return }
+            if let charts { toplists = charts }
+            if let daily {
+                dailySongs = daily
+                dailyAccount = AccountStore.shared.offlineScope
+            }
+            loadedAt = Date()
             state = toplists.isEmpty ? .error(String(localized: "网络连接失败")) : .loaded
             return
         }
@@ -203,22 +261,31 @@ final class HomeViewModel: ObservableObject {
         async let artistsTask = try? MusicAPI.topArtists()
 
         let playlists = await playlistsTask
+        let charts = await toplistsTask
+        let trending = await trendingTask
+        let albums = await albumsTask
+        let artists = await artistsTask
+        guard binding == MusicProviderContext.shared.authenticationKey, !Task.isCancelled else { return }
         recommendPlaylists = playlists
-        toplists = Self.orderedToplists((await toplistsTask ?? []).filter {
-            [19_723_756, 3_779_629, 2_884_035, 3_778_678, 60198].contains($0.id)
-        })
-        trendingSongs = await trendingTask
-        newAlbums = await albumsTask ?? []
-        let artists = await artistsTask ?? []
-        topArtists = Array(artists.shuffled().prefix(6))
+        if let charts {
+            toplists = Self.orderedToplists(charts.filter {
+                [19_723_756, 3_779_629, 2_884_035, 3_778_678, 60198].contains($0.id)
+            })
+        }
+        trendingSongs = trending
+        if let albums { newAlbums = albums }
+        if let artists { topArtists = Array(artists.shuffled().prefix(6)) }
 
         if loggedIn {
             if let daily = try? await MusicAPI.dailyRecommendSongs() {
+                guard binding == MusicProviderContext.shared.authenticationKey, !Task.isCancelled else { return }
                 dailyFirstCover = daily.first?.album.picUrl
             }
             await loadRadarPlaylists()
+            guard binding == MusicProviderContext.shared.authenticationKey, !Task.isCancelled else { return }
         }
 
+        loadedAt = Date()
         state = playlists.isEmpty && newAlbums.isEmpty ? .error(String(localized: "网络连接失败")) : .loaded
     }
 
@@ -237,11 +304,11 @@ final class HomeViewModel: ObservableObject {
         likedArtistKey = nil
         likedArtistSongs = []
         refreshNonce &+= 1
-        await load(loggedIn: loggedIn)
+        await load(loggedIn: loggedIn, force: true)
     }
 
     /// 近期热播: the homepage-blocks trending slot first; when the homepage
-    /// carries no trending block, Coda's own fallback is the area-0 new-songs list.
+    /// carries no trending block, the fallback is the area-0 new-songs list.
     private func loadTrendingSongs() async -> [Track] {
         if let songs = try? await MusicAPI.homeDiscoveryTrending(), !songs.isEmpty {
             return songs
@@ -257,24 +324,23 @@ final class HomeViewModel: ObservableObject {
                now.timeIntervalSince(fetchedAt) < 1800 { return }
         }
         let request = UUID()
+        let binding = MusicProviderContext.shared.authenticationKey
         toplistRequests[id] = request
         defer { if toplistRequests[id] == request { toplistRequests[id] = nil } }
         do {
-            let tracks: (tracks: [Track], previousRanks: [Int: Int], growthRatios: [Int: Double])
-            if MusicProviderContext.shared.current == .netease {
-                tracks = try await MusicAPI.toplistPreviewTracks(id: id)
-            } else {
-                tracks = try await PlatformMusicAPI.shared.toplistPreviewTracks(id: id)
-            }
+            // The entry point routes by platform; a preview fetched for the
+            // old platform is dropped below instead of landing on the new one.
+            let tracks = try await MusicAPI.toplistPreviewTracks(id: id)
             try Task.checkCancellation()
-            guard toplistRequests[id] == request else { return }
+            guard toplistRequests[id] == request, binding == MusicProviderContext.shared.authenticationKey else { return }
             toplistGrowthRatios[id] = tracks.growthRatios
             toplistPreviousRanks[id] = tracks.previousRanks
             toplistTracks[id] = tracks.tracks
             toplistFetchedAt[id] = now
             failedToplistIDs.remove(id)
         } catch {
-            if !Task.isCancelled, toplistRequests[id] == request { failedToplistIDs.insert(id) }
+            if !Task.isCancelled, toplistRequests[id] == request,
+               binding == MusicProviderContext.shared.authenticationKey { failedToplistIDs.insert(id) }
         }
     }
 
@@ -450,7 +516,7 @@ struct HomeView: View {
             }
 
             if isNetease, !model.newAlbums.isEmpty {
-                // Two rows like Coda's new-albums shelf: each column stacks
+                // Two rows like the new-albums shelf: each column stacks
                 // two album cards, and the columns scroll horizontally. Same
                 // cards, same data, same tap. The rows are sized from the
                 // fitted card size, not from coverShelfHeight (which assumes
@@ -638,7 +704,7 @@ struct HomeView: View {
     /// as 新碟上架 (two album cards per column). Each column is one
     /// TrackListView, so rows keep their play, download and menu behaviour.
     /// A column is most of the content width with the next one peeking in,
-    /// so the shelf reads as swipeable. Coda's song shelves stack 3 rows
+    /// so the shelf reads as swipeable. Song shelves stack 3 rows
     /// per column; the regional and liked-artist shelves keep 2.
     private func songColumnShelf(tracks: [Track], rowsPerColumn: Int = 2) -> some View {
         let columns = stride(from: 0, to: tracks.count, by: rowsPerColumn)
@@ -659,7 +725,7 @@ struct HomeView: View {
         .onPreferenceChange(SongShelfWidthKey.self) { songShelfWidth = $0 }
     }
 
-    /// 近期热播 (Coda's trending slot): three songs per column, swiping
+    /// 近期热播 (trending slot): three songs per column, swiping
     /// horizontally like the other song shelves. The header opens the full list.
     private var trendingSection: some View {
         VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
@@ -873,7 +939,7 @@ struct CoverCardBody: View {
     }
 }
 
-/// Coda's home ranking section: horizontally swiping chart cards, each with
+/// Home ranking section: horizontally swiping chart cards, each with
 /// its cover header and ten ranked rows. Charts load their tracks lazily as
 /// their card appears; the header opens the all-charts page.
 struct HomeToplistsSection: View {

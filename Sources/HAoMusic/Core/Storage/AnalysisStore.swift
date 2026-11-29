@@ -48,7 +48,7 @@ actor AnalysisStore {
     private let encoder = JSONEncoder()
 
     private init() {
-        directory = KumoneDirectories.applicationSupport("Analysis")
+        directory = HAoDirectories.applicationSupport("Analysis")
     }
 
     /// Test seam: an isolated store over a temporary directory.

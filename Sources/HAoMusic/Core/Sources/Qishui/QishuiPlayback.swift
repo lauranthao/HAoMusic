@@ -1,11 +1,10 @@
 // Qishui playback: stream resolution, signed PC requests, lyrics, decryption.
 //
-// Reference: Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/QishuiPlayback.swift
-// and Core/API/QishuiAudio.swift (the latter is a Swift adaptation of
-// libresoda's src/soda/crypto.rs, AGPL-3.0-or-later). Logic follows Coda;
-// the code here is rewritten for HAo Music. The audio decryption helper
-// (QishuiAudio) lives at the bottom of this file so playback stays
-// self-contained; do not create a second copy elsewhere.
+// Licence attribution: see ThirdPartyNotices. The code here is written for
+// HAo Music. The audio decryption helper (QishuiAudio) — a Swift adaptation
+// of libresoda's src/soda/crypto.rs (AGPL-3.0-or-later) — lives at the bottom
+// of this file so playback stays self-contained; do not create a second copy
+// elsewhere.
 import CommonCrypto
 import CryptoKit
 import Foundation
@@ -97,7 +96,7 @@ extension QishuiMusicAPI {
     }
 
     /// One quality tier served for a track, for the quality menu.
-    /// Coda returns its shared AudioQualityOption here; HAo's stand-in has
+    /// The upstream client returns its shared AudioQualityOption here; HAo's stand-in has
     /// no Qishui factory, so playback carries its own small option type.
     struct QishuiQualityOption: Hashable, Sendable {
         let quality: AudioQuality

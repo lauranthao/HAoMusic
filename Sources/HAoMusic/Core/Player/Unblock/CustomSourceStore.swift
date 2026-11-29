@@ -64,7 +64,7 @@ final class CustomSourceStore: ObservableObject {
     private var loading: [String: Task<LXScriptRuntime.Capabilities, Error>] = [:]
     private let fileURL: URL
 
-    init(fileURL: URL = KumoneDirectories.applicationSupport("CustomSources").appendingPathComponent("sources.json")) {
+    init(fileURL: URL = HAoDirectories.applicationSupport("CustomSources").appendingPathComponent("sources.json")) {
         self.fileURL = fileURL
         if let data = try? Data(contentsOf: fileURL),
            let stored = try? JSONDecoder().decode([CustomSource].self, from: data) {
@@ -134,8 +134,9 @@ final class CustomSourceStore: ObservableObject {
         var version = 1
         let sources: [Item]
         static let formatName = "hao.custom-sources"
-        /// Coda's export wrapper: same shape, accepted on import so a
-        /// user moving from Coda does not have to re-import by hand.
+        /// Legacy export wrapper: same shape, accepted on import so a user
+        /// moving from another app using this format does not have to
+        /// re-import by hand.
         static let legacyFormatName = "coda.custom-sources"
     }
 

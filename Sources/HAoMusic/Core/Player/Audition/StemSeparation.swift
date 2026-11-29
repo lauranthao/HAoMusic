@@ -4,7 +4,7 @@ import Foundation
 
 /// The process's vocal separator, if it has one.
 ///
-/// KumoneCore does not depend on StemKit — separation is a macOS-only,
+/// The HAoMusic core does not depend on StemKit — separation is a macOS-only,
 /// model-backed, seconds-per-window concern and this module is the shared
 /// playback core. So the separator is *installed* from outside (the app's
 /// launcher) as a plain closure, and everything here knows

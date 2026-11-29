@@ -1,5 +1,5 @@
-// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/MusicServiceCatalog.swift,
-// upstream 0.1.3 (22bc58e). Semantic operations used by the shared music UI.
+// Music service catalog. Licence attribution: see ThirdPartyNotices.
+// Semantic operations used by the shared music UI.
 // An unavailable operation is hidden or rejected, never silently sent to a
 // different platform. NetEase endpoint names use HAo's MusicAPI.
 import Foundation

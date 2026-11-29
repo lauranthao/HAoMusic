@@ -8,6 +8,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// caller cannot always check first — `AVAudioPlayerNode.play()` throws
 /// "player did not see an IO cycle" in a window no public property reveals —
 /// and uncaught, each is a crash of the whole app.
-FOUNDATION_EXPORT NSException *_Nullable KumoneCatchException(NS_NOESCAPE void (^block)(void));
+FOUNDATION_EXPORT NSException *_Nullable HAoCatchException(NS_NOESCAPE void (^block)(void));
 
 NS_ASSUME_NONNULL_END

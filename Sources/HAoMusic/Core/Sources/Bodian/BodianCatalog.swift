@@ -19,6 +19,40 @@ extension BodianMusicAPI {
         let preview: [ProviderSong]
     }
 
+    // MARK: 搜索
+
+    private func searchPage(_ path: String, keyword: String, limit: Int, offset: Int) async throws -> (rows: [[String: Any]], total: Int?) {
+        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty, keyword.count <= 500 else { return ([], 0) }
+        let data = try await data(path, [("keyword", keyword)] + Self.page(limit: limit, offset: offset, firstPage: 0))
+        let rows = data["resultList"] as? [[String: Any]] ?? []
+        return (Array(rows.dropFirst(offset % min(max(limit, 1), 100))), Self.int(data["total"]))
+    }
+
+    func searchAlbums(keyword: String, limit: Int, offset: Int) async throws -> (albums: [ProviderAlbum], total: Int?) {
+        let page = try await searchPage("search/album/list", keyword: keyword, limit: limit, offset: offset)
+        return (page.rows.compactMap(Self.album), page.total)
+    }
+
+    func searchArtists(keyword: String, limit: Int, offset: Int) async throws -> (artists: [ProviderArtist], total: Int?) {
+        let page = try await searchPage("search/artist/list", keyword: keyword, limit: limit, offset: offset)
+        return (page.rows.compactMap { row in
+            guard let id = Self.idString(row["artistId"] ?? row["id"]) else { return nil }
+            return ProviderArtist(id: id, name: Self.string(row["name"]), coverURL: Self.coverURL(row["pic"]), source: .bodian)
+        }, page.total)
+    }
+
+    /// 搜索歌单：行是 snake_case，曲目数叫 `musicnum`。
+    func searchPlaylists(keyword: String, limit: Int, offset: Int) async throws -> (playlists: [ProviderPlaylist], total: Int?) {
+        let page = try await searchPage("search/playlist/list", keyword: keyword, limit: limit, offset: offset)
+        return (page.rows.compactMap { row in
+            var item = row
+            item["musicCount"] = row["musicnum"]
+            item["creatorId"] = row["creator_id"]
+            return Self.playlist(item, source: Self.int(row["source"]) ?? 4)
+        }, page.total)
+    }
+
     // MARK: 排行榜
 
     /// 22 个公开榜单，分组返回；H5 外链榜没有 id，直接跳过。

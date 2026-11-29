@@ -232,7 +232,7 @@ struct MainWindow: View {
 #endif
             DesktopLyricsController.shared.sync(with: settings.showDesktopLyrics)
             await DownloadManager.shared.start()
-            if KumonePaths.isOfflineUITest { selection = .downloaded }
+            if HAoPaths.isOfflineUITest { selection = .downloaded }
             await account.bootstrap()
         }
         .onChange(of: settings.showDesktopLyrics) { _ in
@@ -769,6 +769,9 @@ struct SearchFieldView: View {
         #endif
         .animation(AppAnimation.quick, value: focused)
         .task {
+            // The default keyword comes from the NetEase service; other
+            // platforms leave the placeholder blank.
+            guard MusicProviderContext.shared.current == .netease else { return }
             if let keyword = try? await MusicAPI.searchDefaultKeyword(), !keyword.isEmpty {
                 placeholder = keyword
                 placeholderQuery = keyword

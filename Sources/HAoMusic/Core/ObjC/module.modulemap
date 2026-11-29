@@ -1,4 +1,4 @@
-module KumoneObjC {
-    header "KumoneObjC.h"
+module HAoObjC {
+    header "HAoObjC.h"
     export *
 }

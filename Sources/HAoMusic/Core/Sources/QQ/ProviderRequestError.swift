@@ -1,4 +1,4 @@
-// Adapted from XIaodou0416/Beans-Music (MIT); see ThirdPartyNotices/Beans-Music.md.
+// Provider request errors. Licence attribution: see ThirdPartyNotices.
 import Foundation
 enum ProviderRequestError: LocalizedError {
     case network

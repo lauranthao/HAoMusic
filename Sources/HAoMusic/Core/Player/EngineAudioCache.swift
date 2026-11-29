@@ -45,7 +45,7 @@ actor EngineAudioCache {
     private let inUse = OSAllocatedUnfairLock(initialState: Set<String>())
 
     private init() {
-        directory = KumoneDirectories.caches("Audio")
+        directory = HAoDirectories.caches("Audio")
         fetch = { try await Self.fetch($0) }
         if UserDefaults.standard.object(forKey: SettingsManager.Keys.audioCacheLimit) != nil {
             limitBytes = Int64(UserDefaults.standard

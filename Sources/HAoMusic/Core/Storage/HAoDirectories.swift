@@ -1,7 +1,7 @@
 import Foundation
 
 /// The app's on-disk homes, so every store spells the `Kumone/…` folder once.
-enum KumoneDirectories {
+enum HAoDirectories {
     /// `~/Library/Application Support/Kumone/<sub>`, created on first use.
     static func applicationSupport(_ sub: String? = nil) -> URL {
         directory(for: .applicationSupportDirectory, sub: sub)

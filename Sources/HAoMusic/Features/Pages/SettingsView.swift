@@ -101,6 +101,23 @@ struct SettingsView: View {
 
     private var settingsForm: some View {
         Form {
+            MusicAccountsSection(presentation: accountsPresentation)
+
+            Section("账号") {
+                if let profile = account.profile {
+                    LabeledContent("当前账号", value: profile.nickname)
+                    Button("退出登录", role: .destructive) {
+                        Task {
+                            do { try await AccountStore.shared.logout() }
+                            catch { ToastCenter.shared.show(error.localizedDescription) }
+                        }
+                    }
+                } else {
+                    Text("未登录")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("播放") {
                 Picker("音质", selection: $settings.audioQuality) {
                     ForEach(AudioQuality.allCases) { quality in
@@ -252,23 +269,6 @@ struct SettingsView: View {
             #endif
 
             SyncSettingsSection()
-
-            MusicAccountsSection(presentation: accountsPresentation)
-
-            Section("账号") {
-                if let profile = account.profile {
-                    LabeledContent("当前账号", value: profile.nickname)
-                    Button("退出登录", role: .destructive) {
-                        Task {
-                            do { try await AccountStore.shared.logout() }
-                            catch { ToastCenter.shared.show(error.localizedDescription) }
-                        }
-                    }
-                } else {
-                    Text("未登录")
-                        .foregroundStyle(.secondary)
-                }
-            }
 
             AboutSections(
                 info: HAoAboutInfo(version: appVersion, build: appBuild ?? "—"),

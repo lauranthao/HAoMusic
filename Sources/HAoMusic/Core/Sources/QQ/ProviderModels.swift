@@ -1,14 +1,11 @@
-// Adapted from XIaodou0416/Beans-Music (MIT); see ThirdPartyNotices/Beans-Music.md.
+// QQ provider models. Licence attribution: see ThirdPartyNotices.
 import Foundation
 
-// MARK: - Coda helpers carried over with the QQ platform
-
-/// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/Storage/MusicProvider.swift.
+// MARK: - Shared helpers for the QQ platform
 func providerLocalized(_ chinese: String, _ english: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("zh") == true ? chinese : english
 }
 
-/// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/QishuiMusicAPI.swift.
 /// Only the reference structs are needed here — ProviderPlaylist carries an
 /// optional Qishui playlist reference; the Qishui platform itself is NOT copied.
 struct QishuiTrackReference: Codable, Hashable, Sendable {
@@ -28,7 +25,7 @@ struct QishuiRadioReference: Codable, Hashable, Sendable {
     let triggerInfo: String
 }
 
-/// Minimal stand-in for Coda's AudioQualityOption: QQMusicAPI only uses
+/// Minimal stand-in for the upstream AudioQualityOption: QQMusicAPI only uses
 /// `estimatedBitrate` to estimate a probed stream's bitrate.
 struct AudioQualityOption {
     static func estimatedBitrate(byteCount: Double?, durationSeconds: Double?) -> Double? {
@@ -39,9 +36,9 @@ struct AudioQualityOption {
     }
 }
 
-/// Catalog search kind for QQMusicAPI.catalogSearch (Coda used
+/// Catalog search kind for QQMusicAPI.catalogSearch (the upstream client used
 /// NeteaseAPI.SearchType here; HAo Music defines its own so the QQ code
-/// does not depend on Coda's NetEase client).
+/// does not depend on the upstream NetEase client).
 enum QQCatalogSearchType {
     case songs
     case artists

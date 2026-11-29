@@ -1,10 +1,10 @@
-#include "KumoneAudioDSP.h"
+#include "HAoAudioDSP.h"
 
 #include <stdatomic.h>
 #include <string.h>
 
 static _Atomic(uint32_t) revision = 0;
-static _Atomic(uint32_t) gainBits[KUMONE_EQUALIZER_BAND_COUNT];
+static _Atomic(uint32_t) gainBits[HAO_EQUALIZER_BAND_COUNT];
 static _Atomic(uint32_t) preampBits;
 static _Atomic(uint32_t) bypassedBits = 1;
 
@@ -20,13 +20,13 @@ static float floatFromBits(uint32_t bits) {
     return value;
 }
 
-uint32_t KumoneEqualizerPublish(const float gains[KUMONE_EQUALIZER_BAND_COUNT],
-                                float preampDB,
-                                bool bypassed) {
+uint32_t HAoEqualizerPublish(const float gains[HAO_EQUALIZER_BAND_COUNT],
+                             float preampDB,
+                             bool bypassed) {
     // Odd means a writer is in flight. Every field is atomic as well, so even
     // the bounded fallback in the reader remains data-race free.
     atomic_fetch_add_explicit(&revision, 1, memory_order_acq_rel);
-    for (int index = 0; index < KUMONE_EQUALIZER_BAND_COUNT; index += 1) {
+    for (int index = 0; index < HAO_EQUALIZER_BAND_COUNT; index += 1) {
         atomic_store_explicit(&gainBits[index], bitsFromFloat(gains[index]),
                               memory_order_relaxed);
     }
@@ -35,9 +35,9 @@ uint32_t KumoneEqualizerPublish(const float gains[KUMONE_EQUALIZER_BAND_COUNT],
     return atomic_fetch_add_explicit(&revision, 1, memory_order_release) + 1;
 }
 
-uint32_t KumoneEqualizerLoad(float gains[KUMONE_EQUALIZER_BAND_COUNT],
-                             float *preampDB,
-                             bool *bypassed) {
+uint32_t HAoEqualizerLoad(float gains[HAO_EQUALIZER_BAND_COUNT],
+                          float *preampDB,
+                          bool *bypassed) {
     uint32_t start = 0;
     uint32_t end = 0;
     for (int attempt = 0; attempt < 4; attempt += 1) {
@@ -45,7 +45,7 @@ uint32_t KumoneEqualizerLoad(float gains[KUMONE_EQUALIZER_BAND_COUNT],
         if ((start & 1U) != 0) {
             continue;
         }
-        for (int index = 0; index < KUMONE_EQUALIZER_BAND_COUNT; index += 1) {
+        for (int index = 0; index < HAO_EQUALIZER_BAND_COUNT; index += 1) {
             gains[index] = floatFromBits(
                 atomic_load_explicit(&gainBits[index], memory_order_relaxed));
         }
@@ -60,7 +60,7 @@ uint32_t KumoneEqualizerLoad(float gains[KUMONE_EQUALIZER_BAND_COUNT],
     // A UI gesture can publish repeatedly. Atomic fields make a mixed fallback
     // safe; the DSP's 80 ms glide makes it inaudible, and the next buffer will
     // pick up the settled revision.
-    for (int index = 0; index < KUMONE_EQUALIZER_BAND_COUNT; index += 1) {
+    for (int index = 0; index < HAO_EQUALIZER_BAND_COUNT; index += 1) {
         gains[index] = floatFromBits(
             atomic_load_explicit(&gainBits[index], memory_order_relaxed));
     }
@@ -70,7 +70,7 @@ uint32_t KumoneEqualizerLoad(float gains[KUMONE_EQUALIZER_BAND_COUNT],
     return end & ~1U;
 }
 
-void KumoneEqualizerReset(void) {
-    float gains[KUMONE_EQUALIZER_BAND_COUNT] = {0};
-    KumoneEqualizerPublish(gains, 0, true);
+void HAoEqualizerReset(void) {
+    float gains[HAO_EQUALIZER_BAND_COUNT] = {0};
+    HAoEqualizerPublish(gains, 0, true);
 }

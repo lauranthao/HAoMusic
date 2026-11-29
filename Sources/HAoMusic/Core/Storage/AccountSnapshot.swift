@@ -11,7 +11,7 @@ struct AccountSnapshot: Codable {
 }
 
 struct AccountSnapshotStorage {
-    static let shared = AccountSnapshotStorage(url: KumonePaths.applicationSupport.appendingPathComponent("account-snapshot.json"))
+    static let shared = AccountSnapshotStorage(url: HAoPaths.applicationSupport.appendingPathComponent("account-snapshot.json"))
     let url: URL
 
     func load(fingerprint: String?) -> AccountSnapshot? {

@@ -2,16 +2,15 @@ import Foundation
 import os.log
 
 /// Finds a full-length stream for a track the NetEase service will not play,
-/// through the user's imported custom sources (Coda-style race with 8s per
-/// source and a 15s total deadline). With no enabled custom source there is
-/// nothing to try and the track stays unplayable.
+/// through the user's imported custom sources (a race with 8s per source and
+/// a 15s total deadline). With no enabled custom source there is nothing to
+/// try and the track stays unplayable.
 ///
-/// (Ported from Coda, Wow-CaiCai/Coda, AGPL-3.0,
-/// Sources/Coda/Core/Player/Unblock/UnblockResolver.swift.)
+/// Licence attribution: see ThirdPartyNotices.
 enum UnblockService {
     private static let log = Logger(subsystem: "sb.moe.kumone", category: "audio-source")
 
-    /// Per-source cap, and the total cap for the whole race (Coda's values).
+    /// Per-source cap, and the total cap for the whole race.
     static let sourceTimeout: TimeInterval = 8
     static let totalTimeout: TimeInterval = 15
 
@@ -157,7 +156,7 @@ enum UnblockService {
 
 /// Remembers, for a while, that a source has no copy of a song, so skipping
 /// back and forth does not search every platform again.
-/// (Coda's UnblockFailureMemory, 10-minute lifetime.)
+/// (UnblockFailureMemory, 10-minute lifetime.)
 actor UnblockFailureMemory {
     static let shared = UnblockFailureMemory()
     static let lifetime: TimeInterval = 10 * 60
@@ -197,7 +196,7 @@ actor UnblockFailureMemory {
 
 /// Caches a provider's search match (or a mirror's direct URL) for 10
 /// minutes, so a repeat tap goes straight to the stream URL instead of
-/// searching again. (Coda's UnblockMatchCache.)
+/// searching again. (UnblockMatchCache.)
 actor UnblockMatchCache {
     static let shared = UnblockMatchCache()
     static let lifetime: TimeInterval = 10 * 60

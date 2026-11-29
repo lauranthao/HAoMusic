@@ -1,6 +1,6 @@
 import SwiftUI
 
-// HAo Music iOS entry point (adapted from Kumone's ios/KumoneIOS/KumoneIOSApp.swift).
+// HAo Music iOS entry point.
 // No launch animation: WindowGroup opens straight onto IOSMainWindow.
 @main
 struct HAoMusicApp: App {

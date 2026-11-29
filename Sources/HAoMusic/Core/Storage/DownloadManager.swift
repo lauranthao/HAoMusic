@@ -63,7 +63,7 @@ final class DownloadManager: ObservableObject {
                                       transport: BackgroundDownloadTransport(inbox: root.appendingPathComponent("inbox")),
                                       accountScope: AccountStore.shared.offlineScope)
         manager.observeForeground()
-        if !KumonePaths.isOfflineUITest { manager.monitorNetwork() }
+        if !HAoPaths.isOfflineUITest { manager.monitorNetwork() }
         Task { await manager.start() }
         return manager
     }()

@@ -156,7 +156,7 @@ struct ArtistDetailView: View {
 
     // MARK: - Compact Header
 
-    // Coda-style hero: large circular photo, alias, counts, then the
+    // Hero: large circular photo, alias, counts, then the
     // follow / 播放 / more row.
     private func compactHeader(_ artist: ArtistSummary) -> some View {
         PlaylistDetailHero(
@@ -338,7 +338,7 @@ enum ArtistSection: String, Hashable {
 
 /// One artist section, full page: songs list, album/single grids or a
 /// similar-artists grid, with load-more for albums and singles.
-/// (Coda's ArtistSectionView, same structure.)
+/// (ArtistSectionView, same structure.)
 struct ArtistSectionView: View {
     let artistID: Int
     let section: ArtistSection

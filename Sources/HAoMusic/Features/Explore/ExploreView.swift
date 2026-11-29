@@ -20,8 +20,35 @@ final class ExploreViewModel: ObservableObject {
     private var offset = 0
     private var highQualityBefore = 0
     private var loadTask: Task<Void, Never>?
+    /// The account the in-flight load belongs to. A load for the old
+    /// account never blocks the new account's load.
+    private var loadingBinding: String?
+    /// The platform or account this page was loaded for.
+    private var authentication: String?
+
+    /// Drops the old platform's lists the moment the platform or account changes.
+    private func clearForAccountChange() {
+        let binding = MusicProviderContext.shared.authenticationKey
+        guard binding != authentication else { return }
+        authentication = binding
+        loadTask?.cancel()
+        playlists = []
+        toplists = []
+        offset = 0
+        highQualityBefore = 0
+        hasMore = true
+    }
+
+    /// Loads the current category unless it is already on screen, or
+    /// refreshes it after a platform or account switch.
+    func loadIfNeeded() async {
+        clearForAccountChange()
+        guard playlists.isEmpty, toplists.isEmpty else { return }
+        await loadMore()
+    }
 
     func select(_ category: String) {
+        clearForAccountChange()
         guard category != selectedCategory || playlists.isEmpty else { return }
         selectedCategory = category
         playlists = []
@@ -33,23 +60,32 @@ final class ExploreViewModel: ObservableObject {
     }
 
     func loadMore() async {
-        guard !isLoading, hasMore else { return }
+        clearForAccountChange()
+        let binding = MusicProviderContext.shared.authenticationKey
+        guard (!isLoading || loadingBinding != binding) && hasMore else { return }
         isLoading = true
-        defer { isLoading = false }
+        loadingBinding = binding
+        defer {
+            isLoading = false
+            if loadingBinding == binding { loadingBinding = nil }
+        }
 
         switch selectedCategory {
         case "排行榜":
             if let lists = try? await MusicAPI.toplists() {
+                guard binding == MusicProviderContext.shared.authenticationKey else { return }
                 toplists = lists
             }
             hasMore = false
         case "推荐歌单":
             if let result = try? await MusicAPI.personalizedPlaylists(limit: 100) {
+                guard binding == MusicProviderContext.shared.authenticationKey else { return }
                 playlists = result
             }
             hasMore = false
         case "精品歌单":
             if let result = try? await MusicAPI.highQualityPlaylists(before: highQualityBefore) {
+                guard binding == MusicProviderContext.shared.authenticationKey else { return }
                 let existing = Set(playlists.map(\.id))
                 playlists += result.playlists.filter { !existing.contains($0.id) }
                 highQualityBefore = result.lasttime ?? 0
@@ -58,10 +94,13 @@ final class ExploreViewModel: ObservableObject {
                 hasMore = false
             }
         default:
+            // Category lists are NetEase-only; other platforms leave the grid empty.
+            guard MusicProviderContext.shared.current == .netease else { hasMore = false; return }
             let cat = selectedCategory == "官方" ? "官方" : selectedCategory
             if let result = try? await MusicAPI.topPlaylists(
                 category: cat == "全部" ? "全部" : cat, offset: offset
             ) {
+                guard binding == MusicProviderContext.shared.authenticationKey else { return }
                 let existing = Set(playlists.map(\.id))
                 playlists += result.playlists.filter { !existing.contains($0.id) }
                 offset += 50
@@ -75,6 +114,7 @@ final class ExploreViewModel: ObservableObject {
 
 struct ExploreView: View {
     @StateObject private var model = ExploreViewModel.shared
+    @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var player: PlayerService
 
     var body: some View {
@@ -124,10 +164,8 @@ struct ExploreView: View {
             }
         }
         .navigationTitle("精选")
-        .task {
-            if model.playlists.isEmpty, model.toplists.isEmpty {
-                await model.loadMore()
-            }
+        .task(id: account.provider) {
+            await model.loadIfNeeded()
         }
     }
 
@@ -154,7 +192,7 @@ struct ExploreView: View {
         Task {
             guard let detail = try? await MusicAPI.playlistDetail(id: id) else { return }
             var tracks = detail.playlist.tracks
-            if tracks.isEmpty {
+            if tracks.isEmpty, id >= 0 {
                 let ids = detail.playlist.trackIds.map(\.id)
                 tracks = (try? await MusicAPI.songDetails(ids: Array(ids.prefix(500))))?.songs ?? []
             }

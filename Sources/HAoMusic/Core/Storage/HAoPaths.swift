@@ -1,6 +1,6 @@
 import Foundation
 
-enum KumonePaths {
+enum HAoPaths {
     static var applicationSupport: URL {
         #if DEBUG
         if let path = Bundle.main.object(forInfoDictionaryKey: "KumoneTestingDirectory") as? String {

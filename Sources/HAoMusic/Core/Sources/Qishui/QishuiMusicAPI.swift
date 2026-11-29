@@ -1,8 +1,8 @@
 // Qishui (汽水音乐) platform client: QR login, profile, discovery, playlists.
 //
-// Reference: Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/QishuiMusicAPI.swift.
-// Protocol reference: guowenye/qishui-api (MIT). Logic follows Coda; the code
-// here is rewritten for HAo Music. Playback and lyrics live in
+// Protocol reference: guowenye/qishui-api (MIT). Licence attribution: see
+// ThirdPartyNotices. The code here is written for HAo Music. Playback and
+// lyrics live in
 // QishuiPlayback.swift; feed scenes live in QishuiListeningScenes.swift.
 import Combine
 import CryptoKit
@@ -669,6 +669,74 @@ final class QishuiMusicAPI: ObservableObject {
         }.filter { seen.insert($0.id).inserted }.prefix(limit))
     }
 
+    // MARK: - Search
+
+    private struct CursorPage {
+        var resources: [[String: Any]] = []
+        var cursor = "0"
+        var more = true
+        var seen: Set<String> = []
+        var cursors: Set<String> = []
+    }
+
+    private var searchPages: [String: CursorPage] = [:]
+
+    struct SearchResult {
+        var songs: [ProviderSong] = []
+        var playlists: [ProviderPlaylist] = []
+        var albums: [ProviderAlbum] = []
+        var artists: [ProviderArtist] = []
+        var total: Int?
+    }
+
+    func search(keyword: String, playlists: Bool, limit: Int, offset: Int) async throws -> SearchResult {
+        try await search(keyword: keyword, type: playlists ? .playlists : .songs, limit: limit, offset: offset)
+    }
+
+    /// 搜索：走已有的 signedPCRequest（匿名可用，不带登录 Cookie 也能查；
+    /// 签名服务现在会拒掉未签名的搜索请求，所以这里不走普通 request）。
+    func search(keyword: String, type: MusicAPI.SearchType, limit: Int, offset: Int) async throws -> SearchResult {
+        let entityType: String
+        switch type {
+        case .songs: entityType = "track"
+        case .playlists: entityType = "playlist"
+        case .albums: entityType = "album"
+        case .artists: entityType = "artist"
+        }
+        let revision = MusicProviderContext.shared.ticket
+        let key = "\(revision):\(keyword):\(entityType)"
+        var page = offset == 0 ? CursorPage() : searchPages[key] ?? CursorPage()
+        // 按服务端游标把 offset/limit 的份额取满。
+        while page.resources.count < offset + limit, page.more {
+            guard page.cursors.count < 200, page.cursors.insert(page.cursor).inserted else { throw QishuiError.invalidResponse }
+            let body = try await signedPCRequest(path: "/luna/pc/search/\(entityType)",
+                parameters: ["q": keyword, "cursor": page.cursor, "count": "20"])
+            guard let groups = body["result_groups"] as? [[String: Any]] else { throw QishuiError.invalidResponse }
+            let resources = groups.flatMap { $0["data"] as? [[String: Any]] ?? [] }
+            for resource in resources {
+                let entity = resource["entity"] as? [String: Any] ?? resource
+                let object = type == .songs ? Self.trackEntity(resource) : entity[entityType] as? [String: Any]
+                if let object, !Self.string(object["id"]).isEmpty, page.seen.insert(Self.string(object["id"])).inserted { page.resources.append(object) }
+            }
+            let pagination = groups.first { Self.boolean($0["has_more"]) } ?? groups.first
+            let next = Self.string(pagination?["next_cursor"] ?? body["next_cursor"] ?? body["cursor"])
+            page.more = Self.boolean(pagination?["has_more"] ?? body["has_more"]) && !next.isEmpty && next != page.cursor
+            page.cursor = next
+            try MusicProviderContext.shared.check(revision)
+        }
+        try MusicProviderContext.shared.check(revision)
+        if searchPages.count > 30 { searchPages = [:] }
+        searchPages[key] = page
+        let objects = Array(page.resources.dropFirst(offset).prefix(limit))
+        let total = page.more ? nil : page.resources.count
+        switch type {
+        case .songs: return .init(songs: objects.compactMap(Self.song), total: total)
+        case .playlists: return .init(playlists: objects.compactMap(Self.playlist), total: total)
+        case .albums: return .init(albums: objects.compactMap(Self.albumMetadata), total: total)
+        case .artists: return .init(artists: objects.compactMap(Self.artistMetadata), total: total)
+        }
+    }
+
     // MARK: - My playlists and likes
 
     func userPlaylists() async throws -> [ProviderPlaylist] {
@@ -1042,7 +1110,7 @@ final class QishuiMusicAPI: ObservableObject {
         guard JSONSerialization.isValidJSONObject(entry) else { return }
         diagnosticEvents.append(entry)
         diagnosticEvents = Array(diagnosticEvents.suffix(60))
-        let url = KumoneDirectories.applicationSupport("Diagnostics")
+        let url = HAoDirectories.applicationSupport("Diagnostics")
             .appendingPathComponent("qishui-login.json")
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),

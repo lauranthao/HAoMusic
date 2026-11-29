@@ -103,7 +103,7 @@ struct AutoMixFeedbackEntry: Codable, Equatable {
 enum AutoMixFeedbackLog {
 
     static var fileURL: URL {
-        KumoneDirectories.applicationSupport().appendingPathComponent("automix-feedback.jsonl")
+        HAoDirectories.applicationSupport().appendingPathComponent("automix-feedback.jsonl")
     }
 
     /// The encoder the corpus is written with. ISO-8601 dates and sorted keys,

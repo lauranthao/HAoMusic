@@ -1,8 +1,7 @@
-// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Features/Home/HomeDiscoveryModel.swift,
-// upstream 0.1.3 (22bc58e). Loads the current platform's home shelves; a
-// change of authenticationKey clears everything and reloads. Logic follows
-// Coda; rewritten, not copied. NetEase shelves come from HAo's MusicAPI;
-// other platforms come from PlatformMusicAPI.
+// Home discovery model: loads the current platform's home shelves; a change
+// of authenticationKey clears everything and reloads. Licence attribution:
+// see ThirdPartyNotices. NetEase shelves come from HAo's MusicAPI; other
+// platforms come from PlatformMusicAPI.
 import Foundation
 import Combine
 

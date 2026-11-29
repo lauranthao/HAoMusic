@@ -1,6 +1,6 @@
-#import "KumoneObjC.h"
+#import "HAoObjC.h"
 
-NSException *_Nullable KumoneCatchException(NS_NOESCAPE void (^block)(void)) {
+NSException *_Nullable HAoCatchException(NS_NOESCAPE void (^block)(void)) {
     @try {
         block();
         return nil;

@@ -401,7 +401,7 @@ enum IOSTab: Hashable {
 }
 
 extension IOSMainWindow {
-    // Tab order kept as Kumone's (chen: don't change the menu bar).
+    // Tab order kept as-is (chen: don't change the menu bar).
     static let tabItems: [GlassTabBar.Item] = [
         .init(tab: .home, title: "推荐", icon: "house"),
         .init(tab: .explore, title: "精选", icon: "square.grid.2x2"),
@@ -658,7 +658,7 @@ struct IOSMiniPlayerBar: View {
 
 // MARK: - iOS Library View
 
-/// Coda-style 我的 page: a scrolling page topped by a large circular-avatar
+/// 我的 page: a scrolling page topped by a large circular-avatar
 /// hero, then cover shelves instead of list rows.
 struct IOSLibraryView: View {
     @Binding var showLogin: Bool
@@ -668,7 +668,7 @@ struct IOSLibraryView: View {
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
 
-    /// The liked list first, then the user's own playlists (Coda's
+    /// The liked list first, then the user's own playlists (the
     /// phoneCreatedPlaylists).
     private var phoneCreatedPlaylists: [PlaylistSummary] {
         guard let liked = account.likedSongsPlaylist else { return account.createdPlaylists }

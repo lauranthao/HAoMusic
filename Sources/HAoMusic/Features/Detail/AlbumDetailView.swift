@@ -145,7 +145,7 @@ struct AlbumDetailView: View {
 
     // MARK: - Compact Header
 
-    // Coda-style hero: search bar above a large centred cover, title,
+    // Hero: search bar above a large centred cover, title,
     // artist row, metadata, then the star / 播放 / more row.
     private func compactHeader(_ album: AlbumDetail) -> some View {
         PlaylistHeader(filter: $searchText, placeholder: String(localized: "在专辑中搜索")) {

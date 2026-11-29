@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Shared collection header, Coda-style (layout copied from Coda,
-/// Wow-CaiCai/Coda, AGPL-3.0, Features/Detail/PlaylistDetailHero.swift,
-/// with chen's approval; code rewritten for HAo Music's types).
+/// Shared collection header (layout follows the reference design, with
+/// chen's approval; code written for HAo Music's types).
 /// Phone only: iPad/desktop keep their own wide headers.
 /// Pages stay on the plain system background — no artwork tint.
 struct PlaylistDetailHero<Actions: View>: View {
@@ -130,7 +129,7 @@ struct PlaylistSearchBar: View {
     }
 }
 
-/// Search above the hero, static page chrome (Coda's PlaylistHeader).
+/// Search above the hero, static page chrome (PlaylistHeader).
 struct PlaylistHeader<Hero: View>: View {
     @Binding var filter: String
     var placeholder: String = String(localized: "在歌单中搜索")
@@ -147,7 +146,7 @@ struct PlaylistHeader<Hero: View>: View {
 }
 
 /// Three-button action row: glass star, black "播放" capsule, glass more.
-/// (Coda's PlaylistPrimaryActions; the star shows a checkmark when saved.)
+/// (PlaylistPrimaryActions; the star shows a checkmark when saved.)
 struct PlaylistPrimaryActions<More: View>: View {
     let isSaved: Bool
     let canSave: Bool

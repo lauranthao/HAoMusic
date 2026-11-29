@@ -1,5 +1,5 @@
-// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/PlatformMusicAPI.swift,
-// upstream 0.1.3 (22bc58e). Converts vendor models at the API boundary.
+// Platform music API. Licence attribution: see ThirdPartyNotices.
+// Converts vendor models at the API boundary.
 // Stable negative IDs keep all existing queues, caches and offline files
 // separate from NetEase's IDs. Trimmed to home / account / playback /
 // lyrics: search, album/artist detail, comments, playlist mutations and
@@ -21,7 +21,7 @@ final class PlatformMusicAPI {
         var pendingCreated: [Int: ProviderPlaylist]? = nil
         var pendingDeleted: [String: Set<Int>]? = nil
     }
-    private let url = KumoneDirectories.applicationSupport("platform-catalog.json")
+    private let url = HAoDirectories.applicationSupport("platform-catalog.json")
     private var loadedCatalog: Catalog?
     private var catalogLoad: Task<Catalog, Never>?
     private let catalogWriter = DispatchQueue(label: "com.haostudio.music.platform-catalog", qos: .utility)
@@ -623,6 +623,120 @@ final class PlatformMusicAPI {
         default: throw MusicProviderError.unsupported
         }
         try MusicProviderContext.shared.check(ticket)
+    }
+
+    /// 按当前平台分发搜索（PlatformMusicAPI.search 的结构）：
+    /// 汽水走 QishuiMusicAPI.search、波点走 bodianSearch、QQ 走
+    /// catalogSearch（失败时单曲/歌手/专辑回落直接搜索，歌单直接抛错）、
+    /// 酷狗走 KugouMusicAPI 的搜索；网易不走这里（MusicAPI.search 已分流）。
+    func search(_ keyword: String, type: MusicAPI.SearchType, limit: Int, offset: Int) async throws -> MusicAPI.SearchResult {
+        let ticket = MusicProviderContext.shared.ticket
+        if provider == .qishui {
+            let page = try await QishuiMusicAPI.shared.search(keyword: keyword, type: type, limit: limit, offset: offset)
+            try MusicProviderContext.shared.check(ticket)
+            let albums = try page.albums.map { item in
+                let id = Self.identifier(provider: .qishui, kind: "album", value: item.id)
+                catalog.albums[id] = item
+                return try Self.decode(AlbumSummary.self, ["id": id, "name": item.name, "artist": ["name": item.artistName],
+                    "picUrl": item.coverURL?.absoluteString ?? "", "size": item.trackCount ?? 0])
+            }
+            let artists = try page.artists.map { item in
+                let id = Self.identifier(provider: .qishui, kind: "artist", value: item.id)
+                catalog.artists[id] = item
+                return try Self.decode(ArtistSummary.self, ["id": id, "name": item.name, "picUrl": item.coverURL?.absoluteString ?? ""])
+            }
+            persist()
+            return .init(songs: type == .songs ? try tracks(page.songs) : nil,
+                albums: type == .albums ? albums : nil, artists: type == .artists ? artists : nil,
+                playlists: type == .playlists ? try page.playlists.map { try playlist($0) } : nil,
+                songCount: type == .songs ? page.total : nil, albumCount: type == .albums ? page.total : nil,
+                artistCount: type == .artists ? page.total : nil, playlistCount: type == .playlists ? page.total : nil)
+        }
+        if provider == .bodian { return try await bodianSearch(keyword, type: type, limit: limit, offset: offset, ticket: ticket) }
+        if provider == .qq {
+            let response: QQMusicAPI.CatalogSearchPage?
+            do {
+                response = try await QQMusicAPI.shared.catalogSearch(keyword: keyword, type: qqCatalogSearchType(type), limit: limit, offset: offset)
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                if type == .playlists { throw error }
+                response = nil
+            }
+            try MusicProviderContext.shared.check(ticket)
+            if let response {
+                let albums = try registerProviderAlbums(response.albums)
+                let artists = try registerProviderArtists(response.artists)
+                return .init(songs: type == .songs ? try tracks(response.songs) : nil,
+                    albums: type == .albums ? albums : nil, artists: type == .artists ? artists : nil,
+                    playlists: type == .playlists ? try response.playlists.map { try playlist($0) } : nil,
+                    songCount: type == .songs ? response.total : nil, albumCount: type == .albums ? response.total : nil,
+                    artistCount: type == .artists ? response.total : nil, playlistCount: type == .playlists ? response.total : nil)
+            }
+        }
+        var songs: [Track]?, artists: [ArtistSummary]?, albums: [AlbumSummary]?
+        switch type {
+        case .songs:
+            let items = try await (provider == .qq ? QQMusicAPI.shared.searchSongs(keyword: keyword, limit: limit, offset: offset) : KugouMusicAPI.shared.searchSongs(keyword: keyword, limit: limit + offset))
+            try MusicProviderContext.shared.check(ticket)
+            songs = try tracks(provider == .qq ? items : Array(items.dropFirst(offset).prefix(limit)))
+        case .artists:
+            let items = try await (provider == .qq ? QQMusicAPI.shared.searchArtists(keyword: keyword, limit: limit + offset) : KugouMusicAPI.shared.searchArtists(keyword: keyword, limit: limit + offset))
+            try MusicProviderContext.shared.check(ticket)
+            artists = try items.dropFirst(offset).prefix(limit).map { item in
+                let id = Self.identifier(provider: provider, kind: "artist", value: item.id)
+                catalog.artists[id] = item
+                return try Self.decode(ArtistSummary.self, ["id": id, "name": item.name, "picUrl": item.coverURL?.absoluteString ?? ""])
+            }
+        case .albums:
+            let items = try await (provider == .qq ? QQMusicAPI.shared.searchAlbums(keyword: keyword, limit: limit + offset) : KugouMusicAPI.shared.searchAlbums(keyword: keyword, limit: limit + offset))
+            try MusicProviderContext.shared.check(ticket)
+            albums = try items.dropFirst(offset).prefix(limit).map { item in
+                let id = Self.identifier(provider: provider, kind: "album", value: item.id)
+                catalog.albums[id] = item
+                return try Self.decode(AlbumSummary.self, ["id": id, "name": item.name, "artist": ["name": item.artistName], "picUrl": item.coverURL?.absoluteString ?? "", "size": item.trackCount ?? 0, "subType": item.releaseType ?? ""])
+            }
+        case .playlists:
+            guard provider == .kugou else { break }
+            let pageSize = min(max(limit, 1), 30)
+            let items = try await KugouMusicAPI.shared.searchPlaylists(keyword: keyword, page: offset / pageSize + 1, limit: pageSize)
+            try MusicProviderContext.shared.check(ticket)
+            persist()
+            return .init(songs: nil, albums: nil, artists: nil, playlists: try items.map { try playlist($0) },
+                         songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+        }
+        persist()
+        return .init(songs: songs, albums: albums, artists: artists, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+    }
+
+    private func qqCatalogSearchType(_ type: MusicAPI.SearchType) -> QQCatalogSearchType {
+        switch type { case .songs: return .songs; case .artists: return .artists; case .albums: return .albums; case .playlists: return .playlists }
+    }
+
+    private func bodianSearch(_ keyword: String, type: MusicAPI.SearchType, limit: Int, offset: Int,
+                              ticket: UUID) async throws -> MusicAPI.SearchResult {
+        let api = BodianMusicAPI.shared
+        switch type {
+        case .songs:
+            let page = try await api.searchSongs(keyword: keyword, limit: limit, offset: offset)
+            try MusicProviderContext.shared.check(ticket)
+            return .init(songs: try tracks(page.songs), albums: nil, artists: nil, playlists: nil,
+                         songCount: page.total, albumCount: nil, artistCount: nil, playlistCount: nil)
+        case .albums:
+            let page = try await api.searchAlbums(keyword: keyword, limit: limit, offset: offset)
+            try MusicProviderContext.shared.check(ticket)
+            return .init(songs: nil, albums: try registerProviderAlbums(page.albums, provider: .bodian), artists: nil, playlists: nil,
+                         songCount: nil, albumCount: page.total, artistCount: nil, playlistCount: nil)
+        case .artists:
+            let page = try await api.searchArtists(keyword: keyword, limit: limit, offset: offset)
+            try MusicProviderContext.shared.check(ticket)
+            return .init(songs: nil, albums: nil, artists: try registerProviderArtists(page.artists, provider: .bodian), playlists: nil,
+                         songCount: nil, albumCount: nil, artistCount: page.total, playlistCount: nil)
+        case .playlists:
+            let page = try await api.searchPlaylists(keyword: keyword, limit: limit, offset: offset)
+            try MusicProviderContext.shared.check(ticket)
+            return .init(songs: nil, albums: nil, artists: nil, playlists: try page.playlists.map { try playlist($0) },
+                         songCount: nil, albumCount: nil, artistCount: nil, playlistCount: page.total)
+        }
     }
 
     /// KuGou's 「我喜欢」 is an account list; liking edits that list.

@@ -91,7 +91,7 @@ struct NowPlayingView: View {
                 if isCompact, showsClassicChrome(isCompact: isCompact) {
                     HStack(spacing: 8) {
                         #if os(iOS)
-                        // The EQ button used to sit here; the Coda copy
+                        // The EQ button used to sit here; the reference design
                         // moved it into the "..." menu instead.
                         soundEffectsMenu()
                         #endif
@@ -513,7 +513,7 @@ struct NowPlayingView: View {
 
             RoutePickerButton(diameter: 40, glyphSize: 16)
 
-            // The EQ button used to sit in this row; the Coda copy moved
+            // The EQ button used to sit in this row; the reference design moved
             // it into the "..." menu instead (chen 2026-11-26). 40pt to
             // match the row's other round buttons.
             soundEffectsMenu(diameter: 40)
@@ -865,7 +865,7 @@ struct NowPlayingView: View {
 
     #if os(iOS)
     private func immersiveCompactLayout(size: CGSize) -> some View {
-        // Coda-sized cover: as wide as the column allows, and as tall as
+        // Full-width cover: as wide as the column allows, and as tall as
         // the space between the header and the controls allows. The
         // MiniLyrics strip (80: three lines, ~79pt of content) plus its
         // spacing is reserved, so the cover can never push the transport /
@@ -1001,7 +1001,7 @@ struct NowPlayingView: View {
             radius: isExpanded ? (player.isPlaying ? 40 : 36) : 10,
             y: isExpanded ? (player.isPlaying ? 20 : 18) : 4
         )
-        // Coda's paused artwork: the expanded cover rests at 74% while
+        // Paused artwork: the expanded cover rests at 74% while
         // paused and grows to full size on play, so playing vs paused is
         // unmistakable. The header (collapsed) cover never shrinks.
         .scaleEffect(isExpanded && !player.isPlaying ? 0.74 : 1)
@@ -1039,7 +1039,7 @@ struct NowPlayingView: View {
     }
 
     /// Tapping the expanded cover: with "点封面打开专辑" on it opens the
-    /// album (as Coda's artwork link does); otherwise it flips to the full
+    /// album (as the reference artwork link does); otherwise it flips to the full
     /// lyrics page. Lyrics and MiniLyrics stay reachable from the utility
     /// row either way.
     private func onTapImmersiveArtwork() {
@@ -1933,7 +1933,7 @@ private struct CompactTrackHeader: View {
     /// disabled, so taps land here.
     var onTapArtwork: (() -> Void)? = nil
     /// Opens the sound-effects sheet (equalizer). The button used to sit in
-    /// the player chrome; Coda keeps it in the "..." menu instead.
+    /// the player chrome; the reference design keeps it in the "..." menu instead.
     let onOpenSoundEffects: () -> Void
 
     var body: some View {

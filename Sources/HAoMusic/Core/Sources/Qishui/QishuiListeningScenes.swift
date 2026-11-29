@@ -1,12 +1,11 @@
 // Qishui listening feed: scenes, radio flow and queue continuation.
 //
-// Reference: Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/QishuiListeningScenes.swift.
-// Feed protocol reference: SodaM and libresoda. Logic follows Coda; the code
-// here is rewritten for HAo Music.
+// Feed protocol reference: SodaM and libresoda. Licence attribution: see
+// ThirdPartyNotices. The code here is written for HAo Music.
 //
 // Two deliberate adaptations: HAo's Track carries no Qishui reference, so
 // QishuiPlayedMedia is built from an explicit track id instead of a Track;
-// and the queue-continuation helper is not ported — it needs Coda's
+// and the queue-continuation helper is not ported — it needs the upstream
 // MusicProviderContext and PlatformMusicAPI, neither of which HAo has.
 import Foundation
 

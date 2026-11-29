@@ -1,7 +1,7 @@
 #if os(macOS)
 import AppKit
 
-/// A monochrome tracing of the interlocking loops in Kumone's app icon.
+/// A monochrome tracing of the interlocking loops in HAo Music's app icon.
 enum MenuBarIcon {
     static let image: NSImage = {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in

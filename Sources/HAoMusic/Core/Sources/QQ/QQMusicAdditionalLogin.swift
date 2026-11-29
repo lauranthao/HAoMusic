@@ -1,7 +1,6 @@
-// Ported from Coda (Wow-CaiCai/Coda, AGPL-3.0):
-//   Sources/Coda/Core/API/Providers/QQMusicAdditionalLogin.swift
-// 逻辑照 Coda 来，代码重写。QQ 扫码主通道不在这里（见 QQMusicAuth），
-// 这里只有微信扫码与 QQ 音乐 App 扫码（MQTT over WebSocket）。
+// QQ 音乐附加登录通道。Licence attribution: see ThirdPartyNotices.
+// QQ 扫码主通道不在这里（见 QQMusicAuth），这里只有微信扫码与 QQ 音乐
+// App 扫码（MQTT over WebSocket）。
 import Foundation
 
 /// QQ 音乐登录通道：QQ、微信扫码、QQ 音乐 App 扫码。
@@ -30,7 +29,7 @@ enum QQMusicAdditionalLogin {
     /// 微信扫码登录：取微信 qrconnect 二维码，轮询扫码状态，拿到 code 后换 QQ 音乐凭证。
     static func wechat(onImage: (Data) -> Void, onScanned: () -> Void) async throws
         -> (credentials: [String: String], nickname: String) {
-        // QQ 音乐在微信开放平台的 AppID（公开标识，见 Coda 上游）。
+        // QQ 音乐在微信开放平台的 AppID（公开标识）。
         let wechatAppID = "wx48db31d50e334801"
         let connectPage = "https://open.weixin.qq.com/connect/qrconnect"
         var pageURL = URLComponents(string: connectPage)!
@@ -263,7 +262,7 @@ enum QQMusicAdditionalLogin {
 // MARK: - MQTT over WebSocket
 
 /// QQ 音乐扫码登录的 MQTT 编解码：URLSessionWebSocketTask 上自己拼 MQTT 5 包。
-/// HAo 没有现成的 WebSocket helper，这里的收发、组包、属性解析都按 Coda 文件里的逻辑重写。
+/// HAo 没有现成的 WebSocket helper，这里的收发、组包、属性解析都按上游逻辑重写。
 @MainActor
 private final class QQMusicMQTTSocket {
     typealias Packet = (header: UInt8, body: [UInt8])

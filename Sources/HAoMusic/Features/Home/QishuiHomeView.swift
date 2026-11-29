@@ -1,7 +1,7 @@
-// Qishui home: listening modes + charts + radios. HAo adaptation of Coda's
-// QishuiHomeView (upstream 0.1.3): no PanelResource (plain @State + Task),
-// no ListeningModeGrid/Tile/Icons (simple tiles with SF Symbols), no
-// pending-scene tracking in PlayerService (local selected state only).
+// Qishui home: listening modes + charts + radios. No PanelResource (plain
+// @State + Task), no ListeningModeGrid/Tile/Icons (simple tiles with SF
+// Symbols), no pending-scene tracking in PlayerService (local selected
+// state only).
 import SwiftUI
 
 struct QishuiHomeView: View {

@@ -3,7 +3,7 @@ import Accelerate
 import AudioToolbox
 import AVFoundation
 import Foundation
-import KumoneObjC
+import HAoObjC
 import os
 
 /// 引擎实际怎么把一次接歌放出来的。
@@ -1950,7 +1950,7 @@ final class PlaybackEngine: @unchecked Sendable {
         // See `startNodeIfNeededLocked` for the exception. A release on the
         // host clock cannot be retried at the same instant, so fall back to a
         // plain start: late beats a crash, and the start check journals it.
-        if let exception = KumoneCatchException({ state.player.play(at: release) }) {
+        if let exception = HAoCatchException({ state.player.play(at: release) }) {
             PlaybackJournal.note("deck host-clock start raised deck=\(journalDeckName(state)) "
                 + "(\(exception.reason ?? exception.name.rawValue)); starting unscheduled")
             state.hostScheduledStart = false
@@ -2056,7 +2056,7 @@ final class PlaybackEngine: @unchecked Sendable {
     private func playRetryingLocked(_ player: AVAudioPlayerNode, attempt: Int,
                                     failure: @autoclosure () -> String,
                                     retry: @escaping (Int) -> Void) {
-        guard let exception = KumoneCatchException({ player.play() }) else { return }
+        guard let exception = HAoCatchException({ player.play() }) else { return }
         if attempt < Self.playRetries {
             queue.asyncAfter(deadline: .now() + Self.playRetryInterval) { retry(attempt + 1) }
         } else {
@@ -2353,7 +2353,7 @@ final class PlaybackEngine: @unchecked Sendable {
     private static func tapCaptureDirectoryAndStamp() -> (dir: URL, stamp: String) {
         let stamp = ISO8601DateFormatter().string(from: Date())
             .replacingOccurrences(of: ":", with: "")
-        return (KumoneDirectories.applicationSupport("taps"), stamp)
+        return (HAoDirectories.applicationSupport("taps"), stamp)
     }
 
     /// `~/Library/Application Support/Kumone/taps/<stamp>-<label>.caf`.
@@ -3438,7 +3438,7 @@ final class PlaybackEngine: @unchecked Sendable {
         let resume = max(position, state.startOffset)
         scheduleSegmentLocked(state, file: file, from: resume, deck: deck, .stallRestart)
         trace.record(.play, state.traceDeck, .stallRestart, resume)
-        if let exception = KumoneCatchException({ state.player.play() }) {
+        if let exception = HAoCatchException({ state.player.play() }) {
             PlaybackJournal.note("deck stall restart raised deck=\(deck.rawValue) "
                 + "(\(exception.reason ?? exception.name.rawValue))")
             return

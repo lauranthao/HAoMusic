@@ -97,7 +97,7 @@ import AppKit
 /// can actually be selected.
 ///
 /// "系统默认" is not a device — it follows whatever macOS is routing to, which
-/// is also how an AirPlay receiver picked in Control Centre reaches Kumone.
+/// is also how an AirPlay receiver picked in Control Centre reaches HAo Music.
 struct OutputDevicePicker: View {
     var diameter: CGFloat = 40
     var glyphSize: CGFloat = 15

@@ -1,8 +1,6 @@
 // Platform QR login sheet: QQ (three channels), Kugou, Qishui, Bodian.
 //
-// Logic follows Coda (Wow-CaiCai/Coda, AGPL-3.0),
-// Features/Pages/PlatformLoginSheet.swift, upstream 0.1.3 (22bc58e),
-// rewritten for HAo Music. NetEase keeps HAo's own LoginSheet.
+// Licence attribution: see ThirdPartyNotices. NetEase keeps HAo's own LoginSheet.
 import SwiftUI
 import CoreImage.CIFilterBuiltins
 

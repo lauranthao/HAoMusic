@@ -1,4 +1,4 @@
-// Adapted from XIaodou0416/Beans-Music (MIT); see ThirdPartyNotices/Beans-Music.md.
+// Kugou music login. Licence attribution: see ThirdPartyNotices.
 import Foundation
 import Combine
 

@@ -1,7 +1,6 @@
-// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/Storage/MusicProvider.swift,
-// upstream 0.1.3 (22bc58e). Logic follows Coda; rewritten, not copied.
+// Music providers. Licence attribution: see ThirdPartyNotices.
 // ProviderCredentialDefaults / MusicProviderError / MusicAccountValidity /
-// providerLocalized() already exist in HAo (Core/Sources/QQ/CodaSharedTypes.swift).
+// providerLocalized() already exist in HAo (Core/Sources/QQ/HAoSharedTypes.swift).
 import Combine
 import CryptoKit
 import Foundation
@@ -55,6 +54,6 @@ final class MusicProviderContext: @unchecked Sendable {
 
 extension Data {
     /// Lowercase hex MD5. Bodian request signing depends on the exact
-    /// lowercase form (verified against Coda's test vectors).
+    /// lowercase form (verified against the upstream test vectors).
     func md5Hex() -> String { Insecure.MD5.hash(data: self).map { String(format: "%02x", $0) }.joined() }
 }

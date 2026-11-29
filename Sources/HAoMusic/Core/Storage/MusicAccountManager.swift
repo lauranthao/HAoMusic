@@ -1,7 +1,6 @@
-// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/Storage/MusicAccountManager.swift,
-// upstream 0.1.3 (22bc58e). Saved accounts, switching, import/export.
-// Logic follows Coda; rewritten, not copied. NetEase calls use HAo's
-// MusicClient / MusicAPI; the clipboard format is HAo's own ("hao-music-login").
+// Saved accounts, switching, import/export. Licence attribution: see
+// ThirdPartyNotices. NetEase calls use HAo's MusicClient / MusicAPI; the
+// clipboard format is HAo's own ("hao-music-login").
 import Combine
 import Foundation
 

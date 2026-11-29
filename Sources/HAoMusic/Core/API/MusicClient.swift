@@ -26,7 +26,7 @@ enum MusicAPIError: LocalizedError {
 final class MusicClient: @unchecked Sendable {
     static let shared: MusicClient = {
         #if DEBUG
-        if KumonePaths.isOfflineUITest {
+        if HAoPaths.isOfflineUITest {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [OfflineUITestProtocol.self]
             return MusicClient(configuration: configuration)
@@ -49,7 +49,7 @@ final class MusicClient: @unchecked Sendable {
     /// cookies: the service trusts a device it has seen before, and a constant
     /// every install shares looks like no device at all. It is no secret, so
     /// it stays out of the keychain.
-    static let deviceID: String = loadDeviceID(in: KumonePaths.applicationSupport)
+    static let deviceID: String = loadDeviceID(in: HAoPaths.applicationSupport)
 
     static func loadDeviceID(in directory: URL?) -> String {
         let url = directory?.appendingPathComponent("device-id")
@@ -87,7 +87,7 @@ final class MusicClient: @unchecked Sendable {
 
         guard persistsCookies else { cookieFileURL = nil; return }
 
-        let support = cookieDirectory ?? KumonePaths.applicationSupport
+        let support = cookieDirectory ?? HAoPaths.applicationSupport
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         let url = support.appendingPathComponent("cookies.json")
         cookieFileURL = url
@@ -282,7 +282,7 @@ final class MusicClient: @unchecked Sendable {
         ]
         if let musicU = cookie(named: "MUSIC_U") { header["MUSIC_U"] = musicU }
         if let nmtid = cookie(named: "NMTID") { header["NMTID"] = nmtid }
-        // Coda parity: overrides (e.g. the iOS profile songURL retries with)
+        // Parity note: overrides (e.g. the iOS profile songURL retries with)
         // apply to the encrypted header as well as the Cookie, not cookies only.
         header.merge(cookieOverrides) { _, new in new }
         body["header"] = header

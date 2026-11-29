@@ -1,6 +1,5 @@
-// From Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/NeteaseHomeDiscovery.swift,
-// upstream 0.1.3 (22bc58e). Homepage resource contracts: editorial shelves
-// may contain playlists or songs. Logic follows Coda; rewritten, not copied.
+// Homepage resource contracts: editorial shelves may contain playlists or
+// songs. Licence attribution: see ThirdPartyNotices.
 import Foundation
 
 /// Homepage resource contracts cross-checked against MeloX's Home API/models.

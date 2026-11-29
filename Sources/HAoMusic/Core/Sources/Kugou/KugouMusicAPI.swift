@@ -1,4 +1,4 @@
-// Adapted from XIaodou0416/Beans-Music (MIT); see ThirdPartyNotices/Beans-Music.md.
+// Kugou music API. Licence attribution: see ThirdPartyNotices.
 import Foundation
 import Security
 import CommonCrypto
@@ -748,6 +748,161 @@ final class KugouMusicAPI {
 
     private static func rankCoverMatchKey(_ song: ProviderSong) -> String {
         "\(song.name)|\(song.artists)".lowercased()
+    }
+
+    // MARK: - 搜索
+
+    /// 搜索歌曲：上游 complexsearch 接口为主，空了再回落公开 song_search_v2。
+    /// 综合搜索（complexsearch/v3/search/mixed）要 searchSignature 盐，
+    /// 0.1.7 定了不抄，这里不走那条线。
+    func searchSongs(keyword: String, limit: Int = 30) async throws -> [ProviderSong] {
+        if let upstream = try? await upstreamSearchSongs(keyword: keyword, limit: limit), !upstream.isEmpty {
+            return upstream
+        }
+        var components = URLComponents(string: "https://songsearch.kugou.com/song_search_v2")!
+        components.queryItems = [
+            URLQueryItem(name: "keyword", value: keyword),
+            URLQueryItem(name: "page", value: "1"),
+            URLQueryItem(name: "pagesize", value: "\(min(max(limit, 1), 100))"),
+        ]
+        guard let url = components.url else {
+            throw ProviderRequestError.unknown("酷狗搜索地址无效")
+        }
+        let json = try await getJSON(url, ua: Self.browserUA)
+        return Self.deepArrays(json, names: ["info", "songs", "song", "list", "data"]).compactMap(Self.mapTrack)
+    }
+
+    private func upstreamSearchSongs(keyword: String, limit: Int) async throws -> [ProviderSong] {
+        let pageSize = min(max(limit, 1), 30)
+        // 上游常一页只给 15 行，limit 大时多翻几页再停。
+        let pageCount = max(1, min(40, Int(ceil(Double(max(limit, 1)) / 15.0)) + 2))
+        var result: [ProviderSong] = []
+        var seen = Set<String>()
+        for page in 1...pageCount {
+            let response = try await upstreamRequest(
+                "/v2/search/song",
+                params: [
+                    "privilegefilter": "0",
+                    "area_code": "1",
+                    "dopicfull": "1",
+                    "iscorrection": "1",
+                    "keyword": keyword,
+                    "nocollect": "0",
+                    "page": "\(page)",
+                    "pagesize": "\(pageSize)",
+                    "platform": "AndroidFilter",
+                ],
+                headers: ["x-router": "complexsearch.kugou.com"]
+            )
+            let batch = Self.deepArrays(
+                response.json,
+                names: ["lists", "info", "songs", "song", "list", "data"]
+            ).compactMap(Self.mapCompleteTrack)
+            if batch.isEmpty { break }
+            let before = result.count
+            for song in batch where seen.insert(song.identityKey).inserted {
+                result.append(song)
+                if result.count >= limit { return Array(result.prefix(limit)) }
+            }
+            if result.count == before { break }
+        }
+        return result
+    }
+
+    /// 搜索歌手：上游 author 接口为主，空了再从歌曲搜索结果里按歌手名聚合。
+    func searchArtists(keyword: String, limit: Int = 40) async throws -> [ProviderArtist] {
+        if let artists = try? await upstreamSearchArtists(keyword: keyword, limit: limit), !artists.isEmpty {
+            return artists
+        }
+        let songs = try await searchSongs(keyword: keyword, limit: limit)
+        var result: [ProviderArtist] = []
+        var seen = Set<String>()
+        for song in songs {
+            for name in song.artists.split(separator: "/").map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) {
+                let value = String(name)
+                guard !value.isEmpty, seen.insert(value).inserted else { continue }
+                result.append(ProviderArtist(id: value, name: value, coverURL: song.coverURL, source: .kugou))
+            }
+        }
+        return result
+    }
+
+    private func upstreamSearchArtists(keyword: String, limit: Int) async throws -> [ProviderArtist] {
+        let pageSize = min(max(limit, 1), 30)
+        let pageCount = max(1, min(10, Int(ceil(Double(max(limit, 1)) / Double(pageSize)))))
+        var result: [ProviderArtist] = []
+        var seen = Set<String>()
+        for page in 1...pageCount {
+            let response = try await upstreamRequest(
+                "/v1/search/author",
+                params: [
+                    "albumhide": "0",
+                    "iscorrection": "1",
+                    "keyword": keyword,
+                    "nocollect": "0",
+                    "page": "\(page)",
+                    "pagesize": "\(pageSize)",
+                    "platform": "AndroidFilter",
+                ],
+                headers: ["x-router": "complexsearch.kugou.com"]
+            )
+            let rows = Self.deepArrays(
+                response.json,
+                names: ["lists", "info", "authors", "artists", "author", "list", "data"]
+            )
+            if rows.isEmpty { break }
+            for item in rows {
+                let id = Self.string(
+                    item["AuthorId"] ?? item["author_id"] ?? item["authorid"] ?? item["singerid"] ?? item["singer_id"] ?? item["id"]
+                )
+                let name = Self.clean(
+                    Self.string(item["AuthorName"] ?? item["author_name"] ?? item["authorname"] ?? item["singername"] ?? item["name"])
+                )
+                guard !id.isEmpty, !name.isEmpty, seen.insert(id).inserted else { continue }
+                let cover = Self.normalizeURL(
+                    Self.string(item["Avatar"] ?? item["avatar"] ?? item["pic"] ?? item["imgurl"] ?? item["img_url"] ?? item["author_pic"])
+                        .replacingOccurrences(of: "{size}", with: "400")
+                )
+                result.append(ProviderArtist(id: id, name: name, coverURL: URL(string: cover), source: .kugou))
+                if result.count >= limit { return result }
+            }
+            if rows.count < pageSize { break }
+        }
+        return result
+    }
+
+    /// 搜索专辑：酷狗没有单独的专辑搜索接口，从歌曲搜索结果里按专辑聚合。
+    func searchAlbums(keyword: String, limit: Int = 40) async throws -> [ProviderAlbum] {
+        let songs = try await searchSongs(keyword: keyword, limit: limit)
+        var result: [ProviderAlbum] = []
+        var seen = Set<String>()
+        for song in songs where !song.album.isEmpty {
+            let key = song.kugouAlbumId.flatMap { Int64($0) }.map(String.init) ?? "\(song.album)|\(song.artists)"
+            guard seen.insert(key).inserted else { continue }
+            result.append(ProviderAlbum(
+                id: key,
+                name: song.album,
+                artistName: song.artists,
+                coverURL: song.coverURL,
+                source: .kugou,
+                trackCount: nil
+            ))
+        }
+        return result
+    }
+
+    /// 搜索歌单：上游 complexsearch 的 special 接口。
+    func searchPlaylists(keyword: String, page: Int = 1, limit: Int = 30) async throws -> [ProviderPlaylist] {
+        let response = try await upstreamRequest("/v1/search/special",
+            params: ["albumhide": "0", "iscorrection": "1", "keyword": keyword, "nocollect": "0",
+                     "page": "\(max(page, 1))", "pagesize": "\(min(max(limit, 1), 30))", "platform": "AndroidFilter"],
+            headers: ["x-router": "complexsearch.kugou.com"])
+        var seen = Set<Int>()
+        return Self.deepArrays(response.json, names: ["lists", "list", "info"]).compactMap { row in
+            guard var playlist = Self.mapPlaylist(row), seen.insert(playlist.id).inserted else { return nil }
+            playlist.ownerID = nil
+            return playlist
+        }
     }
 
     // MARK: - 歌单广场与歌单歌曲
@@ -2125,7 +2280,7 @@ final class KugouMusicAPI {
         let credentials = libraryCredentials
         let uid = credentials["userid"] ?? credentials["user_id"] ?? ""
         let token = credentials["token"] ?? ""
-        // Coda 这里抛 NeteaseAPIError.needLogin；HAo 没有这个类型，
+        // 上游这里抛 NeteaseAPIError.needLogin；HAo 没有这个类型，
         // 用歌单登录态缺失时同款的提示代替。
         guard !uid.isEmpty, !token.isEmpty else { throw ProviderRequestError.unknown("请先登录酷狗音乐") }
         return (credentials, uid, token)

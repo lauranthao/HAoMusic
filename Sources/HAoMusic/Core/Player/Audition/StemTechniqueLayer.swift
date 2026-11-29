@@ -4,7 +4,7 @@ import Foundation
 
 // The stem layer of a rendered transition.
 //
-// KumoneCore deliberately does not depend on StemKit (and therefore not on
+// The HAoMusic core deliberately does not depend on StemKit (and therefore not on
 // mlx-swift): separation is a macOS-only, model-backed, 60-seconds-of-budget
 // concern, while this module is the shared playback core. So the renderer asks
 // for a vocal stem through an injected closure and the host — the app's

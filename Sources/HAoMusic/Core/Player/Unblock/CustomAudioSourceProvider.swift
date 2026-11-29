@@ -163,7 +163,8 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
     }
 
     private static func searchNetEase(_ track: Track) async throws -> [String: Any]? {
-        let results = try await MusicAPI.search(
+        // 只查网易：分发的 search 在非网易下会返回别家结果，不能当网易 id 用。
+        let results = try await MusicAPI.searchNetease(
             AudioSourceTrackMatcher.keyword(for: track), type: .songs, limit: 10, offset: 0)
         guard let found = results.songs?.first(where: {
             AudioSourceTrackMatcher.matches(track: track, title: $0.name,

@@ -1,6 +1,6 @@
 /// Pure color math for artwork-driven page backgrounds.
 ///
-/// Coda's DetailArtworkBackground approach, as a formula: the page takes its
+/// The DetailArtworkBackground approach, as a formula: the page takes its
 /// background from the hero artwork's average color, mixed toward neutral so
 /// text stays readable, and the page's foreground scheme flips dark/light by
 /// the artwork's luminance. Import-free on purpose, so the formula can be

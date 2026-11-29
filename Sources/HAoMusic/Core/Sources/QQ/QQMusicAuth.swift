@@ -1,4 +1,4 @@
-// Adapted from XIaodou0416/Beans-Music (MIT); see ThirdPartyNotices/Beans-Music.md.
+// QQ music login. Licence attribution: see ThirdPartyNotices.
 import Foundation
 import Combine
 
@@ -538,7 +538,7 @@ final class QQMusicAuth: ObservableObject {
     }
 
     /// Parses a QQ session-renewal response into credentials.
-    /// Response parsing only (from Coda's QQMusicAdditionalLogin.credentials);
+    /// Response parsing only (from QQMusicAdditionalLogin.credentials);
     /// the WeChat login itself was NOT copied.
     private static func renewedCredentials(_ data: [String: Any], defaultLoginType: Int) throws -> (credentials: [String: String], nickname: String) {
         func string(_ value: Any?) -> String? {

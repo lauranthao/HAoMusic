@@ -131,7 +131,7 @@ struct TrackRow: View {
                     }
                 }
                 if chartRank != nil, !track.album.name.isEmpty {
-                    // Chart rows read "artist - album", like Coda's chart rows.
+                    // Chart rows read "artist - album".
                     Text("\(track.artistNames) - \(track.album.name)")
                         .font(isCompact ? .footnote : .system(size: 11.5))
                         .foregroundStyle(.secondary)

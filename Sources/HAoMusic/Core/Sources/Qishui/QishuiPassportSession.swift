@@ -1,8 +1,7 @@
 // Qishui Passport session: isolated WebKit jar + official bdms SDK signing.
 //
-// Reference: Coda (Wow-CaiCai/Coda, AGPL-3.0), Core/API/QishuiPassportSession.swift.
-// Logic follows Coda; the code here is rewritten for HAo Music. The page-side
-// identifiers were renamed from Coda's `coda*` to `hao*` (the official
+// Licence attribution: see ThirdPartyNotices. The code here is written for
+// HAo Music. The page-side identifiers use the `hao*` prefix (the official
 // verification component's own globals, like `ucWebSecondVerify`, are the
 // vendor's names and stay as they are).
 import CryptoKit

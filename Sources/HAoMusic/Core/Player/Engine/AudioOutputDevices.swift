@@ -6,7 +6,7 @@ import Foundation
 ///
 /// # Why this file exists at all
 ///
-/// Kumone used to hand an `AVRoutePickerView` (`RoutePickerButton`) to the
+/// This app used to hand an `AVRoutePickerView` (`RoutePickerButton`) to the
 /// user for AirPlay. That view is a *route picker for an AVFoundation
 /// playback object*: on macOS it drives the routing of `AVPlayer` /
 /// `AVSampleBufferAudioRenderer`, which pick up the picked route through
@@ -14,7 +14,7 @@ import Foundation
 /// graph (`PlaybackEngine`) — there is no AVPlayer left in the process — so
 /// the picker had nothing to route and selecting an AirPlay speaker did
 /// exactly nothing. Verified by inspection: no `AVPlayer` remains under
-/// Sources/Kumone/Core/Player.
+/// Sources/HAoMusic/Core/Player.
 ///
 /// What *does* work for an AVAudioEngine on macOS is CoreAudio's device
 /// layer: enumerate the output devices (`kAudioHardwarePropertyDevices`) and

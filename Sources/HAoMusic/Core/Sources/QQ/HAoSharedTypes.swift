@@ -1,13 +1,12 @@
 import Foundation
 import Security
 
-// MARK: - Coda shared types carried over with the QQ platform
+// MARK: - Shared types for the QQ platform
 //
-// From Coda (Wow-CaiCai/Coda, AGPL-3.0):
-//   Core/Storage/MusicAccountManager.swift (MusicAccountValidity)
-//   Core/Storage/MusicProvider.swift (MusicProviderError, ProviderCredentialDefaults)
-// Only change: the keychain service namespace is HAo Music's own bundle id
-// (com.haostudio.music.music-accounts) instead of Coda's.
+// Shared account types for the QQ / Kugou platforms:
+//   MusicAccountManager.swift (MusicAccountValidity)
+//   MusicProvider.swift (MusicProviderError, ProviderCredentialDefaults)
+// Licence attribution: see ThirdPartyNotices.
 
 enum MusicAccountValidity: String {
     case checking = "验证中…"

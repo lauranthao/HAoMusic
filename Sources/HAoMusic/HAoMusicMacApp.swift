@@ -2,7 +2,7 @@ import Combine
 import SwiftUI
 
 #if os(macOS)
-public struct KumoneApp: App {
+public struct HAoMusicMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(SettingsManager.Keys.menuBarPlayer) private var showMenuBarPlayer = false
 

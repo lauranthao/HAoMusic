@@ -1,7 +1,7 @@
 import AudioToolbox
 import AVFoundation
 import Foundation
-import KumoneAudioDSP
+import HAoAudioDSP
 
 enum SoundEffectPreset: String, CaseIterable, Identifiable, Sendable {
     case original
@@ -165,12 +165,12 @@ enum SoundEffectParameterStore {
     @discardableResult
     static func publish(_ parameters: SoundEffectParameters) -> UInt32 {
         parameters.gains.withUnsafeBufferPointer { gains in
-            KumoneEqualizerPublish(gains.baseAddress, parameters.preampDB, parameters.isBypassed)
+            HAoEqualizerPublish(gains.baseAddress, parameters.preampDB, parameters.isBypassed)
         }
     }
 
     static func reset() {
-        KumoneEqualizerReset()
+        HAoEqualizerReset()
     }
 }
 
@@ -267,7 +267,7 @@ final class GraphicEqualizerDSP: @unchecked Sendable {
         var preamp: Float = 0
         var bypassed = true
         let revision = targetGains.withUnsafeMutableBufferPointer { gains in
-            KumoneEqualizerLoad(gains.baseAddress, &preamp, &bypassed)
+            HAoEqualizerLoad(gains.baseAddress, &preamp, &bypassed)
         }
         guard force || revision != lastRevision else { return }
         lastRevision = revision

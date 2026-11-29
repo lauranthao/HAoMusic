@@ -14,7 +14,7 @@ enum AudioSourceID: String, CaseIterable, Hashable {
 }
 
 /// A search result a provider can turn into a stream URL without searching
-/// again (Coda's UnblockMatchCache, 10-minute lifetime). A direct URL is
+/// again (UnblockMatchCache, 10-minute lifetime). A direct URL is
 /// cached as-is; platform matches are re-resolved by the custom provider.
 enum UnblockMatch: Hashable, Sendable {
     case kugou(hash: String, albumID: String)

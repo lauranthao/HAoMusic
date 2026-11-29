@@ -4,6 +4,8 @@ struct DailySongsView: View {
     @State private var tracks: [Track] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
+    /// The platform the visible tracks belong to, so a switch reloads them.
+    @State private var loadedProvider: MusicProvider?
 
     private let player = PlayerService.shared
     @EnvironmentObject private var account: AccountStore
@@ -44,8 +46,9 @@ struct DailySongsView: View {
         }
         .navigationTitle("每日推荐")
         .detailArtworkBackground(tracks.first?.album.picUrl)
-        .task {
-            if tracks.isEmpty {
+        .task(id: account.provider) {
+            if tracks.isEmpty || loadedProvider != account.provider {
+                loadedProvider = account.provider
                 await load()
             }
         }

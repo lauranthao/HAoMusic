@@ -262,7 +262,7 @@ enum EngineTrace {
     static let keepFiles = 40
 
     static var directory: URL {
-        KumoneDirectories.applicationSupport("seamtraces")
+        HAoDirectories.applicationSupport("seamtraces")
     }
 
     /// `+12.3456 a  fader    overlapAutomation  req=0.7500 level=0.6120 gain=0.8160`
@@ -334,7 +334,7 @@ enum EngineTrace {
     /// The whole dump as text, header included. Pure, so a test can read it.
     static func render(_ entries: [EngineTraceEntry], reason: String, total: Int) -> String {
         let origin = entries.first?.at ?? 0
-        var out = "# kumone engine trace — reason=\(reason)\n"
+        var out = "# haomusic engine trace — reason=\(reason)\n"
         out += "# written \(ISO8601DateFormatter().string(from: Date()))\n"
         out += "# \(entries.count) entries shown of \(total) recorded"
         out += total > entries.count ? " (\(total - entries.count) rolled over)\n" : "\n"

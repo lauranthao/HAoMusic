@@ -72,7 +72,7 @@ struct RecentsView: View {
         }
         .navigationTitle("最近播放")
         .detailArtworkBackground(records.first?.song.album.picUrl)
-        .task(id: mode) {
+        .task(id: "\(account.provider.rawValue)-\(mode)") {
             await load()
         }
     }
@@ -105,12 +105,20 @@ struct RecentsView: View {
     }
 
     private func load() async {
+        // Switching tabs shows the spinner instead of the other tab's rows.
+        let requested = mode
+        // Recent plays and rankings are NetEase-only here; other platforms
+        // show the empty state instead of another account's records.
+        guard MusicProviderContext.shared.current == .netease else {
+            records = []
+            loadedMode = requested
+            isLoading = false
+            return
+        }
         guard let uid = account.profile?.userId else {
             isLoading = false
             return
         }
-        // Switching tabs shows the spinner instead of the other tab's rows.
-        let requested = mode
         if loadedMode != requested {
             records = []
             loadedMode = nil
@@ -141,6 +149,7 @@ struct RecentsView: View {
 
 struct CloudView: View {
     @StateObject private var model = CloudLibraryContent()
+    @EnvironmentObject private var account: AccountStore
     #if os(iOS)
     @State private var showSearch = false
     @State private var searchFocused = false
@@ -183,7 +192,7 @@ struct CloudView: View {
                 }
                 #endif
         }
-        .task {
+        .task(id: account.provider) {
             if !model.isComplete {
                 await model.load()
             }

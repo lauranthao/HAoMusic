@@ -1329,7 +1329,7 @@ final class PlayerService: ObservableObject {
             // Trial fragments never enter the cache; the mirror write goes to
             // a temp file the OS cleans up.
             partURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("kumone-trial-\(track.id).part")
+                .appendingPathComponent("haomusic-trial-\(track.id).part")
         } else {
             partURL = EngineAudioCache.shared.partFileURL(for: key)
         }
@@ -3906,9 +3906,13 @@ final class PlayerService: ObservableObject {
         case .daily:
             return (try await MusicAPI.dailyRecommendSongs(), .daily)
         case .cloud:
+            // Cloud drive is NetEase-only here; other platforms have no equivalent yet.
+            guard MusicProviderContext.shared.current == .netease else { return nil }
             let songs = try await MusicAPI.cloudSongs().data?.compactMap(\.simpleSong) ?? []
             return (songs, .cloud)
         case .recents:
+            // Recent plays and rankings are NetEase-only here.
+            guard MusicProviderContext.shared.current == .netease else { return nil }
             guard AccountStore.shared.isLoggedIn else { return nil }
             return (try await MusicAPI.recentSongs().map(\.song), .none)
         case .heartbeat:
@@ -4069,7 +4073,7 @@ final class PlayerService: ObservableObject {
     }
 
     private static var stateFileURL: URL {
-        KumoneDirectories.applicationSupport().appendingPathComponent("player-state.json")
+        HAoDirectories.applicationSupport().appendingPathComponent("player-state.json")
     }
 }
 #endif

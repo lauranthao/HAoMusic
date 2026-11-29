@@ -1,6 +1,6 @@
 // Bodian (波点音乐) — HAo Music 实现。
 //
-// 行为照 Coda 的波点移植：其上游是 Mintcolour/bodian-music-api 0.1.2
+// 行为照上游波点移植：其上游是 Mintcolour/bodian-music-api 0.1.2
 // (AGPL-3.0，请求签名 / 扫码登录 / 播放鉴权 / 逐字歌词解码）与
 // ldm0715/bowen_music (GPL-3.0) 的接口笔记（见 BodianCatalog.swift）。
 // 以下代码为 HAo Music 重写，不直接复制上游源码。
@@ -503,6 +503,19 @@ final class BodianMusicAPI {
             throw ProviderRequestError.unknown("未找到波点音乐「我喜欢」歌单，请刷新音乐库后重试")
         }
         try await updatePlaylist(id, musicIDs: [musicID], remove: !liked)
+    }
+
+    // MARK: 搜索
+
+    /// 搜索歌曲：`search/music/list`，匿名可用（未登录时 uid -1、无 token 也能查）。
+    func searchSongs(keyword: String, limit: Int, offset: Int) async throws -> (songs: [ProviderSong], total: Int?) {
+        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty, keyword.count <= 500 else { return ([], 0) }
+        let data = try await data("search/music/list", [("keyword", keyword), ("correct", "1")]
+            + Self.page(limit: limit, offset: offset, firstPage: 0))
+        let rows = data["resultList"] as? [[String: Any]] ?? []
+        let skip = offset % min(max(limit, 1), 100)
+        return (rows.dropFirst(skip).compactMap(Self.song), Self.int(data["total"]))
     }
 
     // MARK: 播放

@@ -14,8 +14,7 @@ final class CustomSourcesPresentation: ObservableObject {
 }
 
 /// The user-imported scripts, listed with their status. HAo Music ships no
-/// scripts; every row here is one the user imported. (Coda's
-/// CustomSourcesSection, rewritten for HAo Music.)
+/// scripts; every row here is one the user imported.
 struct CustomSourcesSection: View {
     @ObservedObject var store: CustomSourceStore
     @ObservedObject var presentation: CustomSourcesPresentation

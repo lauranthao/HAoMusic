@@ -1,9 +1,7 @@
 // Account management section: saved accounts, guest cards, add / import / export.
 //
-// Logic follows Coda (Wow-CaiCai/Coda, AGPL-3.0),
-// Features/Pages/MusicAccountsSection.swift, upstream 0.1.3 (22bc58e),
-// rewritten for HAo Music. HAo has no ScenePreservingScrollView, so the
-// card row uses a plain horizontal ScrollView.
+// Licence attribution: see ThirdPartyNotices. The card row uses a plain
+// horizontal ScrollView.
 import SwiftUI
 
 /// Presentation state for the account section. Sheets, alerts and dialogs are

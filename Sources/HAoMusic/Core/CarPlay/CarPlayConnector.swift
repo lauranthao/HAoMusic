@@ -1,5 +1,5 @@
 // CarPlayConnector.swift — CarPlay lifecycle + template assembly + tap bridging.
-// The single public type in KumoneCore, forwarded to by the app target's CarPlaySceneDelegate.
+// The single public type in the HAoMusic core, forwarded to by the app target's CarPlaySceneDelegate.
 
 #if os(iOS)
 import CarPlay
@@ -456,8 +456,14 @@ public final class CarPlayConnector: NSObject {
         }
 
         // 4. Toplists (5 entries, filtered with the same whitelist App HomeView uses).
-        let homeToplists = content.toplists.filter {
-            Self.homeToplistWhitelist.contains($0.id)
+        // Other platforms have no NetEase chart IDs; show their first five charts instead.
+        let homeToplists: [ToplistItem]
+        if MusicProviderContext.shared.current == .netease {
+            homeToplists = content.toplists.filter {
+                Self.homeToplistWhitelist.contains($0.id)
+            }
+        } else {
+            homeToplists = Array(content.toplists.prefix(5))
         }
         if !homeToplists.isEmpty {
             let toplistItems = homeToplists.map { toplist -> CPListItem in

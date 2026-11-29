@@ -10,7 +10,7 @@ import CryptoKit
 // both files, already converted, live as assets of one GitHub release, and this
 // is the thing that fetches, verifies and installs them.
 //
-// KumoneCore does not depend on StemKit (see `StemSeparation`: MLX is macOS-only
+// The HAoMusic core does not depend on StemKit (see `StemSeparation`: MLX is macOS-only
 // and this module is the shared playback core), so the manifest below is a
 // deliberate *mirror* of `ModelDescriptor` in Sources/StemKit/Weights/ModelStore.swift
 // — same file names, same sizes, same digests, same install directory. A test
@@ -63,7 +63,7 @@ struct StemModelSpec: Identifiable, Sendable, Equatable {
     /// `~/Library/Application Support/Kumone/Models/` — the directory
     /// `ModelStore` reads. Application Support, not Caches: the system must not
     /// be free to evict a download the user explicitly asked for.
-    static var modelsDirectory: URL { KumoneDirectories.applicationSupport("Models") }
+    static var modelsDirectory: URL { HAoDirectories.applicationSupport("Models") }
 }
 
 /// Where one model stands, as far as the settings page is concerned.
@@ -453,7 +453,7 @@ enum StemModelFetcher {
                 return
             }
             let temporary = FileManager.default.temporaryDirectory
-                .appendingPathComponent("kumone-model-\(UUID().uuidString)")
+                .appendingPathComponent("haomusic-model-\(UUID().uuidString)")
             do {
                 try FileManager.default.moveItem(at: location, to: temporary)
                 resume(with: .success(temporary))

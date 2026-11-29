@@ -306,6 +306,12 @@ enum MusicAPI {
     }
 
     static func personalizedPlaylists(limit: Int = 30) async throws -> [PlaylistSummary] {
+        // Other platforms answer through the dispatch layer below; this entry
+        // point never talks to the NetEase service for them.
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.recommendedPlaylists(limit: limit)
+        }
+        try MusicProviderContext.shared.requireNetease()
         try await eapi(PersonalizedResponse.self, "/personalized/playlist",
                        ["limit": limit, "total": true, "n": 1000]).result
     }
@@ -316,6 +322,10 @@ enum MusicAPI {
 
     /// Logged-in daily recommended playlists.
     static func recommendResource() async throws -> [PlaylistSummary] {
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.recommendedPlaylists()
+        }
+        try MusicProviderContext.shared.requireNetease()
         try await eapi(RecommendResourceResponse.self, "/v1/discovery/recommend/resource").recommend
     }
 
@@ -329,6 +339,10 @@ enum MusicAPI {
     }
 
     static func dailyRecommendSongs() async throws -> [Track] {
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.dailySongs()
+        }
+        try MusicProviderContext.shared.requireNetease()
         let resp = try await eapi(RecommendSongsResponse.self, "/v3/discovery/recommend/songs")
         return resp.data?.dailySongs ?? []
     }
@@ -431,6 +445,11 @@ enum MusicAPI {
     }
 
     static func playlistDetail(id: Int) async throws -> PlaylistDetailResponse {
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.playlistDetail(id: id)
+        }
+        try MusicProviderContext.shared.requireNetease()
+        guard id > 0 else { throw MusicProviderError.missingTrack }
         try await eapi(PlaylistDetailResponse.self, "/v6/playlist/detail",
                        ["id": id, "n": 100_000, "s": 8])
     }
@@ -485,6 +504,8 @@ enum MusicAPI {
 
     static func highQualityPlaylists(category: String = "全部", limit: Int = 50,
                                      before: Int = 0) async throws -> HighQualityResponse {
+        if MusicProviderContext.shared.current != .netease { throw MusicProviderError.unsupported }
+        try MusicProviderContext.shared.requireNetease()
         try await eapi(HighQualityResponse.self, "/playlist/highquality/list",
                        ["cat": category, "limit": limit, "lasttime": before, "total": true])
     }
@@ -494,13 +515,21 @@ enum MusicAPI {
     }
 
     static func toplists() async throws -> [ToplistItem] {
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.topLists()
+        }
+        try MusicProviderContext.shared.requireNetease()
         try await eapi(ToplistResponse.self, "/toplist").list
     }
 
     /// Fetch only the first ten chart entries while preserving chart order.
     /// Previous ranks come from trackIds[].lr (last rank, 1-based; 0 = new),
-    /// growth ratios from trackIds[].ratio — the same fields Coda reads.
+    /// growth ratios from trackIds[].ratio — the same fields the upstream client reads.
     static func toplistPreviewTracks(id: Int) async throws -> (tracks: [Track], previousRanks: [Int: Int], growthRatios: [Int: Double]) {
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.toplistPreviewTracks(id: id)
+        }
+        try MusicProviderContext.shared.requireNetease()
         guard id > 0 else { throw MusicAPIError.decoding("无效的榜单") }
         let response = try await eapi(PlaylistDetailResponse.self, "/v6/playlist/detail",
                                       ["id": id, "n": 10, "s": 0])
@@ -522,10 +551,10 @@ enum MusicAPI {
         return (ids.compactMap { fullByID[$0] }, previousRanks, growthRatios)
     }
 
-    /// 近期热播 (Coda's trending slot): songs from the homepage blocks API.
+    /// 近期热播 (trending slot): songs from the homepage blocks API.
     /// The block is labelled 近期云村热播 / 近期热播 (or HOMEPAGE_BLOCK_STYLE_RCMD).
     /// Returns [] when the homepage carries no trending block; the caller falls
-    /// back to homeTopSongs(areaID: 0), Coda's own fallback.
+    /// back to homeTopSongs(areaID: 0), the upstream fallback.
     static func homeDiscoveryTrending() async throws -> [Track] {
         let data = try await client.eapi("/homepage/block/page", ["refresh": false])
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -574,6 +603,10 @@ enum MusicAPI {
 
     @discardableResult
     static func createPlaylist(name: String, isPrivate: Bool) async throws -> Int? {
+        // Playlist creation on other platforms needs their own endpoints,
+        // which are not ported yet. Refuse here rather than silently
+        // creating the list on the wrong account.
+        try MusicProviderContext.shared.requireNetease()
         try await eapi(PlaylistCreateResponse.self, "/playlist/create",
                        ["name": name, "privacy": isPrivate ? 10 : 0, "type": "NORMAL"]).id
     }
@@ -634,7 +667,7 @@ enum MusicAPI {
         let idString = "[" + ids.map(String.init).joined(separator: ",") + "]"
         var payload: [String: Any] = ["ids": idString, "level": level, "encodeType": "flac"]
         if level == "sky" { payload["immerseType"] = "c51" }
-        // Coda parity (NeteaseAPI.songURL): the desktop profile intermittently
+        // Parity note (NeteaseAPI.songURL): the desktop profile intermittently
         // returns -460 ("检测到您的网络环境存在风险") for playable tiers.
         // Try the iOS profile first, then the same tier on the desktop profile
         // before the resolver considers a downgrade.
@@ -876,6 +909,11 @@ enum MusicAPI {
     }
 
     static func personalFM() async throws -> [Track] {
+        if MusicProviderContext.shared.current != .netease {
+            guard MusicProviderContext.shared.current.supports(.personalFM) else { throw MusicProviderError.unsupported }
+            return try await PlatformMusicAPI.shared.recommendations(fm: true)
+        }
+        try MusicProviderContext.shared.requireNetease()
         try await eapi(FMResponse.self, "/v1/radio/get").data ?? []
     }
 
@@ -906,6 +944,10 @@ enum MusicAPI {
     }
 
     static func newAlbums(area: String = "ALL", limit: Int = 30, offset: Int = 0) async throws -> [AlbumSummary] {
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.newAlbums(limit: limit, offset: offset)
+        }
+        try MusicProviderContext.shared.requireNetease()
         try await eapi(NewAlbumsResponse.self, "/album/new",
                        ["area": area, "limit": limit, "offset": offset, "total": true]).albums
     }
@@ -961,6 +1003,10 @@ enum MusicAPI {
     }
 
     static func topArtists(limit: Int = 100) async throws -> [ArtistSummary] {
+        if MusicProviderContext.shared.current != .netease {
+            return try await PlatformMusicAPI.shared.topArtists(limit: limit)
+        }
+        try MusicProviderContext.shared.requireNetease()
         try await eapi(ToplistArtistResponse.self, "/toplist/artist",
                        ["type": 1, "limit": limit, "offset": 0, "total": true]).list.artists
     }
@@ -999,6 +1045,16 @@ enum MusicAPI {
 
     static func search(_ keywords: String, type: SearchType,
                        limit: Int = 30, offset: Int = 0) async throws -> SearchResult {
+        if MusicProviderContext.shared.current != .netease { return try await PlatformMusicAPI.shared.search(keywords, type: type, limit: limit, offset: offset) }
+        try MusicProviderContext.shared.requireNetease()
+        return try await searchNetease(keywords, type: type, limit: limit, offset: offset)
+    }
+
+    /// 只查网易，不跟随当前平台：解歌的 searchNetEase 要拿网易 id，
+    /// 走分发的 search 会在非网易下拿到别家结果。解歌也是直接调 eapi，
+    /// 不走 NeteaseAPI.search。
+    static func searchNetease(_ keywords: String, type: SearchType,
+                              limit: Int = 30, offset: Int = 0) async throws -> SearchResult {
         let resp = try await eapi(SearchResponse.self, "/cloudsearch/pc",
                                   ["s": keywords, "type": type.rawValue,
                                    "limit": limit, "offset": offset, "total": true])

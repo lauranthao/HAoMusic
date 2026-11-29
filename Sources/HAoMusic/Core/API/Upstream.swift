@@ -2,7 +2,7 @@ import Foundation
 import os
 
 // HAo Music: plaintext upstream hosts (no puzzle/obfuscation).
-// Same API surface as the Kumone original so the rest of the codebase
+// Same API surface as the original upstream client so the rest of the codebase
 // (NeteaseAPI, UpstreamGate, sync) works unchanged. The hosts are built in
 // (163/126) instead of being asked on first launch, so `hosts` is never nil
 // and `isConfigured` is always true.
