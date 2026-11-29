@@ -410,15 +410,23 @@ struct HomeView: View {
                 case .idle, .loading:
                     loadingBody
                 case .error(let message):
-                    ErrorStateView(message: message) {
-                        Task {
-                            await model.reload(loggedIn: account.isLoggedIn)
-                            if account.provider != .netease {
-                                await discovery.load(loggedIn: account.isLoggedIn, force: true)
+                    // 榜单挂了不等于首页没内容：该平台自己的发现栏
+                    //（或每日）已加载出来时直接显示，不要整页只剩
+                    // 报错（Coda 的首页也是这么渲染的）。什么都没
+                    // 加载出来时才保留整页报错和重试。
+                    if !discovery.contents.isEmpty || !model.dailySongs.isEmpty || discovery.isLoading {
+                        loadedBody
+                    } else {
+                        ErrorStateView(message: message) {
+                            Task {
+                                await model.reload(loggedIn: account.isLoggedIn)
+                                if account.provider != .netease {
+                                    await discovery.load(loggedIn: account.isLoggedIn, force: true)
+                                }
                             }
                         }
+                        .frame(minHeight: 400)
                     }
-                    .frame(minHeight: 400)
                 case .loaded:
                     loadedBody
                 }

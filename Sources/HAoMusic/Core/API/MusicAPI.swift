@@ -252,6 +252,10 @@ enum MusicAPI {
             maxSize = (try? c.decode(Int64.self, forKey: .maxSize))
                 ?? (try? c.decode(String.self, forKey: .maxSize)).flatMap(Int64.init)
         }
+
+        init(data: [CloudSongItem]?, hasMore: Bool?, size: Int64? = nil, maxSize: Int64? = nil) {
+            self.data = data; self.hasMore = hasMore; self.size = size; self.maxSize = maxSize
+        }
     }
 
     static func cloudSongs(limit: Int = 1000, offset: Int = 0) async throws -> CloudResponse {

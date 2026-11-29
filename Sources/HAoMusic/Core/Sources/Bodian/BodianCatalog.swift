@@ -80,6 +80,23 @@ extension BodianMusicAPI {
         try await allPages("service/bang/\(id)/musics", field: "musics", firstPage: 1, maxItems: 300).compactMap(Self.song)
     }
 
+    // MARK: 分类
+
+    /// 歌单广场子分类（`service/category/list` 的 id），探索页按平台出分类用。
+    nonisolated static let playlistCategories: [(name: String, id: Int)] = [
+        ("流行", 88), ("网红", 77), ("动漫", 84), ("古风", 79), ("金曲", 86), ("民谣", 90),
+        ("摇滚", 89), ("电音", 122), ("嘻哈", 91), ("老歌", 85),
+    ]
+
+    func categoryPlaylists(_ id: Int, limit: Int, offset: Int) async throws -> (playlists: [ProviderPlaylist], hasMore: Bool) {
+        let size = min(max(limit, 1), 100)
+        let data = try await data("service/category/\(id)/playlist", Self.page(limit: size, offset: offset, firstPage: 1))
+        let rows = data["playLists"] as? [[String: Any]] ?? []
+        let total = Self.int(data["total"])
+        let end = (offset / size + 1) * size
+        return (rows.compactMap { Self.playlist($0) }, !rows.isEmpty && (total.map { end < $0 } ?? (rows.count == size)))
+    }
+
     // MARK: 首页
 
     /// 发现页：`service/home/index` 列模块，各模块形态按 type 分。

@@ -1,5 +1,40 @@
 import SwiftUI
 
+/// QQ 动态分类的 900 秒刷新门：照 Coda PanelRefreshGate 的语义内联
+/// （上游 Features/Shared/PanelRefresh.swift），因本腿不许新建文件。
+/// 成功一次即 900 秒内不再请求；进行中的请求不重复发；被取代或取消的
+/// 请求不提交结果。
+@MainActor
+private final class ExploreQQCategoryRefreshGate {
+    struct Ticket: Equatable { let id = UUID(); let key: String }
+    private var current: Ticket?
+    private var successfulKey: String?
+    private var fetchedAt: Date?
+
+    func begin(key: String, lifetime: TimeInterval, force: Bool = false, now: Date = Date()) -> Ticket? {
+        if !force {
+            if current?.key == key { return nil }
+            if successfulKey == key, let fetchedAt, now.timeIntervalSince(fetchedAt) < lifetime { return nil }
+        }
+        let ticket = Ticket(key: key)
+        current = ticket
+        return ticket
+    }
+
+    func accepts(_ ticket: Ticket) -> Bool { current == ticket && !Task.isCancelled }
+    func finish(_ ticket: Ticket, success: Bool) {
+        guard current == ticket else { return }
+        if success && !Task.isCancelled { successfulKey = ticket.key; fetchedAt = Date() }
+        current = nil
+    }
+}
+
+private struct ExploreCategoryChip: Identifiable, Equatable {
+    let id: String
+    let title: String
+    var qqCategoryID: Int? = nil
+}
+
 @MainActor
 final class ExploreViewModel: ObservableObject {
     /// Shared so category selection and loaded pages survive sidebar switches.
@@ -17,97 +52,167 @@ final class ExploreViewModel: ObservableObject {
     @Published var toplists: [ToplistItem] = []
     @Published var isLoading = false
     @Published var hasMore = true
+    @Published private var qqCategories: [ExploreCategoryChip] = []
+    @Published private(set) var qqCategoriesFailed = false
+    private let qqCategoryRefresh = ExploreQQCategoryRefreshGate()
     private var offset = 0
     private var highQualityBefore = 0
+    private var exposureIDs: [UInt64] = []
     private var loadTask: Task<Void, Never>?
-    /// The account the in-flight load belongs to. A load for the old
-    /// account never blocks the new account's load.
-    private var loadingBinding: String?
-    /// The platform or account this page was loaded for.
+
+    @Published var errorMessage: String?
+    private struct Snapshot {
+        var playlists: [PlaylistSummary]
+        var toplists: [ToplistItem]
+        var offset: Int
+        var before: Int
+        var exposureIDs: [UInt64]
+        var hasMore: Bool
+        var fetchedAt: Date
+    }
+    private var snapshots: [String: Snapshot] = [:]
+    private var requestID = UUID()
     private var authentication: String?
 
-    /// Drops the old platform's lists the moment the platform or account changes.
-    private func clearForAccountChange() {
-        let binding = MusicProviderContext.shared.authenticationKey
-        guard binding != authentication else { return }
-        authentication = binding
-        loadTask?.cancel()
-        playlists = []
-        toplists = []
-        offset = 0
-        highQualityBefore = 0
-        hasMore = true
+    fileprivate func categoryChips(for provider: MusicProvider) -> [ExploreCategoryChip] {
+        let builtIn = provider.exploreCategories.map { ExploreCategoryChip(id: $0, title: $0) }
+        return provider == .qq ? builtIn + qqCategories : builtIn
     }
 
-    /// Loads the current category unless it is already on screen, or
-    /// refreshes it after a platform or account switch.
-    func loadIfNeeded() async {
-        clearForAccountChange()
-        guard playlists.isEmpty, toplists.isEmpty else { return }
-        await loadMore()
+    func refreshQQCategories(force: Bool = false) async {
+        guard MusicProviderContext.shared.current == .qq,
+              let request = qqCategoryRefresh.begin(key: "qq", lifetime: 900, force: force) else { return }
+        var success = false
+        defer { qqCategoryRefresh.finish(request, success: success) }
+        do {
+            let categories = try await QQMusicAPI.shared.playlistCategories()
+            guard qqCategoryRefresh.accepts(request), MusicProviderContext.shared.current == .qq else { return }
+            qqCategories = categories.map {
+                ExploreCategoryChip(id: "qq-category-\($0.id)", title: $0.name, qqCategoryID: $0.id)
+            }
+            if selectedCategory.hasPrefix("qq-category-"), !qqCategories.contains(where: { $0.id == selectedCategory }) {
+                select("全部")
+            }
+            success = true
+            qqCategoriesFailed = false
+        } catch {
+            guard qqCategoryRefresh.accepts(request), MusicProviderContext.shared.current == .qq else { return }
+            qqCategoriesFailed = qqCategories.isEmpty
+        }
     }
 
     func select(_ category: String) {
-        clearForAccountChange()
-        guard category != selectedCategory || playlists.isEmpty else { return }
-        selectedCategory = category
-        playlists = []
-        offset = 0
-        highQualityBefore = 0
-        hasMore = true
+        guard category != selectedCategory else { return }
         loadTask?.cancel()
-        loadTask = Task { await loadMore() }
+        requestID = UUID()
+        isLoading = false
+        selectedCategory = category
+        restore(category)
+        loadTask = Task { await refresh() }
     }
 
-    func loadMore() async {
-        clearForAccountChange()
-        let binding = MusicProviderContext.shared.authenticationKey
-        guard (!isLoading || loadingBinding != binding) && hasMore else { return }
-        isLoading = true
-        loadingBinding = binding
-        defer {
-            isLoading = false
-            if loadingBinding == binding { loadingBinding = nil }
-        }
+    private func restore(_ category: String) {
+        let saved = snapshots[category]
+        playlists = saved?.playlists ?? []
+        toplists = saved?.toplists ?? []
+        offset = saved?.offset ?? 0
+        highQualityBefore = saved?.before ?? 0
+        exposureIDs = saved?.exposureIDs ?? []
+        hasMore = saved?.hasMore ?? true
+        errorMessage = nil
+    }
 
-        switch selectedCategory {
-        case "排行榜":
-            if let lists = try? await MusicAPI.toplists() {
-                guard binding == MusicProviderContext.shared.authenticationKey else { return }
-                toplists = lists
+    func refresh(force: Bool = false) async {
+        let binding = MusicProviderContext.shared.authenticationKey
+        if binding != authentication {
+            authentication = binding
+            snapshots = [:]
+            requestID = UUID(); isLoading = false
+            restore(selectedCategory)
+        }
+        // 各平台分类不同（酷狗没有“全部”），当前分类不存在时回到该平台的第一个分类。
+        let chips = categoryChips(for: MusicProviderContext.shared.current)
+        if !chips.contains(where: { $0.id == selectedCategory }) {
+            selectedCategory = chips.first?.id ?? "全部"
+            restore(selectedCategory)
+        }
+        if !force, let saved = snapshots[selectedCategory], Date().timeIntervalSince(saved.fetchedAt) < 900 { return }
+        await loadMore(reset: true)
+    }
+
+    /// Kept for the Explore tab entry point; refresh() carries the logic.
+    func loadIfNeeded() async {
+        await refresh()
+    }
+
+    func loadMore(reset: Bool = false) async {
+        guard reset || (!isLoading && hasMore) else { return }
+        let request = UUID()
+        requestID = request
+        let category = selectedCategory
+        let binding = MusicProviderContext.shared.authenticationKey
+        let provider = MusicProviderContext.shared.current
+        let qqCategoryID = provider == .qq ? qqCategories.first { $0.id == category }?.qqCategoryID : nil
+        let bodianCategory = provider == .bodian ? BodianMusicAPI.playlistCategories.first { $0.name == category }?.id : nil
+        let kugouSort = provider == .kugou ? KugouMusicAPI.PlaylistSort.allCases.first { $0.title == category } : nil
+        let requestedOffset = reset ? 0 : offset
+        let requestedBefore = reset ? 0 : highQualityBefore
+        let requestedExposure = reset ? [] : exposureIDs
+        isLoading = true
+        defer { if requestID == request { isLoading = false } }
+        do {
+            var fresh: [PlaylistSummary] = []
+            var charts: [ToplistItem] = []
+            var more = false
+            var before = 0
+            var nextExposure = requestedExposure
+            switch (provider, category, qqCategoryID) {
+            case (.qq, _, let id?):
+                let page = try await PlatformMusicAPI.shared.qqCategoryPlaylists(id: id, page: requestedOffset)
+                fresh = page.items
+                more = page.more
+            case (.qishui, "全部", _), (.qishui, "推荐歌单", _):
+                let page = try await PlatformMusicAPI.shared.qishuiFeaturedPlaylists(excluding: requestedExposure)
+                fresh = page.playlists
+                var seen = Set(requestedExposure)
+                nextExposure += page.exposureIDs.filter { seen.insert($0).inserted }
+                more = page.hasMore && nextExposure.count > requestedExposure.count
+            case (.bodian, _, _) where bodianCategory != nil:
+                let page = try await PlatformMusicAPI.shared.bodianCategoryPlaylists(id: bodianCategory!, limit: 50, offset: requestedOffset)
+                fresh = page.playlists
+                more = page.hasMore
+            case (.kugou, _, _) where kugouSort != nil:
+                // 酷狗分类每次固定返回 40 个，没有下一页。
+                fresh = try await PlatformMusicAPI.shared.kugouSortedPlaylists(kugouSort!)
+            case (_, "排行榜", _): charts = try await MusicAPI.toplists()
+            case (_, "推荐歌单", _): fresh = try await MusicAPI.personalizedPlaylists(limit: 100)
+            case (_, "精品歌单", _):
+                let result = try await MusicAPI.highQualityPlaylists(before: requestedBefore)
+                fresh = result.playlists; before = result.lasttime ?? 0; more = result.more ?? false
+            case (.qq, "全部", _), (.bodian, "全部", _):
+                // QQ/波点的“全部”不能 fallback 到网易 topPlaylists（build 2 的教训：切平台后不许再出现网易内容），
+                // 走本平台推荐歌单（MusicAPI.personalizedPlaylists 已按平台分发）。
+                fresh = try await MusicAPI.personalizedPlaylists(limit: 100)
+            default:
+                let result = try await MusicAPI.topPlaylists(category: category, offset: requestedOffset)
+                fresh = result.playlists; more = (result.more ?? false) && requestedOffset + 50 < 500
             }
-            hasMore = false
-        case "推荐歌单":
-            if let result = try? await MusicAPI.personalizedPlaylists(limit: 100) {
-                guard binding == MusicProviderContext.shared.authenticationKey else { return }
-                playlists = result
-            }
-            hasMore = false
-        case "精品歌单":
-            if let result = try? await MusicAPI.highQualityPlaylists(before: highQualityBefore) {
-                guard binding == MusicProviderContext.shared.authenticationKey else { return }
-                let existing = Set(playlists.map(\.id))
-                playlists += result.playlists.filter { !existing.contains($0.id) }
-                highQualityBefore = result.lasttime ?? 0
-                hasMore = result.more ?? false
-            } else {
-                hasMore = false
-            }
-        default:
-            // Category lists are NetEase-only; other platforms leave the grid empty.
-            guard MusicProviderContext.shared.current == .netease else { hasMore = false; return }
-            let cat = selectedCategory == "官方" ? "官方" : selectedCategory
-            if let result = try? await MusicAPI.topPlaylists(
-                category: cat == "全部" ? "全部" : cat, offset: offset
-            ) {
-                guard binding == MusicProviderContext.shared.authenticationKey else { return }
-                let existing = Set(playlists.map(\.id))
-                playlists += result.playlists.filter { !existing.contains($0.id) }
-                offset += 50
-                hasMore = (result.more ?? false) && offset < 500
-            } else {
-                hasMore = false
-            }
+            guard !Task.isCancelled, requestID == request, selectedCategory == category,
+                  binding == MusicProviderContext.shared.authenticationKey else { return }
+            let existing = reset ? Set<Int>() : Set(playlists.map(\.id))
+            let additions = fresh.filter { !existing.contains($0.id) }
+            playlists = (reset ? [] : playlists) + additions
+            toplists = charts
+            offset = requestedOffset + (qqCategoryID == nil ? 50 : 1); highQualityBefore = before
+            exposureIDs = nextExposure
+            hasMore = more && ((provider != .qishui && qqCategoryID == nil) || !additions.isEmpty)
+            errorMessage = nil
+            snapshots[category] = Snapshot(playlists: playlists, toplists: toplists, offset: offset,
+                                           before: before, exposureIDs: exposureIDs, hasMore: hasMore,
+                                           fetchedAt: reset ? Date() : snapshots[category]?.fetchedAt ?? Date())
+        } catch {
+            guard !Task.isCancelled, requestID == request else { return }
+            errorMessage = error.localizedDescription
         }
     }
 }
@@ -122,6 +227,19 @@ struct ExploreView: View {
             LazyVStack(alignment: .leading, spacing: 20) {
                 categoryChips
                     .padding(.top, 8)
+
+                if let error = model.errorMessage {
+                    HStack(spacing: 8) {
+                        Text(error)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                        Button("重试") {
+                            Task { await model.refresh(force: true) }
+                        }
+                    }
+                    .font(.system(size: 13))
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                }
 
                 if model.selectedCategory == "排行榜" {
                     ToplistGrid(toplists: model.toplists)
@@ -151,12 +269,17 @@ struct ExploreView: View {
                             Spacer()
                         }
                         .padding(.vertical, 20)
-                    } else if model.hasMore {
+                    } else if model.hasMore, model.errorMessage == nil {
                         Color.clear
                             .frame(height: 1)
                             .onAppear {
                                 Task { await model.loadMore() }
                             }
+                    } else if model.playlists.isEmpty, model.errorMessage == nil {
+                        Text("暂无歌单")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 40)
                     }
                 }
 
@@ -165,6 +288,7 @@ struct ExploreView: View {
         }
         .navigationTitle("精选")
         .task(id: account.provider) {
+            await model.refreshQQCategories()
             await model.loadIfNeeded()
         }
     }
@@ -173,13 +297,21 @@ struct ExploreView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Spacer().frame(width: Theme.Layout.contentInset - 8)
-                ForEach(ExploreViewModel.categories, id: \.self) { category in
+                ForEach(model.categoryChips(for: account.provider)) { chip in
                     Button {
-                        model.select(category)
+                        model.select(chip.id)
                     } label: {
-                        Text(LocalizedStringKey(category))
+                        Text(LocalizedStringKey(chip.title))
                     }
-                    .buttonStyle(.chip(isSelected: model.selectedCategory == category))
+                    .buttonStyle(.chip(isSelected: model.selectedCategory == chip.id))
+                }
+                if account.provider == .qq, model.qqCategoriesFailed {
+                    Button {
+                        Task { await model.refreshQQCategories(force: true) }
+                    } label: {
+                        Text("重试")
+                    }
+                    .buttonStyle(.chip(isSelected: false))
                 }
                 Spacer().frame(width: Theme.Layout.contentInset - 8)
             }
@@ -264,6 +396,18 @@ struct ToplistsView: View {
             if toplists.isEmpty {
                 toplists = (try? await MusicAPI.toplists()) ?? []
             }
+        }
+    }
+}
+
+extension MusicProvider {
+    var exploreCategories: [String] {
+        switch self {
+        case .netease: return ExploreViewModel.categories
+        case .qishui: return ["全部", "推荐歌单"]
+        case .bodian: return ["全部", "推荐歌单"] + BodianMusicAPI.playlistCategories.map(\.name) + ["排行榜"]
+        case .kugou: return KugouMusicAPI.PlaylistSort.allCases.map(\.title) + ["排行榜"]
+        default: return ["全部", "推荐歌单", "排行榜"]
         }
     }
 }

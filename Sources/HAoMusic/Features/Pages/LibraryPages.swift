@@ -107,10 +107,28 @@ struct RecentsView: View {
     private func load() async {
         // Switching tabs shows the spinner instead of the other tab's rows.
         let requested = mode
-        // Recent plays and rankings are NetEase-only here; other platforms
-        // show the empty state instead of another account's records.
-        guard MusicProviderContext.shared.current == .netease else {
+        // Recent plays and rankings are NetEase-only here, except QQ's
+        // listening ranking, which has its own API (GetRank) and needs
+        // no NetEase uid. Other platforms show the empty state instead
+        // of another account's records.
+        let provider = MusicProviderContext.shared.current
+        if provider != .netease && !(provider == .qq && requested != .recent) {
             records = []
+            loadedMode = requested
+            isLoading = false
+            return
+        }
+        if provider == .qq && requested != .recent {
+            if loadedMode != requested {
+                records = []
+                loadedMode = nil
+            }
+            isLoading = records.isEmpty
+            // 本周 period 2，总排行 period 4（Coda NeteaseAPI.playRecords）。
+            let ranking = (try? await PlatformMusicAPI.shared.qqListeningRank(period: requested == .week ? 2 : 4)) ?? []
+            let loaded = ranking.map { Record(song: $0.song, detail: String(localized: "\($0.playCount) 次")) }
+            guard !Task.isCancelled, requested == mode else { return }
+            records = loaded
             loadedMode = requested
             isLoading = false
             return
@@ -148,7 +166,14 @@ struct RecentsView: View {
 // MARK: - 音乐云盘
 
 struct CloudView: View {
-    @StateObject private var model = CloudLibraryContent()
+    // QQ 云盘走 PlatformMusicAPI（微云 GetMatchAudio）；其余平台
+    // 沿用网易云盘。CloudLibraryContent.load 已放行网易 + QQ。
+    @StateObject private var model = CloudLibraryContent(pageLoader: { limit, offset in
+        if MusicProviderContext.shared.current == .qq {
+            return try await PlatformMusicAPI.shared.cloudSongs()
+        }
+        return try await MusicAPI.cloudSongs(limit: limit, offset: offset)
+    })
     @EnvironmentObject private var account: AccountStore
     #if os(iOS)
     @State private var showSearch = false

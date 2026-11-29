@@ -386,6 +386,12 @@ struct CloudSongItem: Decodable, Hashable, Identifiable {
 
     var id: Int { songId }
 
+    init(track: Track, fileSize: Int) {
+        songId = track.id; songName = track.name; artist = track.artistNames
+        album = track.album.name; fileName = nil
+        self.fileSize = fileSize; simpleSong = track
+    }
+
     private enum CodingKeys: String, CodingKey {
         case songId, songName, artist, album, fileName, fileSize, simpleSong, privateCloud
     }
@@ -442,6 +448,10 @@ struct PlayRecordItem: Decodable, Hashable {
     let playCount: Int
     let score: Int
     let song: Track
+
+    init(song: Track, playCount: Int) {
+        self.song = song; self.playCount = playCount; score = 0
+    }
 
     private enum CodingKeys: String, CodingKey {
         case playCount, score, song

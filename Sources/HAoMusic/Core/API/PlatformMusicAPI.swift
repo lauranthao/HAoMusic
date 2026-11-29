@@ -2,8 +2,9 @@
 // Converts vendor models at the API boundary.
 // Stable negative IDs keep all existing queues, caches and offline files
 // separate from NetEase's IDs. Trimmed to home / account / playback /
-// lyrics: search, album/artist detail, comments, playlist mutations and
-// cloud are NOT ported. NetEase calls use HAo's MusicAPI.
+// lyrics: album/artist detail, comments and playlist mutations are NOT
+// ported; cloud is QQ-only and 最近播放 is QQ-ranking-only (see the
+// Library extension at the end). NetEase calls use HAo's MusicAPI.
 import CryptoKit
 import Foundation
 
@@ -272,6 +273,29 @@ final class PlatformMusicAPI {
             return feed
         }
         return try await QQMusicAPI.shared.hotPlaylists(limit: limit)
+    }
+
+    func qqCategoryPlaylists(id: Int, page: Int) async throws -> (items: [PlaylistSummary], more: Bool) {
+        let ticket = MusicProviderContext.shared.ticket
+        let result = try await QQMusicAPI.shared.categoryPlaylists(id: id, page: page)
+        try MusicProviderContext.shared.check(ticket)
+        return (try result.items.map { try playlist($0) }, result.more)
+    }
+
+    func kugouSortedPlaylists(_ sort: KugouMusicAPI.PlaylistSort) async throws -> [PlaylistSummary] {
+        let ticket = MusicProviderContext.shared.ticket
+        let items = try await KugouMusicAPI.shared.sortedPlaylists(sort)
+        try MusicProviderContext.shared.check(ticket)
+        return try items.map { try playlist($0) }
+    }
+
+    func qishuiFeaturedPlaylists(excluding exposureIDs: [UInt64]) async throws
+        -> (playlists: [PlaylistSummary], exposureIDs: [UInt64], hasMore: Bool) {
+        let ticket = MusicProviderContext.shared.ticket
+        let page = try await QishuiMusicAPI.shared.discoveryPlaylists(excluding: exposureIDs)
+        await prepareCatalog()
+        try MusicProviderContext.shared.check(ticket)
+        return (try page.items.map { try playlist($0) }, page.exposureIDs, page.hasMore)
     }
 
     func topLists() async throws -> [ToplistItem] {
@@ -739,6 +763,13 @@ final class PlatformMusicAPI {
         }
     }
 
+    func bodianCategoryPlaylists(id: Int, limit: Int, offset: Int) async throws -> (playlists: [PlaylistSummary], hasMore: Bool) {
+        let ticket = MusicProviderContext.shared.ticket
+        let page = try await BodianMusicAPI.shared.categoryPlaylists(id, limit: limit, offset: offset)
+        try MusicProviderContext.shared.check(ticket)
+        return (try page.playlists.map { try playlist($0) }, page.hasMore)
+    }
+
     /// KuGou's 「我喜欢」 is an account list; liking edits that list.
     private func kugouLikedList() async throws -> ProviderPlaylist {
         let owner = KugouMusicAuth.shared.userId
@@ -1007,5 +1038,39 @@ final class PlatformMusicAPI {
         let items = try await QQMusicAPI.shared.radios()
         try MusicProviderContext.shared.check(ticket)
         return try items.map { try playlist($0) }
+    }
+}
+
+extension PlatformMusicAPI {
+    // MARK: - 最近播放 / 云盘（Library）
+
+    /// QQ 听歌排行（Coda `NeteaseAPI.playRecords` 的 QQ 分支）：
+    /// 本周 period 2，总排行 period 4。`PlayRecordItem` 在 HAo 没有
+    /// Coda 的 `(song:playCount:)` 初始化，改走 `Self.decode`
+    ///（与本文件其余模型构造一致）；Track 先编回 JSON 再解，
+    /// 其自定义编解码用同一组键（见 Track.swift），往返无损。
+    func qqListeningRank(period: Int) async throws -> [PlayRecordItem] {
+        let ticket = MusicProviderContext.shared.ticket
+        let rows = try await QQMusicAPI.shared.listeningRank(period: period)
+        try MusicProviderContext.shared.check(ticket)
+        return try rows.map { .init(song: try register($0.song), playCount: $0.count) }
+    }
+
+    /// QQ 云盘（Coda `PlatformMusicAPI.cloudSongs` 的 QQ 分支）：
+    /// 微云 GetMatchAudio；已匹配的带曲库 Track，未匹配的只有
+    /// 文件名（与网易云盘未匹配项一样，只在列表里占位、不进
+    /// 播放队列）。酷狗云盘缺 `cloudLibrary` 厂商接口，汽水/
+    /// 波点在 Coda 里也不支持，这里直接抛 unsupported。
+    func cloudSongs() async throws -> MusicAPI.CloudResponse {
+        guard provider == .qq else { throw MusicProviderError.unsupported }
+        let ticket = MusicProviderContext.shared.ticket
+        let entries = try await QQMusicAPI.shared.cloudEntries()
+        try MusicProviderContext.shared.check(ticket)
+        let items = try entries.map { entry -> CloudSongItem in
+            if let song = entry.song { return .init(track: try register(song), fileSize: 0) }
+            let id = Self.identifier(provider: .qq, kind: "cloudFile", value: entry.fileID)
+            return try Self.decode(CloudSongItem.self, ["songId": id, "songName": entry.fileName])
+        }
+        return .init(data: items, hasMore: false, size: nil, maxSize: nil)
     }
 }

@@ -41,8 +41,8 @@ final class CloudLibraryContent: ObservableObject {
     func load() async {
         generation += 1
         let generation = generation
-        // Cloud drive is NetEase-only here; other platforms show the empty state.
-        guard MusicProviderContext.shared.current == .netease else {
+        // 云盘：网易 + QQ（QQ 走微云，pageLoader 由调用方按平台接线）；其他平台显示空态。
+        guard [.netease, .qq].contains(MusicProviderContext.shared.current) else {
             items = []
             isLoading = false
             return

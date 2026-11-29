@@ -984,6 +984,26 @@ final class KugouMusicAPI {
         }.prefix(max(limit, 1)).map { $0 }
     }
 
+    /// 网页版歌单广场的排序，用作探索页分类。
+    enum PlaylistSort: Int, CaseIterable, Sendable {
+        case recommended = 5, hottest = 6, newest = 7, mostCollected = 3, rising = 8
+
+        var title: String {
+            switch self {
+            case .recommended: return String(localized: "推荐")
+            case .hottest: return String(localized: "最热")
+            case .newest: return String(localized: "最新")
+            case .mostCollected: return String(localized: "热藏")
+            case .rising: return String(localized: "飙升")
+            }
+        }
+    }
+
+    /// 网页版按排序列出的歌单。页面固定返回 40 个，翻页参数不生效。
+    func sortedPlaylists(_ sort: PlaylistSort, limit: Int = 40) async throws -> [ProviderPlaylist] {
+        try await officialWebPlaylists(limit: limit, page: "https://www.kugou.com/yy/special/index/1-\(sort.rawValue)-0.html")
+    }
+
     /// 官网歌单广场 HTML 解析。`page` 默认为广场首页。
     private func officialWebPlaylists(limit: Int, page: String = "https://www.kugou.com/yy/html/special.html") async throws -> [ProviderPlaylist] {
         guard let url = URL(string: page) else {
