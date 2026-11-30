@@ -100,7 +100,7 @@ private struct NowPlayingCommentsPage: View {
         self.track = track
         self.isActive = isActive
         self.onShare = onShare
-        _content = StateObject(wrappedValue: SongCommentsContent(songID: track.id))
+        _content = StateObject(wrappedValue: SongCommentsContent(songID: track.id, provider: SongCommentsMenuButton.provider(for: track)))
     }
 
     var body: some View {

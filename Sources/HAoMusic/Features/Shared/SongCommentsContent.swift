@@ -12,6 +12,7 @@ final class SongCommentsContent: ObservableObject {
     }
 
     let songID: Int
+    let provider: MusicProvider
     let threadID: String
     let pageSize: Int
 
@@ -29,8 +30,9 @@ final class SongCommentsContent: ObservableObject {
     private var nextOffset = 0
     private var latestIDs: Set<Int> = []
 
-    init(songID: Int, pageSize: Int = 20, client: MusicClient = .shared) {
+    init(songID: Int, provider: MusicProvider, pageSize: Int = 20, client: MusicClient = .shared) {
         self.songID = songID
+        self.provider = provider
         self.threadID = MusicAPI.songCommentThread(songID: songID)
         self.pageSize = max(1, pageSize)
         self.client = client
@@ -44,7 +46,7 @@ final class SongCommentsContent: ObservableObject {
         phase = .loading
         loadMoreError = nil
         do {
-            let page = try await MusicAPI.songComments(songID: songID, limit: pageSize, offset: 0, using: client)
+            let page = try await commentsPage(offset: 0)
             var hotIDs: Set<Int> = []
             hot = page.hot.filter { hotIDs.insert($0.id).inserted }
             latestIDs = []
@@ -67,8 +69,7 @@ final class SongCommentsContent: ObservableObject {
         loadMoreError = nil
         defer { isLoadingMore = false }
         do {
-            let page = try await MusicAPI.songComments(songID: songID, limit: pageSize, offset: nextOffset,
-                                                       using: client)
+            let page = try await commentsPage(offset: nextOffset)
             let fresh = page.latest.filter { latestIDs.insert($0.id).inserted }
             latest.append(contentsOf: fresh)
             if page.total > 0 { total = page.total }
@@ -80,6 +81,16 @@ final class SongCommentsContent: ObservableObject {
         } catch {
             loadMoreError = error.localizedDescription
         }
+    }
+
+    /// NetEase comments come from MusicAPI; every other platform goes
+    /// through its own endpoint via PlatformMusicAPI, which resolves the
+    /// track from the catalog by its (hashed) id.
+    private func commentsPage(offset: Int) async throws -> SongCommentsPage {
+        if provider == .netease {
+            return try await MusicAPI.songComments(songID: songID, limit: pageSize, offset: offset, using: client)
+        }
+        return try await PlatformMusicAPI.shared.comments(id: songID, offset: offset, limit: pageSize)
     }
 
     /// Retries whatever failed last: the first page, or the next one.

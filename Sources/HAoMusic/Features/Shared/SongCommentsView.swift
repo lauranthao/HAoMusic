@@ -6,7 +6,23 @@ struct SongCommentsMenuButton: View {
     var showsIcons = false
     let action: () -> Void
 
-    static func isAvailable(for track: Track) -> Bool { track.id > 0 && !track.isCloud }
+    /// A track's own platform decides: platform tracks carry a hashed id
+    /// that is always negative, so `track.id > 0` hid comments for every
+    /// non-NetEase song. All five platforms serve comments; local songs
+    /// and cloud uploads have no public thread.
+    static func isAvailable(for track: Track) -> Bool {
+        guard !track.isCloud, !LocalMusicStore.shared.isLocal(track.id) else { return false }
+        return provider(for: track).supports(.comments)
+    }
+
+    /// The track's own platform, not the current account: a QQ song stays
+    /// a QQ song even if the account was switched after it was queued.
+    static func provider(for track: Track) -> MusicProvider {
+        if let source = track.platformSong?.source, let provider = MusicProvider(rawValue: source.rawValue) {
+            return provider
+        }
+        return MusicProviderContext.shared.current
+    }
 
     var body: some View {
         if Self.isAvailable(for: track) {
@@ -34,7 +50,7 @@ struct SongCommentsView: View {
 
     init(track: Track) {
         self.track = track
-        _content = StateObject(wrappedValue: SongCommentsContent(songID: track.id))
+        _content = StateObject(wrappedValue: SongCommentsContent(songID: track.id, provider: SongCommentsMenuButton.provider(for: track)))
     }
 
     var body: some View {
@@ -142,7 +158,13 @@ struct SongCommentsList: View {
     @EnvironmentObject private var account: AccountStore
     @State private var sharedComment: SongComment?
 
-    private var canLike: Bool { account.authenticatedAccountID != nil }
+    /// Comment likes are a NetEase-only operation: the other platforms
+    /// serve comments but offer no like endpoint, so their rows hide the
+    /// button instead of failing on tap.
+    private var canLike: Bool {
+        account.authenticatedAccountID != nil
+            && SongCommentsMenuButton.provider(for: track).supports(.commentChanges)
+    }
 
     var body: some View {
         phaseContent
