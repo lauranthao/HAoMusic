@@ -2821,7 +2821,7 @@ final class KugouMusicAPI {
                                       "source_classify": "app", "to_subdivide_sr": 1]
             if let cursor { body["bp"] = cursor }
             let json = try await libraryRequest("/playhistory/v1/get_songs", data: body)
-            let data = json["data"] as! [String: Any]
+            guard let data = json["data"] as? [String: Any] else { throw ProviderRequestError.decoding("酷狗历史记录格式无法识别") }
             guard let rows = data["songs"] as? [[String: Any]] else { throw ProviderRequestError.unknown("酷狗历史记录格式无法识别") }
             for row in rows {
                 guard var info = row["info"] as? [String: Any] else { continue }
@@ -2849,7 +2849,7 @@ final class KugouMusicAPI {
             params: ["clienttime": String(timestamp), "plat": "0"],
             data: ["t_userid": identity.uid, "userid": identity.uid, "list_type": week ? 0 : 1,
                    "area_code": 1, "cover": 2, "p": encrypted.kgHexString.uppercased()])
-        let data = json["data"] as! [String: Any]
+        guard let data = json["data"] as? [String: Any] else { throw ProviderRequestError.decoding("酷狗听歌排行格式无法识别") }
         guard let rows = data["lists"] as? [[String: Any]] else { throw ProviderRequestError.unknown("酷狗听歌排行格式无法识别") }
         var seen = Set<String>()
         return rows.compactMap { row in
@@ -2868,7 +2868,7 @@ final class KugouMusicAPI {
             let decoded = try await cloudServiceRequest("/v1/get_list", payload: ["page": page, "pagesize": 100, "getkmr": 1],
                                                         uid: Int64(identity.uid) ?? 0, identity: identity)
             try Self.validateLibraryResponse(decoded)
-            let data = decoded["data"] as! [String: Any]
+            guard let data = decoded["data"] as? [String: Any] else { throw ProviderRequestError.decoding("酷狗云盘列表格式无法识别") }
             used = Int64(Self.string(data["used_size"]))
             maximum = Int64(Self.string(data["max_size"]))
             let rows: [[String: Any]]
@@ -2897,7 +2897,7 @@ final class KugouMusicAPI {
             "album_audio_id": song.kugouAlbumAudioId ?? "0", "audio_id": cloud.audioID,
             "kv_id": "2", "key": "musicclound\(lower)20026ebd1ac3134c880bda6a2194537843caa0162e2e7".kgMD5Hex,
             "bucket": "musicclound", "name": cloud.name, "with_res_tag": "0"])
-        let data = json["data"] as! [String: Any]
+        guard let data = json["data"] as? [String: Any] else { throw ProviderRequestError.decoding("酷狗云盘播放地址格式无法识别") }
         let address = Self.string(data["url"] ?? data["backup_url"])
         guard let url = URL(string: address), ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else { throw OfflineAudioError.unavailable }
         return address
