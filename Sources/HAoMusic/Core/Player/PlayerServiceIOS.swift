@@ -840,6 +840,12 @@ final class PlayerService: ObservableObject {
         if manual {
             Task { await UnblockFailureMemory.shared.remove(source: .custom, trackID: track.id) }
         }
+        // A song imported on this device goes on the on-device recent-plays
+        // record; it has no platform history to report to (see
+        // beginPlaybackReporting).
+        if LocalMusicStore.shared.isLocal(track.id) {
+            LocalMusicStore.shared.recordPlayed(track.id)
+        }
         playbackFailure = nil
         openingUnblockGeneration = nil
         offlineScan?.cancel()
@@ -917,6 +923,15 @@ final class PlayerService: ObservableObject {
         // NetEase fallback's, and a mid-stream death outranks both.
         var officialReason: String? = officialError.map(PlaybackFailure.describe)
         guard !requiresActivePlayback || isPlaying else { return }
+
+        // A song imported on this device plays straight from its file: no
+        // account, no network, no quality ladder, no unlock chain. This sits
+        // ahead of the download lease so a local song never waits on it.
+        if !skipsLocalCopies, let localURL = LocalMusicStore.shared.fileURL(for: track.id) {
+            _ = await installResolvedAsset(AVURLAsset(url: localURL), for: track, generation: generation,
+                                           durationMS: track.durationMS, resumeAt: resumeAt)
+            return
+        }
 
         // A downloaded copy beats the network, and is all there is without one.
         if !skipsLocalCopies, let lease = await acquireOfflineLease(for: track, generation: generation, reusing: localLease) {
@@ -1600,6 +1615,8 @@ final class PlayerService: ObservableObject {
     }
 
     private func loadLyrics(for track: Track, generation: Int) async {
+        // A song imported on this device has no lyrics page on any service.
+        if LocalMusicStore.shared.isLocal(track.id) { return }
         let scope = offlineAccountScope
         if let scope, let saved = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
             guard generation == resolveGeneration else { return }
@@ -1871,6 +1888,12 @@ final class PlayerService: ObservableObject {
     /// only when none is in progress.
     private func beginPlaybackReporting() {
         guard let track = currentTrack else { return }
+        // A song imported on this device has no platform identity to log
+        // against, so none of the platform reporters start for it. (The
+        // KuGou reporter also guards this itself: it returns unless the
+        // track carries a KuGou platform song, which a local song never
+        // does.)
+        if LocalMusicStore.shared.isLocal(track.id) { return }
         if !isTrial { cloudHistoryReporter.begin(track) }
         kugouReporter.begin(track: track, position: livePlaybackTime)
         guard historySession == nil else { return }

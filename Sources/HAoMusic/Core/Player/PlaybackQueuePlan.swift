@@ -83,6 +83,12 @@ enum OfflineQueueSelector {
                                store: OfflineStore, isCached: (Int) async -> Bool) async throws -> OfflineQueueSelection? {
         for (skipped, candidate) in candidates.enumerated() {
             try Task.checkCancellation()
+            // A song imported on this device is already here: no download
+            // lease and no network check needed. This selector is not
+            // MainActor-isolated, so the store call awaits.
+            if await LocalMusicStore.shared.isLocal(candidate.track.id) {
+                return .init(candidate: candidate, lease: nil, skipped: skipped)
+            }
             if let scope, let lease = try await store.acquire(accountScope: scope, trackID: candidate.track.id, preferredQuality: quality) {
                 if Task.isCancelled { try? await store.release(lease); throw CancellationError() }
                 return .init(candidate: candidate, lease: lease, skipped: skipped)

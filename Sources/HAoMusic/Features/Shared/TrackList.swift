@@ -35,6 +35,9 @@ struct TrackRow: View {
     var removableFromPlaylistID: Int?
     var onRemoved: (() -> Void)?
     var onRecommendationReplaced: ((Track) -> Void)?
+    /// Set when the row offers a remove action of its own (local songs):
+    /// the long-press menu shows "移除" only when this is provided.
+    var onRemove: (() -> Void)?
     /// Chart rank (1-based). Set on ranking rows: the leading index hides and
     /// the trailing column shows the rank + movement instead of the duration.
     var chartRank: Int?
@@ -63,6 +66,7 @@ struct TrackRow: View {
          trailingText: String? = nil, removableFromPlaylistID: Int? = nil, onRemoved: (() -> Void)? = nil,
          onRecommendationReplaced: ((Track) -> Void)? = nil,
          chartRank: Int? = nil, previousChartRank: Int? = nil, chartGrowthRatio: Double? = nil,
+         onRemove: (() -> Void)? = nil,
          onPlay: @escaping () -> Void) {
         self.track = track
         self.index = index
@@ -72,6 +76,7 @@ struct TrackRow: View {
         self.removableFromPlaylistID = removableFromPlaylistID
         self.onRemoved = onRemoved
         self.onRecommendationReplaced = onRecommendationReplaced
+        self.onRemove = onRemove
         self.chartRank = chartRank
         self.previousChartRank = previousChartRank
         self.chartGrowthRatio = chartGrowthRatio
@@ -80,6 +85,9 @@ struct TrackRow: View {
     }
 
     private var isCurrent: Bool { player.currentTrack?.id == track.id }
+    /// A song imported on this device: no download, like, playlist or
+    /// share affordances apply to it (see likeAndDuration, contextMenuItems).
+    private var isLocal: Bool { LocalMusicStore.shared.isLocal(track.id) }
     private var isHovering: Bool { hoveredTrackID == track.id }
     private var isReplacingRecommendation: Bool { replacingRecommendationIDs.contains(track.id) }
     private var isOffline: Bool { downloadState.isOffline }
@@ -356,39 +364,45 @@ struct TrackRow: View {
 
     private var likeAndDuration: some View {
         HStack(spacing: Theme.Spacing.small) {
-            #if os(macOS)
-            // A saved track already keeps the button visible through its own state.
-            TrackDownloadButton(track: track, isVisible: isHovering)
-                // Keep download confirmation and in-flight button state bound
-                // to their original song without replacing the whole row.
-                .id(track.id)
-            #else
-            // No hover on touch: the playing row shows its download
-            // affordance; every other row keeps it for a download in
-            // progress or a downloaded track (via the button's own state),
-            // and the context menu. The heart next to it is always visible.
-            TrackDownloadButton(track: track, isVisible: isCurrent)
-            #endif
+            // Local songs are already on this device: no download button.
+            if !isLocal {
+                #if os(macOS)
+                // A saved track already keeps the button visible through its own state.
+                TrackDownloadButton(track: track, isVisible: isHovering)
+                    // Keep download confirmation and in-flight button state bound
+                    // to their original song without replacing the whole row.
+                    .id(track.id)
+                #else
+                // No hover on touch: the playing row shows its download
+                // affordance; every other row keeps it for a download in
+                // progress or a downloaded track (via the button's own state),
+                // and the context menu. The heart next to it is always visible.
+                TrackDownloadButton(track: track, isVisible: isCurrent)
+                #endif
+            }
             if let chartRank {
                 chartRankColumn(rank: chartRank)
             } else {
-                let liked = account.isLiked(track.id)
-                Button {
-                    Task { await account.toggleLike(trackID: track.id) }
-                } label: {
-                    Image(systemName: liked ? "heart.fill" : "heart")
-                        .font(.system(size: 12))
-                        .foregroundStyle(liked ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))
+                // Local songs have no platform identity to like.
+                if !isLocal {
+                    let liked = account.isLiked(track.id)
+                    Button {
+                        Task { await account.toggleLike(trackID: track.id) }
+                    } label: {
+                        Image(systemName: liked ? "heart.fill" : "heart")
+                            .font(.system(size: 12))
+                            .foregroundStyle(liked ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))
+                    }
+                    .buttonStyle(.pressable)
+                    .frame(width: 28, height: 28)
+                    #if os(iOS)
+                    // No hover on touch: an unliked track still shows its heart,
+                    // quieter, so the affordance is discoverable.
+                    .opacity(liked ? 1 : 0.45)
+                    #else
+                    .opacity(liked || isHovering ? 1 : 0)
+                    #endif
                 }
-                .buttonStyle(.pressable)
-                .frame(width: 28, height: 28)
-                #if os(iOS)
-                // No hover on touch: an unliked track still shows its heart,
-                // quieter, so the affordance is discoverable.
-                .opacity(liked ? 1 : 0.45)
-                #else
-                .opacity(liked || isHovering ? 1 : 0)
-                #endif
 
                 Text(Formatters.duration(track.duration))
                     .font(Theme.Typography.badge.monospacedDigit())
@@ -458,6 +472,20 @@ struct TrackRow: View {
 
     @ViewBuilder
     private var contextMenuItems: some View {
+        if isLocal {
+            // A song imported on this device: only play, play next, and
+            // remove. Download / like / add-to-playlist / share have no
+            // meaning for it; the remaining entries below are already
+            // excluded for it by their own guards (negative id, album id 0,
+            // artist id 0), so they are not listed here either.
+            Button("播放") { onPlay() }
+            Button("下一首播放") {
+                player.addToPlayNext(track)
+            }
+            if let onRemove {
+                Button("移除", role: .destructive) { onRemove() }
+            }
+        } else {
         Button("播放") { onPlay() }
         TrackDownloadActions(track: track)
         Button("下一首播放") {
@@ -526,6 +554,7 @@ struct TrackRow: View {
                 Platform.copyToPasteboard(string: Upstream.songPageURL(id: track.id)?.absoluteString ?? "")
                 ToastCenter.shared.show(String(localized: "链接已复制"))
             }
+        }
         }
     }
 }
@@ -735,6 +764,8 @@ struct TrackListView: View {
     var context: PlayContext?
     var removableFromPlaylistID: Int?
     var onRemoved: ((Track) -> Void)?
+    /// Row-level remove action for local songs (long-press menu "移除").
+    var onRemove: ((Track) -> Void)?
     var recommendationContext: RecommendationContext?
     var onRecommendationReplaced: ((Track, Track) -> Void)?
     var selection: Binding<Set<Int>>?
@@ -780,7 +811,8 @@ struct TrackListView: View {
             onRemoved: { onRemoved?(track) },
             onRecommendationReplaced: recommendationContext == nil || recommendationHandler == nil
                 ? nil
-                : { replacement in recommendationHandler?(track, replacement) }
+                : { replacement in recommendationHandler?(track, replacement) },
+            onRemove: onRemove == nil ? nil : { onRemove?(track) }
         ) {
             player.play(tracks: playableTracks, source: source, startAt: track,
                         context: context)

@@ -1,0 +1,594 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// 本地音乐：已拷进 Documents/LocalMusic 的音频文件，不用登录、不用联网就能听。
+/// 只播 iPhone 原生能解的格式；行上不挂下载、喜欢按钮，长按菜单只留播放、下一首播放、移除。
+struct LocalMusicView: View {
+    @ObservedObject private var store = LocalMusicStore.shared
+    private let player = PlayerService.shared
+    @StateObject private var filePicker = FilePicker()
+
+    @State private var tab: LocalMusicTab = .songs
+    @State private var sort: LocalMusicSort = .recentlyAdded
+    @State private var searchText = ""
+    @State private var isSearchFocused = false
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<Int> = []
+    @State private var confirmRemoval = false
+    @State private var pendingRemoval: Set<Int> = []
+    @State private var confirmClearAll = false
+
+    private var query: String? { TrackSearch.query(searchText) }
+    private var isSearching: Bool { query != nil }
+
+    private var sortedTracks: [Track] {
+        switch sort {
+        case .recentlyAdded:
+            return store.tracks
+        case .songName:
+            return store.tracks.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .albumName:
+            return store.tracks.sorted { $0.album.name.localizedCaseInsensitiveCompare($1.album.name) == .orderedAscending }
+        case .artistName:
+            return store.tracks.sorted { $0.artistNames.localizedCaseInsensitiveCompare($1.artistNames) == .orderedAscending }
+        }
+    }
+
+    private var searchedTracks: [Track] {
+        guard let query else { return sortedTracks }
+        return sortedTracks.filter { TrackSearch.matches($0, query: query) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                if isSelecting { selectionHeader } else { header }
+
+                searchField
+                    .padding(.horizontal, Theme.Layout.contentInset)
+
+                Picker("", selection: $tab) {
+                    ForEach(LocalMusicTab.allCases) { tab in
+                        Text(LocalizedStringKey(tab.rawValue)).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, Theme.Layout.contentInset)
+
+                if isSearching {
+                    SongSearchSummary(count: searchedTracks.count, isSettled: true, onClear: { searchText = "" }, horizontalPadding: Theme.Layout.contentInset)
+                }
+
+                if store.tracks.isEmpty {
+                    EmptyStateView(icon: "music.note", title: "还没有本地歌曲",
+                                   subtitle: "点上面的导入选音频文件，或把文件放进“文件 App > 我的 iPhone > HAo Music > LocalMusic”文件夹")
+                        .frame(minHeight: DownloadedMusicView.stateMinHeight)
+                } else if isSearching {
+                    trackRows(searchedTracks)
+                } else {
+                    switch tab {
+                    case .songs:
+                        songsTab
+                    case .albums:
+                        albumsTab
+                    case .artists:
+                        artistsTab
+                    }
+                }
+
+                folderHint
+                PlayerClearanceSpacer()
+            }
+        }
+        .background(Platform.windowBackgroundColor)
+        .navigationTitle("本地音乐")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.large)
+        #endif
+        .filePickerHost(filePicker)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(isSelecting ? String(localized: "完成") : String(localized: "选择")) {
+                    selectedIDs = []
+                    isSelecting.toggle()
+                }
+                .disabled(!isSelecting && store.tracks.isEmpty)
+                .accessibilityIdentifier("select-local-music")
+            }
+        }
+        .onChange(of: store.tracks.map(\.id)) { ids in
+            selectedIDs.formIntersection(ids)
+            if ids.isEmpty { isSelecting = false }
+        }
+        .alert("移除所选的 \(pendingRemoval.count) 首本地歌曲？", isPresented: $confirmRemoval) {
+            Button("移除", role: .destructive) { removePending() }
+            Button("取消", role: .cancel) { pendingRemoval = [] }
+        } message: {
+            Text("文件会从手机上删除。")
+        }
+        .alert("清空全部本地歌曲？", isPresented: $confirmClearAll) {
+            Button("全部移除", role: .destructive) { clearAll() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("文件会从手机上删除。")
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.control) {
+            Text("本地 \(store.tracks.count) 首")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+            HStack(spacing: Theme.Spacing.small) {
+                importButton
+                playAllButton(tracks: sortedTracks)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Layout.contentInset)
+        .padding(.top, Theme.Layout.sectionHeaderSpacing)
+    }
+
+    private var importButton: some View {
+        Button(action: startImport) {
+            HStack(spacing: Theme.Spacing.small) {
+                Image(systemName: "square.and.arrow.down")
+                if let progress = store.importProgress {
+                    Text("正在导入 \(progress.done)/\(progress.total)")
+                        .monospacedDigit()
+                } else {
+                    Text("导入")
+                }
+            }
+            .font(Theme.Typography.caption.weight(.medium))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, Theme.Spacing.control)
+            .padding(.vertical, 6)
+            .background(.primary.opacity(0.06), in: Capsule())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityIdentifier("import-local-music")
+    }
+
+    private func playAllButton(tracks: [Track]) -> some View {
+        Button {
+            player.play(tracks: tracks, source: .none)
+        } label: {
+            Label("播放全部", systemImage: "play.fill")
+                .font(Theme.Typography.caption.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(.white)
+                .padding(.horizontal, Theme.Spacing.control)
+                .padding(.vertical, 6)
+                .background(Theme.accentGradient, in: Capsule())
+        }
+        .buttonStyle(.pressable)
+        .disabled(tracks.isEmpty)
+    }
+
+    private var selectionHeader: some View {
+        HStack(spacing: Theme.Spacing.control) {
+            Text("已选择 \(selectedIDs.count) 首")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+            Spacer(minLength: Theme.Spacing.small)
+            let ids = Set(sortedTracks.map(\.id))
+            let allSelected = !ids.isEmpty && ids.isSubset(of: selectedIDs)
+            Button(allSelected ? String(localized: "取消全选") : String(localized: "全选")) {
+                selectedIDs = allSelected ? [] : ids
+            }
+            .keyboardShortcut("a", modifiers: .command)
+            .accessibilityIdentifier("select-all-local-music")
+            Button("移除", role: .destructive) {
+                pendingRemoval = selectedIDs.intersection(ids)
+                confirmRemoval = true
+            }
+            .disabled(selectedIDs.isEmpty)
+            .accessibilityIdentifier("remove-selected-local-music")
+            Button("清空全部", role: .destructive) {
+                confirmClearAll = true
+            }
+            .disabled(store.tracks.isEmpty)
+        }
+        .font(Theme.Typography.caption.weight(.medium))
+        .buttonStyle(.borderless)
+        .padding(.horizontal, Theme.Layout.contentInset)
+        .padding(.top, Theme.Layout.sectionHeaderSpacing)
+    }
+
+    // MARK: - Search
+
+    @ViewBuilder
+    private var searchField: some View {
+        #if os(iOS)
+        ListSearchBar(text: $searchText, isFocused: $isSearchFocused,
+                      placeholder: String(localized: "搜索本地歌曲"),
+                      hint: String(localized: "按歌名、歌手或专辑搜索"),
+                      identifier: "localMusicSearch") {
+            searchText = ""
+            isSearchFocused = false
+        }
+        #else
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            TextField("搜索本地歌曲", text: $searchText)
+                .textFieldStyle(.plain)
+                .font(Theme.Typography.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.primary.opacity(0.05), in: Capsule())
+        #endif
+    }
+
+    // MARK: - Tabs
+
+    private var songsTab: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+            sortMenu
+                .padding(.horizontal, Theme.Layout.contentInset)
+            if !store.recentlyPlayed.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                    Text("最近播放")
+                        .font(Theme.Typography.cardTitle)
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                    trackRows(store.recentlyPlayed)
+                }
+            }
+            trackRows(sortedTracks)
+        }
+    }
+
+    private var albumsTab: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+            ForEach(store.albums, id: \.name) { group in
+                NavigationLink(destination: LocalMusicGroupView(title: group.name, tracks: group.tracks)) {
+                    groupCard(name: group.name, count: group.tracks.count, icon: "square.stack")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, Theme.Layout.contentInset)
+    }
+
+    private var artistsTab: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+            ForEach(store.artists, id: \.name) { group in
+                NavigationLink(destination: LocalMusicGroupView(title: group.name, tracks: group.tracks)) {
+                    groupCard(name: group.name, count: group.tracks.count, icon: "music.microphone")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, Theme.Layout.contentInset)
+    }
+
+    private func groupCard(name: String, count: Int, icon: String) -> some View {
+        HStack(spacing: Theme.Spacing.control) {
+            Image(systemName: icon)
+                .font(.system(size: 20))
+                .foregroundStyle(.secondary)
+                .frame(width: 48, height: 48)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
+                Text(name)
+                    .font(Theme.Typography.secondary.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text("\(count) 首")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Spacer(minLength: Theme.Spacing.small)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, Theme.Spacing.small)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(name)，\(count) 首")
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            ForEach(LocalMusicSort.allCases) { option in
+                Button {
+                    sort = option
+                } label: {
+                    Label(option.rawValue, systemImage: sort == option ? "checkmark" : "")
+                }
+            }
+        } label: {
+            HStack(spacing: Theme.Spacing.micro) {
+                Image(systemName: "arrow.up.arrow.down")
+                Text(sort.rawValue)
+            }
+            .font(Theme.Typography.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, Theme.Spacing.control)
+            .padding(.vertical, 6)
+            .background(.primary.opacity(0.06), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("排序方式")
+    }
+
+    // MARK: - Rows
+
+    private func trackRows(_ tracks: [Track]) -> some View {
+        LazyVStack(spacing: 1) {
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                LocalTrackRow(
+                    track: track,
+                    index: index + 1,
+                    queue: tracks,
+                    isSelecting: isSelecting,
+                    isSelected: selectedIDs.contains(track.id),
+                    onToggleSelect: { toggleSelect(track) },
+                    onRemove: { requestRemoval($0) }
+                )
+            }
+        }
+        .padding(.horizontal, Theme.Layout.contentInset - 10)
+    }
+
+    private var folderHint: some View {
+        HStack(spacing: Theme.Spacing.small) {
+            Image(systemName: "folder")
+                .foregroundStyle(.secondary)
+            Text("歌放在 文件 App > 我的 iPhone > HAo Music > LocalMusic，放进去打开就有")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, Theme.Layout.contentInset)
+        .padding(.top, Theme.Spacing.small)
+    }
+
+    // MARK: - Actions
+
+    private func toggleSelect(_ track: Track) {
+        if selectedIDs.contains(track.id) { selectedIDs.remove(track.id) }
+        else { selectedIDs.insert(track.id) }
+    }
+
+    private func requestRemoval(_ track: Track) {
+        pendingRemoval = [track.id]
+        confirmRemoval = true
+    }
+
+    private func removePending() {
+        let ids = pendingRemoval
+        guard !ids.isEmpty else { return }
+        store.delete(ids: ids)
+        selectedIDs.subtract(ids)
+        pendingRemoval = []
+    }
+
+    private func clearAll() {
+        store.delete(ids: Set(store.tracks.map(\.id)))
+        selectedIDs = []
+        isSelecting = false
+    }
+
+    private func startImport() {
+        if store.importProgress != nil {
+            ToastCenter.shared.show(String(localized: "正在导入音源，请稍候"))
+            return
+        }
+        filePicker.present(contentTypes: [.audio, .data], asCopy: true, allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                guard !urls.isEmpty else { return }
+                Task {
+                    let report = await store.importFiles(urls)
+                    reportImport(report)
+                }
+            case .failure(let error):
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+        }
+    }
+
+    private func reportImport(_ report: ImportResult) {
+        var parts: [String] = []
+        if report.imported > 0 {
+            parts.append("已导入 \(report.imported) 首")
+        }
+        if report.duplicates > 0 {
+            parts.append("\(report.duplicates) 首已存在")
+        }
+        if !report.unsupported.isEmpty {
+            parts.append("不支持：\(report.unsupported.joined(separator: "、"))")
+        }
+        if !report.unreadable.isEmpty {
+            parts.append("无法读取：\(report.unreadable.joined(separator: "、"))")
+        }
+        if parts.isEmpty {
+            ToastCenter.shared.show(String(localized: "没有导入任何歌曲"))
+        } else {
+            ToastCenter.shared.show(parts.joined(separator: "；"))
+        }
+    }
+}
+
+private enum LocalMusicTab: String, CaseIterable, Identifiable {
+    case songs = "歌曲"
+    case albums = "专辑"
+    case artists = "歌手"
+
+    var id: String { rawValue }
+}
+
+private enum LocalMusicSort: String, CaseIterable, Identifiable {
+    case recentlyAdded = "最近添加"
+    case songName = "歌名"
+    case albumName = "专辑名"
+    case artistName = "歌手名"
+
+    var id: String { rawValue }
+}
+
+/// One local track row: tap plays from its list, long-press only offers
+/// play / play-next / remove. No download or like affordance lives here.
+private struct LocalTrackRow: View {
+    let track: Track
+    let index: Int
+    let queue: [Track]
+    var isSelecting: Bool = false
+    var isSelected: Bool = false
+    var onToggleSelect: (() -> Void)? = nil
+    var onRemove: ((Track) -> Void)? = nil
+
+    private let player = PlayerService.shared
+
+    private var isCurrent: Bool { player.currentTrack?.id == track.id }
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.control) {
+            if isSelecting {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(isSelected ? Theme.accent : Color.secondary)
+                    .frame(width: 32)
+            } else if isCurrent {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 28)
+            } else {
+                Text(String(index))
+                    .font(Theme.Typography.caption.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 28)
+            }
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
+                Text(track.name)
+                    .font(Theme.Typography.trackTitle)
+                    .foregroundStyle(isCurrent ? Theme.accent : .primary)
+                    .lineLimit(1)
+                if !track.artistNames.isEmpty {
+                    Text(track.artistNames)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: Theme.Spacing.small)
+
+            if track.durationMS > 0 {
+                Text(Formatters.duration(track.duration))
+                    .font(Theme.Typography.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, Theme.Spacing.small)
+        .padding(.horizontal, Theme.Spacing.small)
+        .contentShape(Rectangle())
+        .background(isSelected ? Theme.accent.opacity(0.07) : .clear,
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.standard))
+        .onTapGesture {
+            if isSelecting {
+                onToggleSelect?()
+            } else {
+                player.play(tracks: queue, source: .none, startAt: track)
+            }
+        }
+        .contextMenu {
+            Button("播放") {
+                player.play(tracks: queue, source: .none, startAt: track)
+            }
+            Button("下一首播放") {
+                player.addToPlayNext(track)
+            }
+            Button("移除", role: .destructive) {
+                onRemove?(track)
+            }
+        }
+        .accessibilityLabel(track.artistNames.isEmpty ? Text(track.name) : Text("\(track.name), \(track.artistNames)"))
+    }
+}
+
+/// One album / artist group as its own list page: header, play-all, rows.
+private struct LocalMusicGroupView: View {
+    let title: String
+    let tracks: [Track]
+
+    @ObservedObject private var store = LocalMusicStore.shared
+    private let player = PlayerService.shared
+    @State private var confirmRemoval = false
+    @State private var pendingRemoval: Set<Int> = []
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                HStack(spacing: Theme.Spacing.small) {
+                    Text("\(tracks.count) 首")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Spacer(minLength: Theme.Spacing.small)
+                    Button {
+                        player.play(tracks: tracks, source: .none)
+                    } label: {
+                        Label("播放全部", systemImage: "play.fill")
+                            .font(Theme.Typography.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, Theme.Spacing.control)
+                            .padding(.vertical, 6)
+                            .background(Theme.accentGradient, in: Capsule())
+                    }
+                    .buttonStyle(.pressable)
+                    .disabled(tracks.isEmpty)
+                }
+                .padding(.horizontal, Theme.Layout.contentInset)
+                .padding(.top, Theme.Layout.sectionHeaderSpacing)
+
+                LazyVStack(spacing: 1) {
+                    ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                        LocalTrackRow(
+                            track: track,
+                            index: index + 1,
+                            queue: tracks,
+                            onRemove: { pendingRemoval = [$0.id]; confirmRemoval = true }
+                        )
+                    }
+                }
+                .padding(.horizontal, Theme.Layout.contentInset - 10)
+
+                PlayerClearanceSpacer()
+            }
+        }
+        .background(Platform.windowBackgroundColor)
+        .navigationTitle(title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .alert("移除这首本地歌曲？", isPresented: $confirmRemoval) {
+            Button("移除", role: .destructive) {
+                store.delete(ids: pendingRemoval)
+                pendingRemoval = []
+            }
+            Button("取消", role: .cancel) { pendingRemoval = [] }
+        } message: {
+            Text("文件会从手机上删除。")
+        }
+    }
+}

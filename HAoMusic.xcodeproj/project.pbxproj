@@ -7,6 +7,8 @@
 	objects = {
 		3742E97528D7C59D54769CAD = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAoMusicMacApp.swift; sourceTree = "<group>"; };
 		35A8C464F98E83B312BED30D = {isa = PBXBuildFile; fileRef = 3742E97528D7C59D54769CAD; };
+		674EA25F35AE856B1CEF6630 = {isa = PBXBuildFile; fileRef = 1CCF1C452241DB38F269682A; };
+		9F7E38512AD8208F7310930E = {isa = PBXBuildFile; fileRef = 343B68A583C6E76FBD7250E1; };
 		77E90E4027DBE29C163291EB = {isa = PBXBuildFile; fileRef = F717A797329DC6606AB69A3C; };
 		4A23744E23889C2F5BFEFCF6 = {isa = PBXBuildFile; fileRef = 65CFA870562A6E20BB97F16D; };
 		EAA4256319DFD0E9B0E82D03 = {isa = PBXBuildFile; fileRef = 43699849E7F88BB7B92258D0; };
@@ -257,6 +259,8 @@
 		2662470522F9B52FF29E6580 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseChecker.swift; sourceTree = "<group>"; };
 		65BD44815066F56869F2A44D = {isa = PBXBuildFile; fileRef = 2662470522F9B52FF29E6580; };
 		56F424C553964D60A00A3D91 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsManager.swift; sourceTree = "<group>"; };
+		1CCF1C452241DB38F269682A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMusicStore.swift; sourceTree = "<group>"; };
+		343B68A583C6E76FBD7250E1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMusicView.swift; sourceTree = "<group>"; };
 		50341FB2EE303D443DFFE28D = {isa = PBXBuildFile; fileRef = 56F424C553964D60A00A3D91; };
 		60586D096B6F18EC09BB5865 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutManager.swift; sourceTree = "<group>"; };
 		13C1CC6D7323F6BFE05825CB = {isa = PBXBuildFile; fileRef = 60586D096B6F18EC09BB5865; };
@@ -775,6 +779,7 @@
 				07F2AC05A37239E076A0C98C,
 				2662470522F9B52FF29E6580,
 				56F424C553964D60A00A3D91,
+				1CCF1C452241DB38F269682A,
 				60586D096B6F18EC09BB5865,
 				25D514483482989B7447D485,
 				5C45221C19A3418F576756EA,
@@ -865,6 +870,7 @@
 				169514F1346740D8A107546C,
 			
 				86CFA1A3BBBE4674D354D660,
+				343B68A583C6E76FBD7250E1,
 				DF17D59DC8F6062EE2DD98C0,
 				683B96215E00E46DA019FEE0,
 				F61B883F5B3023DEF5A7888A,
@@ -1401,6 +1407,8 @@
 				EAA4256319DFD0E9B0E82D03,
 				EFAED89ABAEA1C02C4989238,
 				77E90E4027DBE29C163291EB,
+				674EA25F35AE856B1CEF6630,
+				9F7E38512AD8208F7310930E,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -254,6 +254,32 @@ struct Track: Codable, Hashable, Identifiable {
         self.embeddedPrivilege = nil
     }
 
+    /// A track imported from a local audio file. Local ids are sequential
+    /// negative numbers (-1, -2, ...), never colliding with platform ids.
+    init(localID: Int, name: String, artist: String, album: String, durationMS: Int) {
+        self.id = localID
+        self.name = name
+        self.artists = artist.isEmpty ? [] : [ArtistRef(id: 0, name: artist)]
+        self.album = AlbumRef(id: 0, name: album, picUrl: nil)
+        self.durationMS = durationMS
+        alias = []
+        transNames = []
+        fee = 0
+        mvID = 0
+        trackNo = 0
+        disc = nil
+        noCopyright = false
+        isCloud = false
+        embeddedPrivilege = nil
+        qqMid = nil
+        qqMediaMid = nil
+        kugouHash = nil
+        kugouAlbumAudioId = nil
+        qishuiTrackID = nil
+        bodianMusicID = nil
+        platformSong = nil
+    }
+
     /// FNV-1a over the songmid bytes, folded into a negative id far below
     /// the local-import range (-1, -2, ...).
     private static func qqTrackID(qqMid: String) -> Int {
