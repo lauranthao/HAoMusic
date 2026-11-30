@@ -16,7 +16,6 @@ struct FMView: View {
 
     var body: some View {
         ZStack {
-            backdrop
             if account.hasAuthCookie {
                 content
             } else {
@@ -29,13 +28,6 @@ struct FMView: View {
 
     private var track: Track? {
         player.isFMMode ? player.currentTrack : nil
-    }
-
-    // MARK: - Backdrop
-
-    private var backdrop: some View {
-        Platform.windowBackgroundColor
-            .ignoresSafeArea()
     }
 
     // MARK: - Content

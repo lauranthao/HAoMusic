@@ -65,6 +65,13 @@ struct RecentsView: View {
         .task(id: "\(account.provider.rawValue)-\(mode)") {
             await load()
         }
+        // A play or a cut refreshes the list in place: the page stays
+        // current while the user is on it, not only on reopen. load()
+        // only shows the spinner when there are no rows yet, so a refresh
+        // with rows on screen never flashes.
+        .onReceive(player.$currentTrack) { _ in
+            Task { await load() }
+        }
     }
 
     @ViewBuilder
