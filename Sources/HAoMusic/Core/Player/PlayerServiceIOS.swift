@@ -1615,19 +1615,32 @@ final class PlayerService: ObservableObject {
     }
 
     private func loadLyrics(for track: Track, generation: Int) async {
-        // A song imported on this device has no lyrics page on any service.
-        if LocalMusicStore.shared.isLocal(track.id) { return }
+        // A song imported on this device has no lyrics page on any service:
+        // mark it as having no lyrics so the UI shows nothing instead of
+        // waiting on a load that will never come.
+        if LocalMusicStore.shared.isLocal(track.id) {
+            lyrics = ParsedLyrics()
+            return
+        }
         let scope = offlineAccountScope
         if let scope, let saved = await OfflineMetadataStore.shared.lyrics(trackID: track.id, scope: scope) {
             guard generation == resolveGeneration else { return }
             lyrics = LyricsParser.parse(saved)
             updateLyricsCursor(at: progress)
         }
-        guard !usesOfflineQueue else { return }
+        // Offline with nothing cached: no fetch is possible. Only mark
+        // empty when nothing was cached above; cached lyrics stay.
+        guard !usesOfflineQueue else {
+            if lyrics == nil { lyrics = ParsedLyrics() }
+            return
+        }
         // A QQ search result has no NetEase lyrics page; fetch QQ's own.
         if let qqMid = track.qqMid, !qqMid.isEmpty {
             guard let qqLyrics = try? await QQMusicAPI.shared.lyric(songmid: qqMid),
-                  let original = qqLyrics.original, !original.isEmpty else { return }
+                  let original = qqLyrics.original, !original.isEmpty else {
+                if lyrics == nil { lyrics = ParsedLyrics() }
+                return
+            }
             guard generation == resolveGeneration else { return }
             let response = LyricResponse(
                 lrc: .init(lyric: original),
@@ -1654,7 +1667,13 @@ final class PlayerService: ObservableObject {
             return
         }
         let response = try? await MusicAPI.lyric(id: track.id)
-        guard generation == resolveGeneration, let response else { return }
+        guard generation == resolveGeneration else { return }
+        // Nothing matched this song: mark it as having no lyrics so the
+        // UI shows nothing instead of waiting on a load that will never come.
+        guard let response else {
+            if lyrics == nil { lyrics = ParsedLyrics() }
+            return
+        }
         lyrics = LyricsParser.parse(response)
         updateLyricsCursor(at: progress)
         if let scope, SettingsManager.shared.enableAudioCache || DownloadManager.shared.isDownloaded(trackID: track.id) {

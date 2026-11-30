@@ -126,6 +126,19 @@ struct LocalMusicView: View {
                 .lineLimit(1)
             HStack(spacing: Theme.Spacing.small) {
                 importButton
+                NavigationLink(destination: LocalMusicRecentView()) {
+                    HStack(spacing: Theme.Spacing.small) {
+                        Image(systemName: "clock")
+                        Text("最近播放")
+                    }
+                    .font(Theme.Typography.caption.weight(.medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, Theme.Spacing.control)
+                    .padding(.vertical, 6)
+                    .background(.primary.opacity(0.06), in: Capsule())
+                }
+                .buttonStyle(.plain)
                 playAllButton(tracks: sortedTracks)
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -239,14 +252,6 @@ struct LocalMusicView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.component) {
             sortMenu
                 .padding(.horizontal, Theme.Layout.contentInset)
-            if !store.recentlyPlayed.isEmpty {
-                VStack(alignment: .leading, spacing: Theme.Spacing.small) {
-                    Text("最近播放")
-                        .font(Theme.Typography.cardTitle)
-                        .padding(.horizontal, Theme.Layout.contentInset)
-                    trackRows(store.recentlyPlayed)
-                }
-            }
             trackRows(sortedTracks)
         }
     }
@@ -521,6 +526,79 @@ private struct LocalTrackRow: View {
             }
         }
         .accessibilityLabel(track.artistNames.isEmpty ? Text(track.name) : Text("\(track.name), \(track.artistNames)"))
+    }
+}
+
+/// Local recent plays as their own page, opened from the button next to
+/// 导入. The songs tab no longer shows recents above the list.
+private struct LocalMusicRecentView: View {
+    @ObservedObject private var store = LocalMusicStore.shared
+    private let player = PlayerService.shared
+    @State private var confirmRemoval = false
+    @State private var pendingRemoval: Set<Int> = []
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                HStack(spacing: Theme.Spacing.small) {
+                    Text("最近播放 \(store.recentlyPlayed.count) 首")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Spacer(minLength: Theme.Spacing.small)
+                    Button {
+                        player.play(tracks: store.recentlyPlayed, source: .none)
+                    } label: {
+                        Label("播放全部", systemImage: "play.fill")
+                            .font(Theme.Typography.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, Theme.Spacing.control)
+                            .padding(.vertical, 6)
+                            .background(Theme.accentGradient, in: Capsule())
+                    }
+                    .buttonStyle(.pressable)
+                    .disabled(store.recentlyPlayed.isEmpty)
+                }
+                .padding(.horizontal, Theme.Layout.contentInset)
+                .padding(.top, Theme.Layout.sectionHeaderSpacing)
+
+                if store.recentlyPlayed.isEmpty {
+                    EmptyStateView(icon: "clock", title: "还没有最近播放",
+                                   subtitle: "播过的本地歌曲会显示在这里")
+                        .frame(minHeight: DownloadedMusicView.stateMinHeight)
+                } else {
+                    LazyVStack(spacing: 1) {
+                        ForEach(Array(store.recentlyPlayed.enumerated()), id: \.element.id) { index, track in
+                            LocalTrackRow(
+                                track: track,
+                                index: index + 1,
+                                queue: store.recentlyPlayed,
+                                onRemove: { pendingRemoval = [$0.id]; confirmRemoval = true }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, Theme.Layout.contentInset - 10)
+                }
+
+                PlayerClearanceSpacer()
+            }
+        }
+        .background(Platform.windowBackgroundColor)
+        .navigationTitle("最近播放")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .alert("移除这首本地歌曲？", isPresented: $confirmRemoval) {
+            Button("移除", role: .destructive) {
+                store.delete(ids: pendingRemoval)
+                pendingRemoval = []
+            }
+            Button("取消", role: .cancel) { pendingRemoval = [] }
+        } message: {
+            Text("文件会从手机上删除。")
+        }
     }
 }
 

@@ -101,18 +101,24 @@ struct NowPlayingView: View {
                         soundEffectsMenu()
                         #endif
 
-                        Button {
-                            withAnimation(AppAnimation.spring) {
-                                showLyricsOnMobile.toggle()
+                        // No lyrics matched this song: there is no lyrics
+                        // page to open, so hide the toggle. While loading
+                        // (lyrics == nil) it stays, and while the lyrics
+                        // page is open it stays so the user can go back.
+                        if player.lyrics?.isEmpty != true || showLyricsOnMobile {
+                            Button {
+                                withAnimation(AppAnimation.spring) {
+                                    showLyricsOnMobile.toggle()
+                                }
+                            } label: {
+                                Image(systemName: showLyricsOnMobile ? "music.note" : "quote.bubble")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(showLyricsOnMobile ? Theme.accent : .primary.opacity(0.85))
+                                    .frame(width: 36, height: 36)
+                                    .background(.primary.opacity(0.12), in: Circle())
                             }
-                        } label: {
-                            Image(systemName: showLyricsOnMobile ? "music.note" : "quote.bubble")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(showLyricsOnMobile ? Theme.accent : .primary.opacity(0.85))
-                                .frame(width: 36, height: 36)
-                                .background(.primary.opacity(0.12), in: Circle())
+                            .buttonStyle(.pressable)
                         }
-                        .buttonStyle(.pressable)
                     }
                     .padding(.top, 20)
                     .padding(.trailing, 20)
@@ -667,6 +673,9 @@ struct NowPlayingView: View {
                             trackId: player.currentTrack?.id,
                             size: discDimension,
                             onTap: {
+                                // No lyrics matched this song: there is no
+                                // lyrics page to open.
+                                guard player.lyrics?.isEmpty != true else { return }
                                 withAnimation(AppAnimation.spring) {
                                     showLyricsOnMobile = true
                                 }
@@ -1412,11 +1421,8 @@ struct NowPlayingView: View {
                     lyricsColumn
                         .transition(.opacity)
                 } else {
-                    Text("暂无歌词")
-                        .font(Theme.Typography.secondary)
-                        .foregroundStyle(.white.opacity(0.8))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .transition(.opacity)
+                    // No lyrics matched this song: show nothing.
+                    EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1521,7 +1527,7 @@ struct NowPlayingView: View {
                     .foregroundStyle(.white.opacity(0.8))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
+        } else if player.lyrics == nil {
             VStack(alignment: .leading, spacing: Theme.Spacing.control) {
                 SkeletonView().frame(height: 26)
                 SkeletonView().frame(width: 260, height: 26)
@@ -1529,6 +1535,9 @@ struct NowPlayingView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.horizontal, horizontalPadding)
+        } else {
+            // No lyrics matched this song: show nothing.
+            EmptyView()
         }
     }
 
@@ -1775,7 +1784,7 @@ private struct IOSImmersiveLyricsColumn: View {
                         .foregroundStyle(.white.opacity(0.8))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+            } else if player.lyrics == nil {
                 VStack(alignment: .leading, spacing: Theme.Spacing.control) {
                     SkeletonView().frame(height: 26)
                     SkeletonView().frame(width: 260, height: 26)
@@ -1783,6 +1792,9 @@ private struct IOSImmersiveLyricsColumn: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .padding(.horizontal, Theme.Spacing.tight)
+            } else {
+                // No lyrics matched this song: show nothing.
+                EmptyView()
             }
         }
     }

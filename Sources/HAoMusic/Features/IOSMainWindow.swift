@@ -692,8 +692,8 @@ struct IOSMiniPlayerBar: View {
 
 // MARK: - iOS Library View
 
-/// 我的 page: a scrolling page topped by a large circular-avatar
-/// hero, then cover shelves instead of list rows.
+/// 我的 page: a compact glass profile card on top, then quick-access
+/// tiles, a recent-plays shelf and list-style created playlists.
 struct IOSLibraryView: View {
     @Binding var showLogin: Bool
     @EnvironmentObject private var account: AccountStore
@@ -701,6 +701,10 @@ struct IOSLibraryView: View {
     @Environment(\.openDestination) private var openDestination
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
+    @State private var recentPlays: [RecentPlay] = []
+    @ObservedObject private var downloads = DownloadManager.shared
+    @ObservedObject private var localMusic = LocalMusicStore.shared
+    private let player = PlayerService.shared
 
     /// The liked list first, then the user's own playlists (the
     /// phoneCreatedPlaylists).
@@ -713,49 +717,32 @@ struct IOSLibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 if let profile = account.profile {
-                    PlaylistDetailHero(
-                        coverURL: profile.avatarUrl,
-                        title: profile.nickname,
-                        subtitle: account.provider.name,
-                        avatarURL: nil,
-                        metadataText: "\(account.userPlaylists.count) 个歌单",
-                        circularArtwork: true,
-                        showsAvatar: false,
-                        showsArtwork: profile.avatarUrl != nil
-                    ) {
-                        profileActions
-                    }
+                    profileCard(profile: profile)
+                        .padding(.horizontal, Theme.Layout.contentInset)
                 } else {
-                    PlaylistDetailHero(
-                        coverURL: nil,
-                        title: String(localized: "我的"),
-                        subtitle: "登录\(account.provider.name)",
-                        avatarURL: nil,
-                        metadataText: String(localized: "同步我喜欢的音乐、歌单与收藏"),
-                        circularArtwork: true,
-                        showsAvatar: false,
-                        showsArtwork: false
-                    ) {
-                        Button {
-                            showLogin = true
-                        } label: {
-                            Text("登录\(account.provider.name)")
-                                .font(Theme.Typography.secondary.weight(.semibold))
-                                .frame(minWidth: 116, maxWidth: .infinity)
-                                .frame(height: 56)
-                                .foregroundStyle(.background)
-                                .background(.primary, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .frame(maxWidth: 328)
-                        .padding(.horizontal, Theme.Spacing.component)
-                    }
+                    loginCard
+                        .padding(.horizontal, Theme.Layout.contentInset)
                 }
 
                 SyncedLoginButtons()
                     .padding(.horizontal, Theme.Spacing.component)
 
+                statsRow
+                    .padding(.horizontal, Theme.Layout.contentInset)
+
+                quickGrid
+                    .padding(.horizontal, Theme.Layout.contentInset)
+
                 if account.hasAuthCookie {
+                    if !recentPlays.isEmpty {
+                        SectionHeader(title: "最近播放") {
+                            openDestination(.recents)
+                        }
+                        .padding(.horizontal, Theme.Layout.contentInset)
+
+                        recentShelf
+                    }
+
                     HStack {
                         SectionHeader(title: "创建的歌单") {
                             openDestination(.librarySection(.createdPlaylists))
@@ -773,7 +760,7 @@ struct IOSLibraryView: View {
                     }
                     .padding(.horizontal, Theme.Layout.contentInset)
 
-                    playlistShelf(phoneCreatedPlaylists)
+                    createdPlaylistList(phoneCreatedPlaylists)
 
                     SectionHeader(title: "收藏的歌单") {
                         openDestination(.librarySection(.subscribedPlaylists))
@@ -815,8 +802,22 @@ struct IOSLibraryView: View {
                     }
                 }
 
+                if account.isLoggedIn {
+                    Button(role: .destructive) { logout() } label: {
+                        Text("退出登录")
+                            .font(Theme.Typography.secondary.weight(.medium))
+                            .foregroundStyle(Theme.destructive)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                }
+
                 PlayerClearanceSpacer()
             }
+        }
+        .task(id: account.provider.rawValue) {
+            await loadRecents()
         }
         .navigationTitle("我的")
         .toolbar {
@@ -849,58 +850,228 @@ struct IOSLibraryView: View {
         }
     }
 
-    private var profileActions: some View {
-        PlaylistPrimaryActions(
-            isSaved: false,
-            canSave: true,
-            canPlay: true,
-            isSaving: false,
-            onToggleSaved: { openDestination(.likedSongs) },
-            onPlayAll: {
-                if account.hasAuthCookie {
-                    openDestination(.recents)
-                } else {
-                    showLogin = true
+    private func profileCard(profile: UserProfile) -> some View {
+        HStack(spacing: Theme.Spacing.small) {
+            Button { presentSettingsSheet() } label: {
+                HStack(spacing: Theme.Spacing.component) {
+                    if let avatarURL = profile.avatarUrl {
+                        CachedAsyncImage(url: avatarURL.resizedImageURL(256))
+                            .frame(width: 56, height: 56)
+                            .clipShape(Circle())
+                    } else {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.tertiary)
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                        Text(profile.nickname)
+                            .font(Theme.Typography.cardTitle)
+                            .lineLimit(1)
+                        Text("\(account.provider.name) · \(account.userPlaylists.count) 个歌单")
+                            .font(Theme.Typography.secondary)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.tertiary)
                 }
-            },
-            primaryTitle: account.hasAuthCookie ? LocalizedStringKey("最近") : LocalizedStringKey("我喜欢的音乐"),
-            primaryIcon: account.hasAuthCookie ? "clock.fill" : "heart.fill",
-            saveAccessibilityLabel: String(localized: "我喜欢的音乐")
-        ) {
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             Menu {
-                Button { openDestination(.cloud) } label: {
-                    Label("云盘", systemImage: "icloud.fill")
-                }
-                Button { openDestination(.collections(.albums)) } label: {
-                    Label("我的收藏", systemImage: "star")
-                }
-                Button { openDestination(.downloaded) } label: {
-                    Label("我的下载", systemImage: "arrow.down.circle.fill")
-                }
-                Button { openDestination(.localMusic) } label: {
-                    Label("本地音乐", systemImage: "music.note")
-                }
-                Button { openDestination(.daily) } label: {
-                    Label("每日推荐", systemImage: "calendar")
-                }
                 Button { presentSettingsSheet() } label: {
                     Label("账号管理", systemImage: "person.crop.circle")
                 }
                 if account.isLoggedIn {
-                    Button(role: .destructive) {
-                        Task {
-                            do { try await account.logout() }
-                            catch { ToastCenter.shared.show(error.localizedDescription) }
-                        }
-                    } label: {
+                    Button(role: .destructive) { logout() } label: {
                         Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right")
                     }
                 }
             } label: {
-                PlaylistMoreLabel()
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("更多操作")
         }
+        .padding(Theme.Spacing.component)
+        .compatGlass(in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+    }
+
+    private var loginCard: some View {
+        HStack(spacing: Theme.Spacing.component) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                Text("登录\(account.provider.name)")
+                    .font(Theme.Typography.cardTitle)
+                Text("同步我喜欢的音乐、歌单与收藏")
+                    .font(Theme.Typography.secondary)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button { showLogin = true } label: {
+                Text("登录\(account.provider.name)")
+                    .font(Theme.Typography.secondary.weight(.semibold))
+                    .frame(minWidth: 116)
+                    .frame(height: 44)
+                    .foregroundStyle(.background)
+                    .background(.primary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(Theme.Spacing.component)
+        .compatGlass(in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+    }
+
+    private func logout() {
+        Task {
+            do { try await account.logout() }
+            catch { ToastCenter.shared.show(error.localizedDescription) }
+        }
+    }
+
+    private var statsRow: some View {
+        HStack(spacing: 0) {
+            statCell(icon: "heart", title: "喜欢", count: account.likedSongsPlaylist?.trackCount ?? 0) {
+                openDestination(.likedSongs)
+            }
+            statCell(icon: "arrow.down", title: "下载", count: downloads.offlineTracks.filter(\.isDownloaded).count) {
+                openDestination(.downloaded)
+            }
+            statCell(icon: "music.note", title: "本地", count: localMusic.tracks.count) {
+                openDestination(.localMusic)
+            }
+        }
+    }
+
+    private func statCell(icon: String, title: String, count: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Spacing.tight) {
+                Image(systemName: icon)
+                Text(title)
+                Text("\(count)").monospacedDigit()
+            }
+            .font(Theme.Typography.secondary.weight(.medium))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var quickGrid: some View {
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible(), spacing: Theme.Spacing.component),
+                GridItem(.flexible(), spacing: Theme.Spacing.component),
+                GridItem(.flexible(), spacing: Theme.Spacing.component),
+            ],
+            spacing: Theme.Spacing.component
+        ) {
+            quickCell(icon: "music.note", title: "本地音乐") { openDestination(.localMusic) }
+            quickCell(icon: "arrow.down.circle.fill", title: "我的下载") { openDestination(.downloaded) }
+            quickCell(icon: "icloud.fill", title: "云盘") { openDestination(.cloud) }
+            quickCell(icon: "calendar", title: "每日推荐") { openDestination(.daily) }
+            quickCell(icon: "star", title: "我的收藏") { openDestination(.collections(.albums)) }
+            quickCell(icon: "clock.fill", title: "最近播放") { openDestination(.recents) }
+        }
+    }
+
+    private func quickCell(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: Theme.Spacing.small) {
+                Image(systemName: icon)
+                    .font(.system(size: 28))
+                    .foregroundStyle(.primary)
+                Text(title)
+                    .font(Theme.Typography.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 92)
+            .compatGlass(interactive: true, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var recentShelf: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: Theme.Spacing.component) {
+                ForEach(Array(recentPlays.enumerated()), id: \.offset) { _, play in
+                    Button {
+                        player.play(tracks: recentPlays.map(\.song), source: .none, startAt: play.song, context: .recents)
+                    } label: {
+                        recentCard(track: play.song)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, Theme.Layout.contentInset)
+        }
+    }
+
+    private func recentCard(track: Track) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+            CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(256))
+                .frame(width: 104, height: 104)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                )
+            Text(track.name)
+                .font(Theme.Typography.cardTitle)
+                .lineLimit(1)
+            Text(track.artistNames)
+                .font(Theme.Typography.secondary)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(width: 104, alignment: .leading)
+    }
+
+    private func loadRecents() async {
+        guard account.hasAuthCookie else { recentPlays = []; return }
+        // QQ has no recent-plays endpoint, same as RecentsView: leave the
+        // shelf hidden instead of showing an empty one.
+        guard MusicProviderContext.shared.current != .qq else { recentPlays = []; return }
+        let plays = (try? await MusicAPI.recentSongs()) ?? []
+        guard !Task.isCancelled else { return }
+        recentPlays = Array(plays.prefix(10))
+    }
+
+    private func createdPlaylistList(_ playlists: [PlaylistSummary]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(playlists) { playlist in
+                NavigationLink(value: Destination.playlist(playlist.id)) {
+                    HStack(spacing: Theme.Spacing.small) {
+                        CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(80), animated: false)
+                            .frame(width: 48, height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                            )
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(playlist.name)
+                                .font(Theme.Typography.secondary)
+                                .lineLimit(1)
+                            Text("\(playlist.trackCount) 首")
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                    .padding(.vertical, Theme.Spacing.small)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, Theme.Layout.contentInset)
     }
 
     private func playlistShelf(_ playlists: [PlaylistSummary]) -> some View {

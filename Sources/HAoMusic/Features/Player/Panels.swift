@@ -86,7 +86,7 @@ struct LyricsPanel: View {
             }
         } else if player.lyrics?.isInstrumental == true {
             EmptyStateView(icon: "music.quarternote.3", title: "纯音乐", subtitle: "请欣赏")
-        } else if player.hasCurrentTrack {
+        } else if player.lyrics == nil, player.hasCurrentTrack {
             VStack(alignment: .leading, spacing: Theme.Spacing.control) {
                 SkeletonView().frame(height: 20)
                 SkeletonView().frame(width: 220, height: 20)
@@ -98,7 +98,8 @@ struct LyricsPanel: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Spacing.section)
         } else {
-            EmptyStateView(icon: "quote.bubble", title: "暂无歌词")
+            // No lyrics matched this song: show nothing.
+            EmptyView()
         }
     }
 

@@ -2983,11 +2983,26 @@ final class PlayerService: ObservableObject {
             guard !Task.isCancelled, generation == resolveGeneration else { return }
             applyLyrics(saved)
         }
-        guard !Task.isCancelled, generation == resolveGeneration, !usesOfflineQueue else { return }
+        guard !Task.isCancelled, generation == resolveGeneration else { return }
+        // Offline with nothing cached: no fetch is possible. Only mark
+        // empty when nothing was cached above; cached lyrics stay.
+        guard !usesOfflineQueue else {
+            if lyrics == nil {
+                lyrics = ParsedLyrics()
+                currentLyricLRC = nil
+            }
+            return
+        }
         // A QQ search result has no NetEase lyrics page; fetch QQ's own.
         if let qqMid = track.qqMid, !qqMid.isEmpty {
             guard let qqLyrics = try? await QQMusicAPI.shared.lyric(songmid: qqMid),
-                  let original = qqLyrics.original, !original.isEmpty else { return }
+                  let original = qqLyrics.original, !original.isEmpty else {
+                if lyrics == nil {
+                    lyrics = ParsedLyrics()
+                    currentLyricLRC = nil
+                }
+                return
+            }
             guard !Task.isCancelled, generation == resolveGeneration else { return }
             let response = LyricResponse(
                 lrc: .init(lyric: original),
@@ -3008,7 +3023,16 @@ final class PlayerService: ObservableObject {
             return
         }
         let response = try? await MusicAPI.lyric(id: track.id)
-        guard !Task.isCancelled, generation == resolveGeneration, let response else { return }
+        guard !Task.isCancelled, generation == resolveGeneration else { return }
+        // Nothing matched this song: mark it as having no lyrics so the
+        // UI shows nothing instead of waiting on a load that will never come.
+        guard let response else {
+            if lyrics == nil {
+                lyrics = ParsedLyrics()
+                currentLyricLRC = nil
+            }
+            return
+        }
         applyLyrics(response)
         // The engine caches every song it streams, so each one may play offline.
         if let scope { await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: response, scope: scope) }
