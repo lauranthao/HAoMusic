@@ -165,8 +165,14 @@ enum TransientRequestFailure {
 }
 
 enum ConnectivityFailure {
+    /// Unwraps the error out of any player/network wrapper before the
+    /// error code is read. HAoMusic has no such wrapper types (no
+    /// AudioPlayerError / NetworkError), so this returns the error
+    /// unchanged — it exists as the seam where unwrapping would live.
+    static func unwrapped(_ error: Error) -> Error { error }
+
     static func matches(_ error: Error) -> Bool {
-        var value = error as NSError
+        var value = unwrapped(error) as NSError
         for _ in 0..<4 {
             if value.domain == NSURLErrorDomain,
                [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,

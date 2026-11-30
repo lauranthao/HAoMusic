@@ -789,6 +789,32 @@ enum MusicAPI {
         }
     }
 
+    /// The NetEase address the player should use, with the refusal kept:
+    /// tries the requested tier then standard; the first result that
+    /// carries an address wins. When no tier returns an address, the first
+    /// url-less result is returned instead of an empty one, so the caller
+    /// can say why (its code/fee) rather than only that playback failed.
+    /// Only when every tier errored is the last error thrown.
+    static func preferredSongURL(ids: [Int], level: String, using client: MusicClient = .shared) async throws -> SongURLData? {
+        var tiers = [level]
+        if level != AudioQuality.standard.rawValue { tiers.append(AudioQuality.standard.rawValue) }
+        var refused: SongURLData?
+        var lastError: Error?
+        for tier in tiers {
+            do {
+                guard let data = try await songURLRetrying(ids: ids, level: tier, using: client).first else { continue }
+                if let url = data.url, !url.isEmpty { return data }
+                if refused == nil { refused = data }
+            } catch {
+                if error is CancellationError { throw error }
+                lastError = error
+            }
+        }
+        if let refused { return refused }
+        if let lastError { throw lastError }
+        return nil
+    }
+
     /// Download eligibility is resolved independently of the playback URL.
     /// An injectable client lets the compatibility probe use an isolated cookie
     /// jar without reading or changing the listener's current login.

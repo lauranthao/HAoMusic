@@ -25,10 +25,14 @@ enum UnblockMatch: Hashable, Sendable {
     case direct(url: URL)
 }
 
-struct ResolvedAudioSource {
+struct ResolvedAudioSource: Sendable {
     let id: AudioSourceID
     let displayName: String
     let url: URL
+    /// The tier the probe actually measured on the served stream (`nil`
+    /// when the probe could not tell). The player uses this to mark a
+    /// downgrade instead of the tier that was asked for.
+    let servedQuality: AudioQuality? = nil
 }
 
 protocol AudioSourceProvider {

@@ -7,6 +7,9 @@
 	objects = {
 		3742E97528D7C59D54769CAD = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAoMusicMacApp.swift; sourceTree = "<group>"; };
 		35A8C464F98E83B312BED30D = {isa = PBXBuildFile; fileRef = 3742E97528D7C59D54769CAD; };
+		4A23744E23889C2F5BFEFCF6 = {isa = PBXBuildFile; fileRef = 65CFA870562A6E20BB97F16D; };
+		EAA4256319DFD0E9B0E82D03 = {isa = PBXBuildFile; fileRef = 43699849E7F88BB7B92258D0; };
+		EFAED89ABAEA1C02C4989238 = {isa = PBXBuildFile; fileRef = 220AF0F81366AF4C015CC62E; };
 		56383BAC49CE03028FC5B2C9 = {isa = PBXBuildFile; fileRef = 23BC3569B79E52979614F3C5; };
 		01E9649AED7D29CF11812A48 = {isa = PBXBuildFile; fileRef = 30782FEAE6FD7BE9777A6851; };
 		794A8B6AD3D59270E19E1561 = {isa = PBXBuildFile; fileRef = C896A06B7A6D206A286668CC; };
@@ -104,6 +107,9 @@
 		320647F476907C03A686E4CB = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackState.swift; sourceTree = "<group>"; };
 		1361CB01BF7DF726AE3669C4 = {isa = PBXBuildFile; fileRef = 320647F476907C03A686E4CB; };
 		AAEF810D2F3443CC33FD20D7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerService.swift; sourceTree = "<group>"; };
+		65CFA870562A6E20BB97F16D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackFailure.swift; sourceTree = "<group>"; };
+		43699849E7F88BB7B92258D0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QQPlaybackError.swift; sourceTree = "<group>"; };
+		220AF0F81366AF4C015CC62E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KugouPlaybackError.swift; sourceTree = "<group>"; };
 		3215A33B9582598FEDC8B0B5 = {isa = PBXBuildFile; fileRef = AAEF810D2F3443CC33FD20D7; };
 		39EFB88FD845437FFC3127CF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerServiceIOS.swift; sourceTree = "<group>"; };
 		FDD97226B4C3F01B85C42140 = {isa = PBXBuildFile; fileRef = 39EFB88FD845437FFC3127CF; };
@@ -592,6 +598,7 @@
 				13F68EA8D22160BDB9C2D1D0,
 				C580E4C73C1587E0D281D436,
 				4A0C494D31CF25FFF59AFFA2,
+				43699849E7F88BB7B92258D0,
 			);
 			name = QQ;
 			path = QQ;
@@ -713,6 +720,7 @@
 				C896A06B7A6D206A286668CC,
 				C58498B2DF09A3D4A2C68D75,
 				88B8A91567FAD4D0D157073C,
+				65CFA870562A6E20BB97F16D,
 			);
 			name = Player;
 			path = Player;
@@ -1099,6 +1107,7 @@
 				1BCCA6E202F933BAA813DB36,
 				3F84534F5BD8D3F4538A033A,
 				5D3385B419FE39813CFA4C0E,
+				220AF0F81366AF4C015CC62E,
 			);
 			name = Kugou;
 			path = Kugou;
@@ -1385,6 +1394,9 @@
 				DA2EF4294119E0C6A44278D6,
 				A42CC52A32F2E09F01334747,
 				1458189FB16CA1B44BF3C1C0,
+				4A23744E23889C2F5BFEFCF6,
+				EAA4256319DFD0E9B0E82D03,
+				EFAED89ABAEA1C02C4989238,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

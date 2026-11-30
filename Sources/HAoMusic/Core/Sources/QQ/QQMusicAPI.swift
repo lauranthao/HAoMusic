@@ -25,8 +25,9 @@ final class QQMusicAPI {
     private let session: URLSession
     private let authentication: QQMusicAuth?
     private let collections: QQMusicCollectionTransport
-    private let vkeyCache = QQMusicPlaybackCache<VkeyResource?>()
+    private let vkeyCache = QQMusicPlaybackCache<VkeyAnswer>()
     private let detailCache = QQMusicPlaybackCache<QQSongPlaybackDetail?>()
+    private let loginValidity = QQLoginValidityMemory()
     private let streamHost = QQStreamHostMemory()
     private let slowHosts = QQSlowHostMemory()
     private var currentAuth: QQMusicAuth { authentication ?? .shared }
@@ -716,6 +717,14 @@ final class QQMusicAPI {
         let verifiedQuality: AudioQuality?
     }
 
+    /// 一档音质的 vkey 答复：拿到了可播地址，或没拿到时 QQ 拒绝的理由。
+    struct VkeyAnswer: Sendable, Equatable {
+        var resource: VkeyResource?
+        var refusal: QQPlaybackError?
+        /// 带了登录凭证，但 QQ 没有按这个账号处理请求。
+        var loginIgnored = false
+    }
+
     /// 已验证地址缓存 10 分钟；vkey 明确不给地址的档位缓存 1 分钟，让播放与音质菜单共用结果。
     static let verifiedVkeyLifetime: TimeInterval = 10 * 60
     static let emptyVkeyLifetime: TimeInterval = 60
@@ -724,7 +733,7 @@ final class QQMusicAPI {
     func songURL(songmid: String, mediaMid: String? = nil, br: String) async throws -> String? {
         let qqAuth = currentAuth
         let resolvedMediaMid = await resolveMediaMid(songmid: songmid, provided: mediaMid, qqAuth: qqAuth)
-        return try await vkeyResource(songmid: songmid, mediaMid: resolvedMediaMid, br: br, qqAuth: qqAuth)?.url
+        return try await vkeyResource(songmid: songmid, mediaMid: resolvedMediaMid, br: br, qqAuth: qqAuth).resource?.url
     }
 
     struct SongURLResult {
@@ -767,6 +776,49 @@ final class QQMusicAPI {
         mediaMid: String? = nil,
         quality: ProviderAudioQuality = .current
     ) async throws -> SongURLResult? {
+        try await playback(songmid: songmid, mediaMid: mediaMid, quality: quality).result
+    }
+
+    /// 和 `songURLResult` 一样，但没拿到地址时同时给出 QQ 拒绝的具体原因。
+    func playback(
+        songmid: String,
+        mediaMid: String? = nil,
+        quality: ProviderAudioQuality = .current
+    ) async throws -> (result: SongURLResult?, refusal: QQPlaybackError?) {
+        let first = try await playbackOnce(songmid: songmid, mediaMid: mediaMid, quality: quality)
+        guard first.result == nil, first.loginIgnored else { return (first.result, first.refusal) }
+        // 没回显账号只是线索：先用只读接口确认登录状态再下结论，别把没权限误报成登录失效。
+        var reason = first.refusal
+        if first.refusal == .loginUnrecognized {
+            // Only the transport is captured, never the API object itself:
+            // the check runs as a @Sendable closure, and the API class is
+            // not Sendable.
+            let transport = collections
+            switch await loginValidity.value(for: currentAuth.collectionCredential, check: { credential in
+                await Self.sessionValidity(transport: transport, credential: credential)
+            }) {
+            case .valid: return (nil, .needsMembership)
+            case .invalid: reason = .loginExpired
+            default: return (nil, first.refusal)
+            }
+        }
+        // 凭证失效后 QQ 会把请求当未登录处理、会员歌曲全被拒：续期一次再试。
+        guard await renewPlaybackLogin() else { return (nil, reason) }
+        let second = try await playbackOnce(songmid: songmid, mediaMid: mediaMid, quality: quality)
+        return (second.result, second.refusal)
+    }
+
+    /// 只续期当前账号：别的客户端拿的是同一份凭证的副本，续期会让正在用的登录失效。
+    private func renewPlaybackLogin() async -> Bool {
+        guard authentication == nil else { return false }
+        return await QQMusicAuth.shared.refreshCredentialForPlayback(api: self)
+    }
+
+    private func playbackOnce(
+        songmid: String,
+        mediaMid: String?,
+        quality: ProviderAudioQuality
+    ) async throws -> (result: SongURLResult?, refusal: QQPlaybackError?, loginIgnored: Bool) {
         let qqAuth = currentAuth
         // 详情给出 media_mid 和各档文件大小。缺 media_mid 时必须先等详情；
         // 已有 media_mid 时与第一档 vkey 并行，只用来跳过后面明确没有文件的档位。
@@ -781,6 +833,10 @@ final class QQMusicAPI {
         let resolvedMediaMid = providedMid ?? detail?.mediaMid ?? songmid
         var attemptedBRs: [String] = []
         var best: SongURLResult?
+        var refusal: QQPlaybackError?
+        var loginIgnored = false
+        var lastError: Error?
+        var failures = 0
         for br in Self.fallbackBRs(preferred: Self.qqBR(for: quality)) {
             if !attemptedBRs.isEmpty, let task = pendingDetail {
                 detail = await task.value
@@ -788,9 +844,24 @@ final class QQMusicAPI {
             }
             if detail?.definitelyLacks(br: br) == true { continue }
             attemptedBRs.append(br)
-            guard let resource = try await vkeyResource(
-                songmid: songmid, mediaMid: resolvedMediaMid, br: br, qqAuth: qqAuth
-            ) else { continue }
+            let answer: VkeyAnswer
+            do {
+                answer = try await vkeyResource(songmid: songmid, mediaMid: resolvedMediaMid, br: br, qqAuth: qqAuth)
+            } catch is CancellationError {
+                pendingDetail?.cancel()
+                throw CancellationError()
+            } catch {
+                // 一档超时不代表其他档也失败；连续两次失败才说明网络本身不通。
+                lastError = error
+                failures += 1
+                if failures >= 2 { break }
+                continue
+            }
+            guard let resource = answer.resource else {
+                refusal = QQPlaybackError.moreTelling(refusal, answer.refusal)
+                loginIgnored = loginIgnored || answer.loginIgnored
+                continue
+            }
             try Task.checkCancellation()
             let result = SongURLResult(url: resource.url, br: br, attemptedBRs: attemptedBRs,
                                        title: resource.title, verifiedQuality: resource.verifiedQuality)
@@ -802,11 +873,12 @@ final class QQMusicAPI {
             case "F000" where result.quality != .lossless && result.quality != .hires: continue
             default:
                 pendingDetail?.cancel()
-                return best
+                return (best, nil, false)
             }
         }
         pendingDetail?.cancel()
-        return best
+        if best == nil, refusal == nil, let lastError { throw lastError }
+        return (best, best == nil ? refusal : nil, loginIgnored)
     }
 
     /// 兼容旧调用方：使用当前官方播放音质。
@@ -861,23 +933,32 @@ final class QQMusicAPI {
     }
 
     /// 同一账号、同一首、同一档的 vkey 结果短时复用，并发调用共享同一次请求。
-    private func vkeyResource(songmid: String, mediaMid: String, br: String, qqAuth: QQMusicAuth) async throws -> VkeyResource? {
+    private func vkeyResource(songmid: String, mediaMid: String, br: String, qqAuth: QQMusicAuth) async throws -> VkeyAnswer {
         let uin = qqAuth.isLoggedIn ? qqAuth.uin : "0"
         let loginKey = qqAuth.isLoggedIn ? qqAuth.loginKey : ""
-        let key = "\(uin)|\(loginKey.isEmpty ? 0 : 1)|\(songmid)|\(mediaMid)|\(br)"
-        let resource = try await vkeyCache.value(for: key, ttl: { resource in
-            guard let resource else { return Self.emptyVkeyLifetime }
+        let key = "\(uin)|\(loginKey.hashValue)|\(songmid)|\(mediaMid)|\(br)"
+        let answer = try await vkeyCache.value(for: key, ttl: { answer in
+            guard let resource = answer.resource else {
+                // 只有 QQ 明确拒绝才短时记住；网络没连上、响应异常时下次重新请求。
+                return answer.refusal?.isDefinite == true ? Self.emptyVkeyLifetime : nil
+            }
             return resource.verified ? Self.verifiedVkeyLifetime : nil
         }) { [self] in
             try await vkeyResult(songmid: songmid, mediaMid: mediaMid, br: br, uin: uin,
                                  loginKey: loginKey, guid: Self.deviceGuid, qqAuth: qqAuth)
         }
         try Task.checkCancellation()
-        return resource
+        return answer
+    }
+
+    /// 播放器打不开的地址不能再从缓存里拿到；节点偏好一并重置。
+    func discardPlaybackAddresses() {
+        if let host = streamHost.current { streamHost.forget(host) }
+        Task { await vkeyCache.removeAll() }
     }
 
     /// 单次 vkey 请求（GET musicu.fcg，data 参数格式与 wp_MusicApi 完全一致）
-    private func vkeyResult(songmid: String, mediaMid: String?, br: String, uin: String, loginKey: String, guid: String, qqAuth: QQMusicAuth) async throws -> VkeyResource? {
+    private func vkeyResult(songmid: String, mediaMid: String?, br: String, uin: String, loginKey: String, guid: String, qqAuth: QQMusicAuth) async throws -> VkeyAnswer {
         // 音质与扩展名：M500/M800 为 mp3，F000（无损）为 flac
         let ext: String
         if br.hasPrefix("F") || br == "RS01" {
@@ -929,12 +1010,12 @@ final class QQMusicAPI {
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let dataString = String(data: data, encoding: .utf8),
-              var comps = URLComponents(string: "https://u.y.qq.com/cgi-bin/musicu.fcg") else { return nil }
+              var comps = URLComponents(string: "https://u.y.qq.com/cgi-bin/musicu.fcg") else { return .init(refusal: .invalidResponse) }
         comps.queryItems = [
             URLQueryItem(name: "format", value: "json"),
             URLQueryItem(name: "data", value: dataString),
         ]
-        guard let url = comps.url else { return nil }
+        guard let url = comps.url else { return .init(refusal: .invalidResponse) }
         var request = URLRequest(url: url)
         // vkey 是播放前的关键一步：与 musicu 其他接口一样用短超时，挂起时尽快交给降档或重试。
         request.timeoutInterval = 8
@@ -943,17 +1024,26 @@ final class QQMusicAPI {
         request.setValue("https://y.qq.com", forHTTPHeaderField: "Origin")
         request.setValue(qqAuth.isLoggedIn ? qqAuth.cookieHeader : "uin=0; qqmusic_fromtag=66", forHTTPHeaderField: "Cookie")
         let (responseData, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let json = parseJSON(responseData),
-              let req = json["req_0"] as? [String: Any],
-              let reqData = req["data"] as? [String: Any],
-              let infos = reqData["midurlinfo"] as? [[String: Any]] else { return nil }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { return .init(refusal: .http(status)) }
+        let loggedIn = qqAuth.isLoggedIn
+        guard let json = parseJSON(responseData) else { return .init(refusal: .invalidResponse) }
+        let req = json["req_0"] as? [String: Any]
+        for code in [Self.integerValue(json["code"]), Self.integerValue(req?["code"])] where code != 0 {
+            let expired = QQMusicSessionError.isExpiredCode(code)
+            return .init(refusal: expired && loggedIn ? .loginExpired : .refused(code), loginIgnored: expired && loggedIn)
+        }
+        guard let reqData = req?["data"] as? [String: Any],
+              let infos = reqData["midurlinfo"] as? [[String: Any]] else { return .init(refusal: .invalidResponse) }
         let playableInfos = infos.filter { ($0["purl"] as? String)?.isEmpty == false }
         guard !playableInfos.isEmpty else {
-            return nil
+            let code = infos.lazy.map { Self.integerValue($0["result"]) }.first { $0 != 0 } ?? 0
+            // 登录有效时 data.uin 会回显账号；带了凭证却为空，说明凭证没有被接受。
+            let echoed = reqData["uin"].map { ($0 as? String) ?? String(Self.integerValue($0)) }
+            let ignored = loggedIn && !loginKey.isEmpty && (echoed == "" || echoed == "0")
+            return .init(refusal: .from(code: code, loggedIn: loggedIn, loginIgnored: ignored), loginIgnored: ignored)
         }
         let sips = reqData["sip"] as? [String] ?? []
-        let cookie = qqAuth.isLoggedIn ? qqAuth.cookieHeader : ""
         let checksQuality = ["RS01", "F000"].contains(br)
         func verifiedResource(_ candidate: ProbeCandidate, _ probe: AudioProbe) async -> VkeyResource {
             var tier: AudioQuality?
@@ -983,27 +1073,29 @@ final class QQMusicAPI {
                 if let url = URL(string: address) { candidates.append(.init(base: base, address: address, url: url, title: title)) }
             }
         }
-        guard !candidates.isEmpty else { return nil }
+        guard !candidates.isEmpty else { return .init(refusal: .invalidResponse) }
         // 30 分钟内验证过的节点先单独试，命中就只花这几次探测。
         var remaining = candidates
         var outcomes: [ProbeOutcome] = []
         if let remembered = streamHost.current, candidates.contains(where: { $0.base == remembered }) {
             let first = candidates.filter { $0.base == remembered }
             remaining = candidates.filter { $0.base != remembered }
-            let race = await raceProbes(first, cookie: cookie)
-            if let winner = race.winner { return await verifiedResource(winner.candidate, winner.probe) }
+            let race = await raceProbes(first)
+            if let winner = race.winner { return .init(resource: await verifiedResource(winner.candidate, winner.probe)) }
             streamHost.forget(remembered)
             outcomes += race.outcomes
         }
-        let race = await raceProbes(remaining, cookie: cookie)
-        if let winner = race.winner { return await verifiedResource(winner.candidate, winner.probe) }
+        let race = await raceProbes(remaining)
+        if let winner = race.winner { return .init(resource: await verifiedResource(winner.candidate, winner.probe)) }
         outcomes += race.outcomes
-        // 有节点明确返回 404/403 而没有一个确认可播：这一档的文件实际不存在（vkey 会给出假链接），
-        // 返回 nil 让调用方继续降档，不把必然失败的地址交给播放器。
-        if outcomes.contains(where: { $0.kind == .forbidden }) { return nil }
-        // 全部节点都无法确认（超时、不支持 Range）：不能证明会员地址失效，交给播放器继续验证。
-        guard let fallback = candidates.first else { return nil }
-        return VkeyResource(url: fallback.address, title: fallback.title, verified: false, verifiedQuality: nil)
+        // vkey 会给出假链接：某个文件名被多个节点明确拒绝（或所有答复都是拒绝）才算不存在。
+        // 只有一个节点拒绝、其余还没答复时不能下结论，弱网下会把可播的歌误判为不可播。
+        let refused = Self.refusedFiles(outcomes, candidates: candidates)
+        guard let fallback = candidates.first(where: { !refused.contains($0.file) }) else {
+            return .init(refusal: .fileMissing)
+        }
+        // 没有节点能确认（超时、不支持 Range）：不能证明会员地址失效，交给播放器继续验证。
+        return .init(resource: VkeyResource(url: fallback.address, title: fallback.title, verified: false, verifiedQuality: nil))
     }
 
     private struct ProbeCandidate: Sendable {
@@ -1011,6 +1103,16 @@ final class QQMusicAPI {
         let address: String
         let url: URL
         let title: String?
+        /// 同一个文件在不同节点上的地址共用文件名。
+        var file: String { url.lastPathComponent }
+    }
+
+    /// 同一文件至少两个节点明确拒绝才算不存在；只有一个节点时，一个拒绝就够。
+    private static func refusedFiles(_ outcomes: [ProbeOutcome], candidates: [ProbeCandidate]) -> Set<String> {
+        var refusals: [String: Int] = [:]
+        for outcome in outcomes where outcome.kind == .forbidden { refusals[outcome.candidate.file, default: 0] += 1 }
+        let hosts = Dictionary(grouping: candidates, by: \.file).mapValues(\.count)
+        return Set(refusals.filter { $0.value >= min(2, hosts[$0.key] ?? 1) }.keys)
     }
 
     private struct ProbeOutcome: Sendable {
@@ -1031,14 +1133,14 @@ final class QQMusicAPI {
 
     /// 并发探测，返回第一个确认可播的候选。有节点拒绝后，剩余节点只等 `probeGraceAfterRefusal`；
     /// 被截断的节点记为慢节点，接下来一段时间不再探测。
-    private func raceProbes(_ candidates: [ProbeCandidate], cookie: String) async
+    private func raceProbes(_ candidates: [ProbeCandidate]) async
         -> (winner: (candidate: ProbeCandidate, probe: AudioProbe)?, outcomes: [ProbeOutcome]) {
         guard !candidates.isEmpty else { return (nil, []) }
         enum Event: Sendable { case probe(Int, AudioProbe), deadline }
         let grace = UInt64(Self.probeGraceAfterRefusal * 1_000_000_000)
         return await withTaskGroup(of: Event.self) { group in
             for (index, candidate) in candidates.enumerated() {
-                group.addTask { .probe(index, await self.probeAudioURL(candidate.url, cookie: cookie)) }
+                group.addTask { .probe(index, await self.probeAudioURL(candidate.url)) }
             }
             var outcomes: [ProbeOutcome] = []
             var answered = Set<Int>()
@@ -1061,7 +1163,8 @@ final class QQMusicAPI {
                         group.cancelAll()
                         return (nil, outcomes)
                     }
-                    if probe.kind == .forbidden, !deadlineArmed {
+                    if probe.kind == .forbidden, !deadlineArmed,
+                       Self.refusedFiles(outcomes, candidates: candidates) == Set(candidates.map(\.file)) {
                         deadlineArmed = true
                         group.addTask {
                             try? await Task.sleep(nanoseconds: grace)
@@ -1076,14 +1179,14 @@ final class QQMusicAPI {
 
     /// 在交给 AVPlayer 前验证 CDN，避免 purl 非空但实际 404 的假成功地址。
     /// 读到的文件头同时用于判断 FLAC 实际音质，省掉一次单独的音质请求。
-    private func probeAudioURL(_ url: URL, cookie: String) async -> AudioProbe {
+    private func probeAudioURL(_ url: URL) async -> AudioProbe {
         var request = URLRequest(url: url)
         request.timeoutInterval = 6
         request.setValue("bytes=0-2047", forHTTPHeaderField: "Range")
         request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:80.0) Gecko/20100101 Firefox/80.0", forHTTPHeaderField: "User-Agent")
         request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
         request.setValue("https://y.qq.com", forHTTPHeaderField: "Origin")
-        if !cookie.isEmpty { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        // 播放器本身不带 Cookie，探测也不带，保证探测到的就是播放时的结果。
         guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse else {
             // 超时、TLS/CDN 节点暂时不支持 Range 等情况不能证明会员地址失效，
@@ -1139,6 +1242,11 @@ final class QQMusicAPI {
             guard !base.isEmpty else { continue }
             if !base.hasPrefix("http://") && !base.hasPrefix("https://") {
                 base = "https://" + base
+            }
+            // 域名节点统一走 HTTPS；按 IP 下发的节点证书对不上，只能用 HTTP。
+            if base.hasPrefix("http://"), let host = URL(string: base)?.host,
+               !host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) {
+                base = "https://" + base.dropFirst("http://".count)
             }
             if !base.hasSuffix("/") {
                 base += "/"
@@ -1560,10 +1668,12 @@ final class QQMusicAPI {
 
     /// Checks a saved login with an account-only call. It never renews the key, so checking
     /// an inactive account cannot rotate credentials that another session still holds.
-    func sessionValidity(credential: QQMusicCollectionCredential?) async -> MusicAccountValidity {
+    /// Static so the login-validity check can run in a @Sendable closure without
+    /// capturing the (non-Sendable) API object.
+    static func sessionValidity(transport: QQMusicCollectionTransport, credential: QQMusicCollectionCredential?) async -> MusicAccountValidity {
         guard let credential else { return .invalid }
         do {
-            _ = try await collections.call("music.individuation.ListenReportSvr", "GetRank",
+            _ = try await transport.call("music.individuation.ListenReportSvr", "GetRank",
                 ["type": 1, "uin": "", "version": "v2", "token": ""], credential: credential) { true }
             return .valid
         } catch QQMusicSessionError.expired {
@@ -1571,6 +1681,11 @@ final class QQMusicAPI {
         } catch {
             return .unknown
         }
+    }
+
+    /// Instance entry kept for existing callers (account manager).
+    func sessionValidity(credential: QQMusicCollectionCredential?) async -> MusicAccountValidity {
+        await Self.sessionValidity(transport: collections, credential: credential)
     }
 
     func listeningRank(period: Int, date: String? = nil) async throws -> [(song: ProviderSong, count: Int)] {

@@ -341,6 +341,26 @@ extension Track {
         if let st = privilege?.st, st < 0, isLoggedIn { return .delisted }
         return .playable
     }
+
+    /// The URL to hand a remote address to the player: only NetEase tracks
+    /// get their http:// address upgraded to https:// (NetEase serves the
+    /// address over plain http but the audio itself over https). Every other
+    /// platform keeps the address exactly as probed — rewriting a probed
+    /// address would play a URL nobody verified. Returns nil when the
+    /// address has no usable scheme or host.
+    func remotePlaybackURL(_ address: String) -> URL? {
+        var address = address
+        // NetEase tracks carry no platform song of their own, so a missing
+        // platform song also means NetEase here.
+        if platformSong == nil || platformSong?.source == .netease,
+           address.hasPrefix("http://") {
+            address = "https://" + address.dropFirst("http://".count)
+        }
+        guard let url = URL(string: address),
+              let scheme = url.scheme, scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else { return nil }
+        return url
+    }
 }
 
 extension Array where Element == Track {

@@ -8,7 +8,7 @@ import Foundation
 enum CustomSourceLogic {
     /// Platforms HAo Music can supply a song ID for, in fallback order
     /// after the track's own platform.
-    static let searchablePlatforms = ["wy", "tx", "kg"]
+    static let searchablePlatforms = ["wy", "tx", "kg", "kw"]
 
     /// LX quality tokens, lowest to highest.
     static let tokenOrder = ["128k", "320k", "flac", "flac24bit"]
@@ -41,6 +41,17 @@ enum CustomSourceLogic {
         let known = tokenOrder.filter(declared.contains)
         guard !known.isEmpty, let limit = tokenOrder.firstIndex(of: wanted) else { return wanted }
         return known.last { tokenOrder.firstIndex(of: $0)! <= limit } ?? known[0]
+    }
+
+    /// The tiers to try for one platform, highest first: the preferred
+    /// tier from `token`, then every declared basic tier below it, down
+    /// to `128k`. A script that lists no tiers is asked for every tier
+    /// below the preferred one.
+    static func tokens(wanted: String, declared: [String]) -> [String] {
+        let first = token(wanted: wanted, declared: declared)
+        let available = tokenOrder.filter { declared.isEmpty || declared.contains($0) }
+        guard let limit = tokenOrder.firstIndex(of: first) else { return [first] }
+        return [first] + available.filter { tokenOrder.firstIndex(of: $0)! < limit }.reversed()
     }
 
     /// Platforms to try for a track whose own platform is `own`

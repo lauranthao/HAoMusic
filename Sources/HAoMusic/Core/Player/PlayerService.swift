@@ -312,6 +312,17 @@ final class PlayerService: ObservableObject {
     /// Why the last playback URL request failed, when it failed in transit
     /// or the service refused it, rather than answering with no URL.
     private var lastResolveFailure: String?
+    /// Failures the current track already hit mid-stream, one per source,
+    /// merged into the toast when the track finally cannot play.
+    private var streamFailures: [UnblockFailure] = []
+    /// The official stream's own mid-stream error, when the track's own
+    /// platform gave an address that then died.
+    private var officialStreamError: Error?
+    /// Sources the unlock chain already tried for this track, excluded
+    /// from the next resolve round.
+    private var attemptedUnblockSources: Set<AudioSourceID> = []
+    /// Which unlock source the stream now playing came from, if any.
+    private var currentUnblockSourceID: AudioSourceID?
     private static let resolveLog = Logger(subsystem: "sb.moe.kumone", category: "playback")
     /// Play reporting for the track now playing, one reporter per pipeline:
     /// NetEase clientlog, KuGou start/end + history, Qishui/Bodian history.
@@ -499,13 +510,13 @@ final class PlayerService: ObservableObject {
             reorderForAutoMix(keeping: startTrack)
             currentIndex = 0
         }
-        startPlaying(activeQueue[currentIndex])
+        startPlaying(activeQueue[currentIndex], manual: true)
     }
 
     func playTrack(_ track: Track) {
         if let idx = activeQueue.firstIndex(where: { $0.id == track.id }) {
             currentIndex = idx
-            startPlaying(track)
+            startPlaying(track, manual: true)
         } else {
             play(tracks: [track], source: .none)
         }
@@ -529,7 +540,7 @@ final class PlayerService: ObservableObject {
             return
         } else if !deckLoaded {
             // Restored session: re-resolve the source.
-            startPlaying(track, resumeAt: progress)
+            startPlaying(track, resumeAt: progress, manual: true)
             return
         } else if enginePaused {
             engine.resume()
@@ -599,7 +610,7 @@ final class PlayerService: ObservableObject {
             idx = activeQueue.count - 1
         }
         currentIndex = idx
-        startPlaying(activeQueue[idx])
+        startPlaying(activeQueue[idx], manual: true)
     }
 
     /// Recomputes the current lyric line, publishing only on a change.
@@ -737,12 +748,12 @@ final class PlayerService: ObservableObject {
     func jumpTo(_ track: Track) {
         if let nextIdx = playNextList.firstIndex(where: { $0.id == track.id }) {
             playNextList.removeSubrange(0...nextIdx)
-            startPlaying(track)
+            startPlaying(track, manual: true)
             return
         }
         if let idx = activeQueue.firstIndex(where: { $0.id == track.id }) {
             currentIndex = idx
-            startPlaying(track)
+            startPlaying(track, manual: true)
         }
     }
 
@@ -779,7 +790,7 @@ final class PlayerService: ObservableObject {
             currentIndex = offset
         case .fm: return
         }
-        startPlaying(selected.track)
+        startPlaying(selected.track, manual: true)
     }
 
     /// Removes the row itself: a repeated song leaves the occurrence the
@@ -834,7 +845,7 @@ final class PlayerService: ObservableObject {
         playNextList = []
         currentIndex = -1
         source = .none
-        Task { await fmAdvance() }
+        Task { await fmAdvance(manual: true) }
     }
 
     /// Starts a Qishui listening scene: the first feed page plays as a
@@ -863,18 +874,18 @@ final class PlayerService: ObservableObject {
 
     func fmNext() {
         guard isFMMode else { return }
-        Task { await fmAdvance() }
+        Task { await fmAdvance(manual: true) }
     }
 
     func fmTrash() {
         guard isFMMode, let track = currentTrack else { return }
         Task {
-            await fmAdvance()
+            await fmAdvance(manual: true)
             try? await MusicAPI.fmTrash(id: track.id)
         }
     }
 
-    private func fmAdvance() async {
+    private func fmAdvance(manual: Bool = false) async {
         if usesOfflineQueue {
             advanceOffline()
             return
@@ -908,7 +919,7 @@ final class PlayerService: ObservableObject {
         guard !fmUpcoming.isEmpty else { return }
         let track = fmUpcoming.removeFirst()
         pendingAutoAdvance = true
-        startPlaying(track)
+        startPlaying(track, manual: manual)
         if fmUpcoming.count < 1 {
             if qishuiFeedState != nil {
                 if let page = try? await QishuiMusicAPI.shared.feedPage(qishuiFeedState!) {
@@ -938,13 +949,13 @@ final class PlayerService: ObservableObject {
             return
         }
         if isFMMode {
-            Task { await fmAdvance() }
+            Task { await fmAdvance(manual: userInitiated) }
             return
         }
         if !playNextList.isEmpty {
             let track = playNextList.removeFirst()
             pendingAutoAdvance = !userInitiated
-            startPlaying(track)
+            startPlaying(track, manual: userInitiated)
             return
         }
         guard !activeQueue.isEmpty else { return }
@@ -963,7 +974,7 @@ final class PlayerService: ObservableObject {
         }
         currentIndex = idx
         pendingAutoAdvance = !userInitiated
-        startPlaying(activeQueue[idx])
+        startPlaying(activeQueue[idx], manual: userInitiated)
     }
 
     private func handleItemEnded() {
@@ -1036,7 +1047,16 @@ final class PlayerService: ObservableObject {
     }
 
     private func startPlaying(_ track: Track,
-                              localLease: OfflinePlaybackLease? = nil, resumeAt: TimeInterval = 0) {
+                              localLease: OfflinePlaybackLease? = nil, resumeAt: TimeInterval = 0,
+                              manual: Bool = false) {
+        // A track the listener picked, skipped to or retried by hand gets
+        // its failure memory cleared before resolving: a source that died
+        // once must not be skipped on the strength of that one failure.
+        // Automatic advances keep the memory, so a dead song is skipped fast.
+        if manual {
+            Task { await UnblockFailureMemory.shared.remove(source: .custom, trackID: track.id) }
+        }
+        clearFailureState()
         offlineScan?.cancel()
         offlineScan = nil
         offlineScanID = UUID()
@@ -1120,80 +1140,127 @@ final class PlayerService: ObservableObject {
         let unblockSource: String?
         let isTrial: Bool
         let durationMS: Int?
+        /// Which unlock source served the address, when one did — the
+        /// stream-failure bookkeeping keys off this, not the display name.
+        let unblockSourceID: AudioSourceID? = nil
+        /// The tier the unlock probe actually measured, when the address
+        /// came from an imported source. The player labels a downgrade
+        /// with this, never with the tier that was asked for.
+        let unblockServedQuality: AudioQuality? = nil
+    }
+
+    /// What one resolve round found, plus why it found nothing: the
+    /// official reason (the track's own platform) and each unlock
+    /// source's failure, for the multi-line toast.
+    private struct SourceResolution {
+        let source: ResolvedSource?
+        let officialReason: String?
+        let failures: [UnblockFailure]
     }
 
     /// The full URL-resolution chain (quality fallback → https upgrade →
     /// unblock rescue) plus cache-key derivation — shared by playback and
     /// prefetch so both always derive identical keys. Pure: no toasts, no
-    /// state changes.
-    private func resolveSource(for track: Track) async -> ResolvedSource? {
+    /// state changes. A round that finds nothing still returns why: the
+    /// official reason and each unlock source's failure.
+    private func resolveSource(for track: Track, excluding: Set<AudioSourceID> = [],
+                               officialFailed: Bool = false) async -> SourceResolution {
         let quality = SettingsManager.shared.audioQuality.rawValue
         lastResolveFailure = nil
-        guard !Task.isCancelled else { return nil }
+        var officialReason: String?
+        var unblockFailures: [UnblockFailure] = []
+        guard !Task.isCancelled else { return SourceResolution(source: nil, officialReason: nil, failures: []) }
         // A QQ search result plays straight from QQ (vkey flow) — it has
         // no NetEase id to resolve. If vkey refuses, fall through to the
         // normal chain, which may still find the song on another source.
-        if let qqMid = track.qqMid, !qqMid.isEmpty,
-           let urlString = try? await QQMusicAPI.shared.songURL(songmid: qqMid, mediaMid: track.qqMediaMid),
-           let url = URL(string: urlString) {
-            let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
-            return ResolvedSource(
-                url: url,
-                key: EngineAudioCache.Key(trackID: track.id, level: quality, source: "unblock:QQ 音乐", fileExtension: ext),
-                level: nil,
-                unblockSource: "QQ 音乐",
-                isTrial: false,
-                durationMS: track.durationMS > 0 ? track.durationMS : nil)
+        if !officialFailed, let qqMid = track.qqMid, !qqMid.isEmpty {
+            do {
+                let resolved = try await QQMusicAPI.shared.playback(songmid: qqMid, mediaMid: track.qqMediaMid,
+                                                                    quality: ProviderAudioQuality(rawValue: quality) ?? .current)
+                if let urlString = resolved.result?.url, let url = track.remotePlaybackURL(urlString) {
+                    let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
+                    return SourceResolution(source: ResolvedSource(
+                        url: url,
+                        key: EngineAudioCache.Key(trackID: track.id, level: quality, source: "unblock:QQ 音乐", fileExtension: ext),
+                        level: nil,
+                        unblockSource: "QQ 音乐",
+                        isTrial: false,
+                        durationMS: track.durationMS > 0 ? track.durationMS : nil), officialReason: nil, failures: [])
+                }
+                if let refusal = resolved.refusal { officialReason = refusal.localizedDescription }
+            } catch {
+                if !(error is CancellationError) { officialReason = PlaybackFailure.describe(error) }
+            }
         }
         // A KuGou / Qishui / Bodian track plays straight from its own
         // service, like the QQ branch above. Failure falls through to the
         // normal chain, which may still find the song on another source.
-        if let song = track.platformSong, song.source != .qq, song.source != .netease,
-           let data = try? await PlatformMusicAPI.shared.songURLs(ids: [track.id], level: quality).first,
-           let urlString = data.url, !urlString.isEmpty, let url = URL(string: urlString) {
-            let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
-            return ResolvedSource(
-                url: url,
-                key: EngineAudioCache.Key(trackID: track.id, level: quality, source: "unblock:\(song.source.name)", fileExtension: ext),
-                level: nil,
-                unblockSource: song.source.name,
-                isTrial: false,
-                durationMS: track.durationMS > 0 ? track.durationMS : nil)
+        if !officialFailed, let song = track.platformSong, song.source != .qq, song.source != .netease {
+            do {
+                if let data = try await PlatformMusicAPI.shared.songURLs(ids: [track.id], level: quality).first,
+                   let urlString = data.url, !urlString.isEmpty, let url = track.remotePlaybackURL(urlString) {
+                    let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
+                    return SourceResolution(source: ResolvedSource(
+                        url: url,
+                        key: EngineAudioCache.Key(trackID: track.id, level: quality, source: "unblock:\(song.source.name)", fileExtension: ext),
+                        level: nil,
+                        unblockSource: song.source.name,
+                        isTrial: false,
+                        durationMS: track.durationMS > 0 ? track.durationMS : nil), officialReason: nil, failures: [])
+                }
+            } catch {
+                // A single-track refusal, thrown rather than swallowed:
+                // keep it as the official reason for the toast.
+                if !(error is CancellationError) { officialReason = PlaybackFailure.describe(error) }
+            }
         }
         var data: SongURLData?
         do {
-            data = try await MusicAPI.songURLRetrying(ids: [track.id], level: quality).first
-            guard !Task.isCancelled else { return nil }
-            if data?.url == nil, quality != AudioQuality.standard.rawValue {
-                data = try await MusicAPI.songURLRetrying(ids: [track.id], level: AudioQuality.standard.rawValue).first
-            }
+            // The requested tier, then standard — and when no tier returns
+            // an address, the first refusal record, so the caller can say
+            // why (its code/fee) rather than only that playback failed.
+            data = try await MusicAPI.preferredSongURL(ids: [track.id], level: quality)
+            guard !Task.isCancelled else { return SourceResolution(source: nil, officialReason: nil, failures: []) }
         } catch {
             // Kept for the 无法播放 toast: a request that failed is not the
             // same as a song the service refuses, and saying which helps.
             if !(error is CancellationError) {
                 lastResolveFailure = error.localizedDescription
+                officialReason = officialReason ?? PlaybackFailure.describe(error)
                 Self.resolveLog.error("Playback URL for \(track.id) failed: \(String(describing: error))")
             }
         }
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled else { return SourceResolution(source: nil, officialReason: nil, failures: []) }
+        // The service answered without an address: keep its code/fee so
+        // the toast can say why, instead of only that playback failed.
+        if let data, data.url?.isEmpty ?? true {
+            officialReason = officialReason ?? NeteaseRefusal.describe(code: data.code, fee: data.fee)
+        }
         var url: URL?
         var unblock: String?
+        var unblockID: AudioSourceID?
+        var unblockServedQuality: AudioQuality?
         if let urlString = data?.url {
-            url = URL(string: urlString.replacingOccurrences(of: "http://", with: "https://"))
+            url = track.remotePlaybackURL(urlString)
         }
         // The service refused — try the user's imported custom sources
-        // (unblock-style; single-shot here, so nothing is excluded).
+        // (unblock-style), excluding sources this track already tried.
         if url == nil || data?.freeTrialInfo != nil, SettingsManager.shared.enableUnblock {
-            let resolution = await UnblockService.resolve(track, excluding: [])
+            let resolution = await UnblockService.resolve(track, excluding: excluding)
+            unblockFailures = resolution.failures
             if let unblocked = resolution.source {
                 url = unblocked.url
                 unblock = unblocked.displayName
+                unblockID = unblocked.id
+                unblockServedQuality = unblocked.servedQuality
                 data = nil
             }
         }
-        guard !Task.isCancelled, let url else { return nil }
+        guard !Task.isCancelled, let url else {
+            return SourceResolution(source: nil, officialReason: officialReason, failures: unblockFailures)
+        }
         let ext = url.pathExtension.isEmpty ? "mp3" : url.pathExtension.lowercased()
-        return ResolvedSource(
+        return SourceResolution(source: ResolvedSource(
             url: url,
             key: EngineAudioCache.Key(trackID: track.id, level: data?.level ?? quality,
                                 source: unblock.map { "unblock:\($0)" } ?? Upstream.tag,
@@ -1201,11 +1268,14 @@ final class PlayerService: ObservableObject {
             level: data?.level,
             unblockSource: unblock,
             isTrial: data?.freeTrialInfo != nil,
-            durationMS: data?.time)
+            durationMS: data?.time,
+            unblockSourceID: unblockID,
+            unblockServedQuality: unblockServedQuality), officialReason: officialReason, failures: unblockFailures)
     }
 
     private func resolveAndLoad(_ track: Track, generation: Int,
-                                localLease: OfflinePlaybackLease? = nil, resumeAt: TimeInterval = 0) async {
+                                localLease: OfflinePlaybackLease? = nil, resumeAt: TimeInterval = 0,
+                                officialFailed: Bool = false) async {
         // A downloaded copy beats the network, and is all there is without one.
         if let lease = await acquireOfflineLease(for: track, generation: generation, reusing: localLease) {
             playLocalFile(lease.url, lease: lease, for: track, generation: generation, from: resumeAt)
@@ -1223,15 +1293,24 @@ final class PlayerService: ObservableObject {
             unavailableOffline(track, generation: generation)
             return
         }
-        let resolved = await resolveSource(for: track)
+        let resolution = await resolveSource(for: track, excluding: attemptedUnblockSources, officialFailed: officialFailed)
         guard !Task.isCancelled, generation == resolveGeneration else { return }
 
-        guard let resolved else {
+        guard let resolved = resolution.source else {
             consecutiveFailures += 1
-            let reason = lastResolveFailure ?? track.playability(privilege: nil,
-                                                                 isLoggedIn: AccountStore.shared.isLoggedIn,
-                                                                 vipType: AccountStore.shared.vipType).reason
-            ToastCenter.shared.show(String(localized: "《\(track.name)》无法播放\(reason.map { "：\($0)" } ?? "")"))
+            // Merge every failure this track already hit — the official
+            // refusal, this round's unlock failures, and any mid-stream
+            // ones — into one multi-line toast.
+            let failure = mergedFailure(PlaybackFailure(
+                platform: PlaybackFailure.platformName(for: track),
+                official: officialStreamError.map(PlaybackFailure.describe)
+                    ?? resolution.officialReason
+                    ?? lastResolveFailure
+                    ?? track.playability(privilege: nil,
+                                        isLoggedIn: AccountStore.shared.isLoggedIn,
+                                        vipType: AccountStore.shared.vipType).reason,
+                sources: resolution.failures))
+            ToastCenter.shared.show(failure.message(for: track))
             guard isPlaying else { return }
             if consecutiveFailures < 5 {
                 advanceToNext(userInitiated: false)
@@ -1241,8 +1320,7 @@ final class PlayerService: ObservableObject {
             return
         }
 
-        consecutiveFailures = 0
-        servedQuality = resolved.level
+        servedQuality = resolved.level ?? resolved.unblockServedQuality?.rawValue
         // The one line that would have caught the silent quality fallback: a
         // preferred-level refusal degrades to `standard`, which now always
         // cache-hits the escalation's scoring copy — a whole muffled song with
@@ -1255,6 +1333,7 @@ final class PlayerService: ObservableObject {
             + (resolved.isTrial ? "trial " : ""))
         scheduleAudioUnitReadback()
         unblockSource = resolved.unblockSource
+        currentUnblockSourceID = resolved.unblockSourceID
         if let source = resolved.unblockSource {
             ToastCenter.shared.show(String(localized: "已使用第三方音源：\(source)"))
         }
@@ -1280,9 +1359,9 @@ final class PlayerService: ObservableObject {
             } catch {
                 guard !Task.isCancelled, generation == resolveGeneration else { return }
                 isBuffering = false
-                isPlaying = false
-                engine.stop(deck: activeDeck)
-                ToastCenter.shared.show(error.localizedDescription)
+                // The checkpoint download failed: try another source from
+                // where playback stopped, instead of stopping outright.
+                retryNextSource(track, generation: generation, resumeAt: resumeAt, error: error)
                 return
             }
         }
@@ -1313,6 +1392,9 @@ final class PlayerService: ObservableObject {
                let fileDuration = try? engine.loadFile(
                    at: local, on: activeDeck, trimDB: loudnessTrimDB(for: cachedAnalysis),
                    peakDBFS: cachedAnalysis?.peakDBFS) {
+                // A cached file that actually opens is a song that plays:
+                // only now does the failure count clear.
+                consecutiveFailures = 0
                 hasLocalFile = true
                 deckFiles[activeDeck] = local
                 currentLocalURL = local
@@ -1366,7 +1448,12 @@ final class PlayerService: ObservableObject {
         case .streamStalled(let deck):
             if deck == activeDeck { isBuffering = true }
         case .streamResumed(let deck):
-            if deck == activeDeck { isBuffering = false }
+            if deck == activeDeck {
+                isBuffering = false
+                // The stream is sounding again: only now does the
+                // failure count clear — an address alone never did.
+                consecutiveFailures = 0
+            }
         case .streamDownloadCompleted(let deck):
             guard deck == activeDeck, let key = currentCacheKey else { return }
             let generation = resolveGeneration
@@ -1388,9 +1475,9 @@ final class PlayerService: ObservableObject {
                 // was still streaming (same-track repeat) — re-run it.
                 self.schedulePrefetch()
             }
-        case .streamFailed(let deck, _):
+        case .streamFailed(let deck, let error):
             guard deck == activeDeck else { return }
-            handleStreamFailure()
+            handleStreamFailure(error)
         case .transitionMidpoint(_, let to, let outcome):
             // Freeze the seam *before* adopting: from here on `currentTrack`
             // is the incoming song and the outgoing one is gone.
@@ -1406,8 +1493,9 @@ final class PlayerService: ObservableObject {
 
     /// Progressive playback died (parse error, mid-file network loss, format
     /// the stream parser can't resync): download the whole file instead and
-    /// resume near where it stopped.
-    private func handleStreamFailure() {
+    /// resume near where it stopped. When the download fails too, try
+    /// another source rather than skipping the song.
+    private func handleStreamFailure(_ streamError: Error) {
         // During source resolution the active deck still carries the previous
         // track. Its failure must not cancel the new track's preparation.
         guard deckLoaded else { return }
@@ -1416,7 +1504,13 @@ final class PlayerService: ObservableObject {
         let resumeAt = progress
         guard let key = currentCacheKey, let remote = currentRemoteURL,
               let track = currentTrack else {
-            streamFallbackFailed()
+            // Nothing to download from: re-resolve other sources instead
+            // of skipping the song outright.
+            if let track = currentTrack {
+                retryNextSource(track, generation: generation, resumeAt: resumeAt, error: streamError)
+            } else {
+                streamFallbackFailed(streamError)
+            }
             return
         }
         sourceTask?.cancel()
@@ -1428,6 +1522,8 @@ final class PlayerService: ObservableObject {
                 // has been hearing it (the stream started at unity), so the
                 // fallback is inaudible.
                 let fileDuration = try engine.loadFile(at: local, on: activeDeck, trimDB: 0)
+                // The downloaded file opened: the song plays again.
+                consecutiveFailures = 0
                 deckFiles[activeDeck] = local
                 hasLocalFile = true
                 currentLocalURL = local
@@ -1452,15 +1548,78 @@ final class PlayerService: ObservableObject {
                     return
                 }
                 guard !Task.isCancelled, generation == resolveGeneration else { return }
-                streamFallbackFailed()
+                // The whole-file download failed too: try another source
+                // from where playback stopped.
+                retryNextSource(track, generation: generation, resumeAt: resumeAt, error: error)
             }
         }
     }
 
-    private func streamFallbackFailed() {
+    /// Mid-stream or load failure: record which source died, then resolve
+    /// again — official marked failed, tried unlock sources excluded —
+    /// and resume from where playback stopped.
+    ///
+    /// Guarded by the same generation the resolve task checks, and by
+    /// `disarmTransition`: the outgoing deck is dying, so an armed
+    /// hand-over from it is void and must not adopt afterwards. The
+    /// prefetch task is left alone — it resolves the *next* track, and
+    /// cancelling it would only lose work.
+    private func retryNextSource(_ track: Track, generation: Int, resumeAt: TimeInterval, error: Error) {
+        let reason = PlaybackFailure.describe(error)
+        if let sourceID = currentUnblockSourceID {
+            attemptedUnblockSources.insert(sourceID)
+            if let name = unblockSource {
+                streamFailures.removeAll { $0.source == name }
+                streamFailures.append(UnblockFailure(source: name, reason: reason))
+            }
+        } else {
+            officialStreamError = error
+            if let qqMid = track.qqMid, !qqMid.isEmpty {
+                // The vkey address is dead: forget it before re-resolving,
+                // or the next round hands back the same dead address.
+                QQMusicAPI.shared.discardPlaybackAddresses()
+            }
+        }
+        currentUnblockSourceID = nil
+        unblockSource = nil
+        disarmTransition()
+        engine.stop(deck: activeDeck)
+        sourceTask?.cancel()
+        sourceTask = Task { [weak self] in
+            guard let self else { return }
+            await self.resolveAndLoad(track, generation: generation, resumeAt: resumeAt, officialFailed: true)
+        }
+    }
+
+    /// A track change or a local file taking over voids every failure
+    /// this track already hit — the next track starts with a clean slate.
+    private func clearFailureState() {
+        streamFailures = []
+        officialStreamError = nil
+        attemptedUnblockSources = []
+        currentUnblockSourceID = nil
+    }
+
+    /// Merges the mid-stream failures this track already hit into a
+    /// resolve-round failure, one line per source.
+    private func mergedFailure(_ failure: PlaybackFailure) -> PlaybackFailure {
+        var merged = failure
+        merged.merge(official: nil, sources: streamFailures)
+        return merged
+    }
+
+    private func streamFallbackFailed(_ error: Error) {
         isBuffering = false
         consecutiveFailures += 1
-        ToastCenter.shared.show(String(localized: "播放失败，已跳过"))
+        if let track = currentTrack {
+            let failure = mergedFailure(PlaybackFailure(
+                platform: unblockSource ?? PlaybackFailure.platformName(for: track),
+                official: PlaybackFailure.describe(error),
+                sources: []))
+            ToastCenter.shared.show(failure.message(for: track))
+        } else {
+            ToastCenter.shared.show(String(localized: "播放失败，已跳过"))
+        }
         if consecutiveFailures < 5 {
             advanceToNext(userInitiated: false)
         } else {
@@ -1631,7 +1790,7 @@ final class PlayerService: ObservableObject {
     /// Prefetch variant of the shared resolver: trial fragments resolve to
     /// nil (they can't be cached, so they can't be armed either).
     private func resolveForPrefetch(_ track: Track) async -> ResolvedSource? {
-        guard let resolved = await resolveSource(for: track), !resolved.isTrial else { return nil }
+        guard let resolved = await resolveSource(for: track).source, !resolved.isTrial else { return nil }
         return resolved
     }
 
@@ -2742,6 +2901,7 @@ final class PlayerService: ObservableObject {
         currentWasAdvanced = true
         finishPlaybackReporting(completed: true)
         consecutiveFailures = 0
+        clearFailureState()
 
         // Advance the queue pointers the same way advanceToNext would have.
         if isFMMode {
@@ -3219,7 +3379,6 @@ final class PlayerService: ObservableObject {
     /// or a loudness trim, so hand-overs from it fall back to gapless.
     private func playLocalFile(_ url: URL, lease: OfflinePlaybackLease?, for track: Track, generation: Int,
                                from position: TimeInterval = 0) {
-        consecutiveFailures = 0
         servedQuality = lease?.descriptor.identity.quality
         currentCacheKey = nil
         currentRemoteURL = nil
@@ -3231,6 +3390,11 @@ final class PlayerService: ObservableObject {
             unavailableOffline(track, generation: generation)
             return
         }
+        // A local file that actually opens is a song that plays: only now
+        // does the failure count clear, and the dead-source bookkeeping
+        // from this track's earlier attempts is void.
+        consecutiveFailures = 0
+        clearFailureState()
         offlinePlaybackLease = lease
         deckLoaded = true
         hasLocalFile = true
@@ -3978,7 +4142,7 @@ final class PlayerService: ObservableObject {
         finishPlaybackReporting(completed: false)
         pause()
         applyPlaybackSession(session)
-        startPlaying(session.currentTrack, resumeAt: session.progress)
+        startPlaying(session.currentTrack, resumeAt: session.progress, manual: true)
     }
 
     private func applyPlaybackSession(_ session: PlaybackSession) {

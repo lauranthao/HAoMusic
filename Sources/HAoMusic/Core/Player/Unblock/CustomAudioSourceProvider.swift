@@ -5,18 +5,26 @@ import Foundation
 ///
 /// For each enabled script, in list order: the track's own platform first
 /// (its song ID is known), then the searchable platforms, looking the song
-/// up by name and artist. The LX quality token comes from the app's quality
-/// setting (the provider protocol has no quality parameter); a stream the
-/// probe cannot reach still plays — only a probe that succeeds and proves
-/// a sub-96k bitrate is dropped (Coda's stream check). Errors move on to
-/// the next script or platform — the last error is thrown only if every
-/// attempt errored, so a clean miss returns `nil` and the track stays
-/// unplayable — there is no built-in source left to fall back on.
+/// up by name and artist. Each platform is tried from the wanted tier
+/// down to `128k` before moving on; the first playable address wins. A
+/// script that errors on every platform reports the first platform's
+/// error; only a script that cleanly misses everywhere returns `nil`,
+/// and only zero scripts (or all clean misses) lets this provider return
+/// `nil` — any script error is thrown as one aggregated failure.
 struct CustomAudioSourceProvider: AudioSourceProvider {
     var id: AudioSourceID { .custom }
     var displayName: String { AudioSourceID.custom.displayName }
 
     private static let probeTimeout: TimeInterval = 6
+
+    /// What went wrong, per script: the first platform tried is the track's own
+    /// (or the closest to it), so its answer says the most.
+    struct Failure: LocalizedError {
+        var reasons: [(script: String, reason: String)]
+        var errorDescription: String? {
+            reasons.prefix(3).map { "「\($0.script)」\($0.reason)" }.joined(separator: "；")
+        }
+    }
 
     /// The LX quality token for the app's quality setting. The
     /// setting lives on the main actor; the provider runs off it,
@@ -39,7 +47,7 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
 
     /// A cached match skips the search: the song ID is already known, so
     /// only that platform is tried. The cached ids are wrapped in the same
-    /// full musicInfo Coda builds (name/singer/album/interval/source plus
+    /// full musicInfo (name/singer/album/interval/source plus
     /// the platform id), so name-based scripts still see the track.
     func resolve(match: UnblockMatch, track: Track) async throws -> ResolvedAudioSource? {
         switch match {
@@ -58,7 +66,7 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
                 info["strMediaMid"] = mediaMid ?? mid
                 // The cached match does not carry the numeric QQ song id;
                 // only a QQ track itself knows it (ProviderSong.id is the
-                // QQ songid). Anything else reports 0, like Coda's `?? 0`.
+                // QQ songid). Anything else reports 0.
                 info["songId"] = track.qqMid == mid ? (track.platformSong?.id ?? 0) : 0
                 if let mediaMid { info["media_mid"] = mediaMid }
                 return info
@@ -82,51 +90,102 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
 
     private func resolve(track: Track, musicInfo: (String) async throws -> [String: Any]?) async throws -> ResolvedAudioSource? {
         let store = await CustomSourceStore.shared
-        var lastError: Error?
+        var failure = Failure(reasons: [])
+        // The first definite "no stream" answer, kept only when every
+        // script that errored answered that way — then the failure is a
+        // typed miss the unlock service can remember by kind, instead of
+        // an aggregate "try again later".
+        var firstMiss: UnblockMiss?
+        var allMiss = true
         for source in await store.enabledSources {
-            let (runtime, capabilities): (LXScriptRuntime, LXScriptRuntime.Capabilities)
             do {
-                (runtime, capabilities) = try await store.runtime(for: source.id)
+                let (runtime, capabilities) = try await store.runtime(for: source.id)
+                if let resolved = try await Self.resolveOneScript(
+                    runtime: runtime, capabilities: capabilities, track: track, musicInfo: musicInfo
+                ) {
+                    return resolved
+                }
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
-                lastError = error
-                continue
-            }
-            for platform in CustomSourceLogic.platforms(own: Self.ownPlatform(of: track), declared: capabilities) {
-                do {
-                    guard let info = try await musicInfo(platform) else { continue }
-                    let token = CustomSourceLogic.token(wanted: await Self.wantedToken(), declared: capabilities[platform] ?? [])
-                    let url = try await runtime.musicURL(platform: platform, quality: token, musicInfo: info)
-                    guard let address = URL(string: url), ["http", "https"].contains(address.scheme?.lowercased() ?? "") else { continue }
-                    try await Self.validate(address, track: track)
-                    return ResolvedAudioSource(id: .custom, displayName: displayName, url: address)
-                } catch is CancellationError {
-                    throw CancellationError()
-                } catch {
-                    lastError = error
+                failure.reasons.append((source.name, error.localizedDescription))
+                if let miss = error as? UnblockMiss {
+                    if firstMiss == nil { firstMiss = miss }
+                } else {
+                    allMiss = false
                 }
             }
         }
-        if let lastError { throw lastError }
+        if failure.reasons.isEmpty { return nil }
+        if allMiss, let firstMiss { throw firstMiss }
+        throw failure
+    }
+
+    /// One script: every platform it declares, each from the wanted tier
+    /// down to `128k`. Returns `nil` only when every platform cleanly
+    /// missed; otherwise throws the first platform's error.
+    private static func resolveOneScript(
+        runtime: LXScriptRuntime,
+        capabilities: LXScriptRuntime.Capabilities,
+        track: Track,
+        musicInfo: (String) async throws -> [String: Any]?
+    ) async throws -> ResolvedAudioSource? {
+        let wanted = await Self.wantedToken()
+        var firstError: Error?
+        for platform in CustomSourceLogic.platforms(own: Self.ownPlatform(of: track), declared: capabilities) {
+            let info: [String: Any]
+            do {
+                guard let found = try await musicInfo(platform) else { continue }
+                info = found
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if firstError == nil { firstError = error }
+                continue
+            }
+            // Many scripts fail, rather than step down, when a song lacks the tier.
+            for token in CustomSourceLogic.tokens(wanted: wanted, declared: capabilities[platform] ?? []) {
+                try Task.checkCancellation()
+                do {
+                    let address = try await runtime.musicURL(platform: platform, quality: token, musicInfo: info)
+                    guard let url = LXScriptRuntime.url(address),
+                          ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil
+                    else { throw UnblockMiss.noStream(String(localized: "返回的播放地址无效")) }
+                    let served = try await Self.validate(url, track: track)
+                    return ResolvedAudioSource(id: .custom, displayName: AudioSourceID.custom.displayName, url: url, servedQuality: served)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    if firstError == nil { firstError = error }
+                    // A server that does not answer will not answer for a lower tier.
+                    if case LXScriptRuntime.RuntimeError.requestTimedOut = error { break }
+                }
+            }
+        }
+        if let firstError { throw firstError }
         return nil
     }
 
     /// The track's own platform: QQ when it carries a QQ mid, KuGou when
     /// it carries a KuGou hash, NetEase when it is a NetEase track (a
-    /// positive id). Qishui and Bodian tracks have no own platform —
-    /// Coda's platforms(for:) returns nil for .qishui/.bodian — their id
-    /// lives in another id space, so no platform gets the track id
-    /// directly; every platform is searched by name instead.
+    /// positive id). A Bodian track's own platform is KuWo (`"kw"`): its
+    /// KuWo song id is carried on the track. Qishui tracks have no own
+    /// platform — their id lives in another id space, so no platform
+    /// gets the track id directly; every platform is searched by name
+    /// instead.
     private static func ownPlatform(of track: Track) -> String? {
         if track.qqMid != nil { return "tx" }
         if track.kugouHash != nil { return "kg" }
-        if track.qishuiTrackID != nil || track.bodianMusicID != nil { return nil }
-        if track.platformSong?.source == .qishui || track.platformSong?.source == .bodian { return nil }
+        if track.bodianMusicID != nil { return "kw" }
+        if track.qishuiTrackID != nil { return nil }
+        if track.platformSong?.source == .bodian { return "kw" }
+        if track.platformSong?.source == .qishui { return nil }
         if track.id > 0 { return "wy" }
         return nil
     }
 
-    /// The fields every LX script gets, whatever the platform — Coda's
-    /// `musicInfo` base. `img`/`albumId` stay empty like Coda's: the album
+    /// The fields every LX script gets, whatever the platform — the
+    /// `musicInfo` base. `img`/`albumId` stay empty: the album
     /// id HAo carries belongs to the track's own platform, not the one
     /// being queried.
     private static func baseInfo(for track: Track, platform: String) -> [String: Any] {
@@ -198,6 +257,9 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
             info["songmid"] = audioID ?? upperHash
             info["albumAudioId"] = audioID ?? ""
             info["album_id"] = audioID ?? ""
+        case "kw":
+            guard let id = track.bodianMusicID, !id.isEmpty else { return nil }
+            info["songmid"] = id
         default:
             return nil
         }
@@ -245,34 +307,62 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
         return (mid, match.qqMediaMid, match.id)
     }
 
-    /// Range-probes the head of the stream, Coda's way: a server that
-    /// refuses the probe (no Range support, no length, any error) still
-    /// gets to play — only a probe that succeeds and proves a sub-96k
-    /// bitrate is dropped, and a playlist (mpegurl) never counts as a
-    /// stream. With no usable duration there is no bitrate to judge by,
-    /// so the stream plays.
-    private static func validate(_ url: URL, track: Track) async throws {
+    /// Reads the first bytes of the address to learn its format and size, and
+    /// drops previews: a short file over a full-length track reads as a very
+    /// low bitrate. Returns the tier the probe actually measured, or `nil`
+    /// when the probe could not tell. Only a definite refusal rejects the
+    /// address; a probe that cannot connect or times out leaves the verdict
+    /// to the player.
+    private static func validate(_ url: URL, track: Track) async throws -> AudioQuality? {
+        var probe = await Self.probe(url, ranged: true)
+        // Some servers refuse a range but serve the file.
+        if case .refused = probe { probe = await Self.probe(url, ranged: false) }
+        switch probe {
+        case .file(let header, let byteCount):
+            let seconds = Double(track.durationMS) / 1000
+            let bitrate = Self.estimatedBitrate(byteCount: byteCount, durationSeconds: seconds)
+            // AAC in MP4 sounds full at rates where an MP3 could only be a preview.
+            let minimum = Self.isMP4(header) ? CustomSourceLogic.minimumBitrate / 2 : CustomSourceLogic.minimumBitrate
+            if let bitrate, bitrate < minimum {
+                throw UnblockMiss.noStream(String(localized: "仅提供试听片段"))
+            }
+            return AudioQualityCheck.flacTier(header: header)
+                ?? AudioQualityCheck.lossyTier(bitrate: bitrate.map { $0 * 0.95 })
+        case .refused(let status):
+            throw UnblockMiss.noStream(String(localized: "播放地址已失效（HTTP \(status)）"))
+        case .notAudio:
+            throw UnblockMiss.noStream(String(localized: "返回的不是音频文件"))
+        case .unknown:
+            return nil
+        }
+    }
+
+    private enum ProbeResult {
+        case file(header: Data, byteCount: Double?)
+        case refused(Int)
+        case notAudio
+        case unknown
+    }
+
+    private static func probe(_ url: URL, ranged: Bool) async -> ProbeResult {
         var request = URLRequest(url: url, timeoutInterval: Self.probeTimeout)
-        request.setValue("bytes=0-41", forHTTPHeaderField: "Range")
+        if ranged { request.setValue("bytes=0-41", forHTTPHeaderField: "Range") }
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         guard let (bytes, response) = try? await URLSession.shared.bytes(for: request),
-              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
-        else { return }
-        if let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased(),
-           contentType.contains("mpegurl") { throw AudioSourceProviderError.invalidResponse }
-        // Drain the first 42 bytes like Coda's probe; a body that never
-        // arrives is a failed probe, not a dead stream.
+              let http = response as? HTTPURLResponse else { return .unknown }
+        guard (200...299).contains(http.statusCode) else {
+            return (400...499).contains(http.statusCode) ? .refused(http.statusCode) : .unknown
+        }
+        let type = http.mimeType?.lowercased() ?? ""
+        if type == "text/html" || type == "application/json" { return .notAudio }
+        var header = Data()
         do {
-            var count = 0
-            for try await _ in bytes {
-                count += 1
-                if count == 42 { break }
+            for try await byte in bytes {
+                header.append(byte)
+                if header.count == 42 { break }
             }
-        } catch { return }
-        guard track.durationMS > 0, let total = Self.contentLength(http),
-              total < track.fileSizeFloor
-        else { return }
-        throw AudioSourceProviderError.invalidResponse
+        } catch { return .unknown }
+        return .file(header: header, byteCount: Self.contentLength(http).map(Double.init))
     }
 
     private static func contentLength(_ http: HTTPURLResponse) -> Int64? {
@@ -284,12 +374,13 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
         }
         return nil
     }
-}
 
-extension Track {
-    /// The smallest file size that could still be the whole track at the
-    /// minimum bitrate — anything smaller is a preview or a fragment.
-    var fileSizeFloor: Int64 {
-        Int64(Double(durationMS) / 1000 * CustomSourceLogic.minimumBitrate / 8)
+    private static func estimatedBitrate(byteCount: Double?, durationSeconds: Double) -> Double? {
+        guard let byteCount, durationSeconds > 0 else { return nil }
+        return byteCount * 8 / durationSeconds
+    }
+
+    private static func isMP4(_ header: Data) -> Bool {
+        header.count >= 8 && header.dropFirst(4).prefix(4).elementsEqual(Data("ftyp".utf8))
     }
 }

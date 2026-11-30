@@ -1362,7 +1362,8 @@ final class KugouMusicAPI {
     }
 
     func songURL(hash: String, albumAudioId: String?, albumId: String?) async throws -> String? {
-        try await resolveSongURL(hashes: [hash], albumAudioId: albumAudioId, albumId: albumId, quality: ProviderAudioQuality.current)?.url
+        var refusal: Error?
+        return try await resolveSongURL(hashes: [hash], albumAudioId: albumAudioId, albumId: albumId, quality: ProviderAudioQuality.current, refusal: &refusal)?.url
     }
 
     /// 多档 hash 指向同一文件时视为“假分档”，调用方据此决定要不要补元数据。
@@ -1388,14 +1389,23 @@ final class KugouMusicAPI {
     /// 播放地址解析入口。只用歌曲自带的 hash/元数据；hash 过期时不
     /// 自动搜歌补全（搜歌是另腿的范围，补上后可在此接回）。
     func songURLResult(song: ProviderSong, quality: ProviderAudioQuality? = nil) async throws -> SongURLResult? {
+        try await playback(song: song, quality: quality).result
+    }
+
+    /// 同 `songURLResult`，但没拿到地址时把拒绝原因也带回：
+    /// 调用方拿它说明为什么播不了，而不是只说无法播放。
+    /// 拿到地址时 refusal 为 nil —— 某档被拒、另一档给了地址不算拒绝。
+    func playback(song: ProviderSong, quality: ProviderAudioQuality? = nil) async throws -> (result: SongURLResult?, refusal: Error?) {
         let requestedQuality = quality ?? ProviderAudioQuality.current
         let hashes = Self.qualityHashCandidates(primary: song.kugouHash, qualityHashes: song.kugouQualityHashes, quality: requestedQuality)
-        guard !hashes.isEmpty else { return nil }
-        return try await resolveSongURLWithQualityFallback(hashes: hashes, albumAudioId: song.kugouAlbumAudioId, albumId: song.kugouAlbumId, quality: requestedQuality)
+        guard !hashes.isEmpty else { return (nil, KugouPlaybackError.missingHash) }
+        var refusal: Error?
+        let result = try await resolveSongURLWithQualityFallback(hashes: hashes, albumAudioId: song.kugouAlbumAudioId, albumId: song.kugouAlbumId, quality: requestedQuality, refusal: &refusal)
+        return (result, result == nil ? refusal : nil)
     }
 
     /// 从请求音质往下逐档试，拿到不低于当前档的就停；否则留最好的一档。
-    private func resolveSongURLWithQualityFallback(hashes: [String], albumAudioId: String?, albumId: String?, quality: ProviderAudioQuality) async throws -> SongURLResult? {
+    private func resolveSongURLWithQualityFallback(hashes: [String], albumAudioId: String?, albumId: String?, quality: ProviderAudioQuality, refusal: inout Error?) async throws -> SongURLResult? {
         let ranks = ProviderAudioQuality.allCases
         let requestedRank = ranks.firstIndex(of: quality) ?? 0
         let candidates: [ProviderAudioQuality] = [.hires, .lossless, .exhigh, .standard].filter {
@@ -1403,7 +1413,7 @@ final class KugouMusicAPI {
         }
         var best: SongURLResult?
         for candidate in candidates {
-            guard let result = try await resolveSongURL(hashes: hashes, albumAudioId: albumAudioId, albumId: albumId, quality: candidate) else { continue }
+            guard let result = try await resolveSongURL(hashes: hashes, albumAudioId: albumAudioId, albumId: albumId, quality: candidate, refusal: &refusal) else { continue }
             let rank = result.quality.flatMap { ranks.firstIndex(of: $0) } ?? -1
             let previous = best?.quality.flatMap { ranks.firstIndex(of: $0) } ?? -1
             if best == nil || rank > previous { best = result }
@@ -1414,7 +1424,8 @@ final class KugouMusicAPI {
 
     /// 三条取地址通道依次试：上游 v5/url → 旧 tracker v2 → 网页播放接口。
     /// 部分账号在移动端 tracker 返回 20006 时，网页接口仍能返回授权地址。
-    private func resolveSongURL(hashes: [String], albumAudioId: String?, albumId: String?, quality: ProviderAudioQuality) async throws -> SongURLResult? {
+    /// 每条通道的拒绝原因都记进 refusal（第一次为准），取消异常继续上抛。
+    private func resolveSongURL(hashes: [String], albumAudioId: String?, albumId: String?, quality: ProviderAudioQuality, refusal: inout Error?) async throws -> SongURLResult? {
         let auth = KugouMusicAuth.shared
         let vipTypes = Self.vipTypeCandidates(auth.vipType)
         let ranks = ProviderAudioQuality.allCases
@@ -1427,25 +1438,41 @@ final class KugouMusicAPI {
             return rank >= requestedRank
         }
         for hash in hashes {
-            if let latest = try? await upstreamSongURLOnce(
-                hash: hash,
-                albumAudioId: albumAudioId,
-                albumId: albumId,
-                quality: quality
-            ), let url = latest.url, !url.isEmpty {
-                if consider(SongURLResult(url: url, quality: latest.quality, title: latest.title)) { return best }
+            try Task.checkCancellation()
+            do {
+                let latest = try await upstreamSongURLOnce(
+                    hash: hash,
+                    albumAudioId: albumAudioId,
+                    albumId: albumId,
+                    quality: quality,
+                    refusal: &refusal
+                )
+                if let url = latest.url, !url.isEmpty {
+                    if consider(SongURLResult(url: url, quality: latest.quality, title: latest.title)) { return best }
+                }
+            } catch {
+                if error is CancellationError { throw error }
+                if refusal == nil { refusal = error }
             }
             for vipType in vipTypes {
-                guard let result = try? await songURLOnce(hash: hash, albumAudioId: albumAudioId, albumId: albumId, vipType: vipType) else {
-                    continue
-                }
-                if let url = result.url, !url.isEmpty {
-                    if consider(SongURLResult(url: url, quality: result.quality)) { return best }
+                do {
+                    let result = try await songURLOnce(hash: hash, albumAudioId: albumAudioId, albumId: albumId, vipType: vipType)
+                    if let url = result.url, !url.isEmpty {
+                        if consider(SongURLResult(url: url, quality: result.quality)) { return best }
+                    }
+                } catch {
+                    if error is CancellationError { throw error }
+                    if refusal == nil { refusal = error }
                 }
             }
-            guard let web = try? await songURLWebOnce(hash: hash, albumAudioId: albumAudioId, albumId: albumId) else { continue }
-            if let url = web.url, !url.isEmpty {
-                if consider(SongURLResult(url: url, quality: web.quality)) { return best }
+            do {
+                let web = try await songURLWebOnce(hash: hash, albumAudioId: albumAudioId, albumId: albumId)
+                if let url = web.url, !url.isEmpty {
+                    if consider(SongURLResult(url: url, quality: web.quality)) { return best }
+                }
+            } catch {
+                if error is CancellationError { throw error }
+                if refusal == nil { refusal = error }
             }
         }
         return best
@@ -1509,12 +1536,15 @@ final class KugouMusicAPI {
 
     /// 上游 v5/url 取地址：不依赖网页播放地址。已登录用 3116 概念版
     /// 身份（token 就是它签发的，标准版请求会回 20018），未登录用 1005。
+    /// 有响应但没地址时按响应 JSON 分类，记进 refusal（第一次为准）；
+    /// 请求抛错也记进 refusal；取消异常继续上抛。
     private func upstreamSongURLOnce(
         hash: String,
         albumAudioId: String?,
         albumId: String?,
-        quality requestedQuality: ProviderAudioQuality
-    ) async throws -> (url: String?, status: Int, code: Int, quality: ProviderAudioQuality?, title: String?) {
+        quality requestedQuality: ProviderAudioQuality,
+        refusal: inout Error?
+    ) async throws -> (url: String?, quality: ProviderAudioQuality?, title: String?) {
         let credentials: [String: String]
         if let playbackCredentials { credentials = playbackCredentials }
         else {
@@ -1522,25 +1552,32 @@ final class KugouMusicAPI {
             auth.prepareDevice()
             credentials = auth.exportedCredentials
         }
-        let profiles = credentials["token"]?.isEmpty == false ? ["3116", "1005"] : ["1005"]
-        var fallback: (url: String?, status: Int, code: Int, quality: ProviderAudioQuality?, title: String?)?
+        let signedIn = credentials["token"]?.isEmpty == false
+        let profiles = signedIn ? ["3116", "1005"] : ["1005"]
+        var fallback: (url: String?, quality: ProviderAudioQuality?, title: String?)?
         let ranks = ProviderAudioQuality.allCases
-        var lastStatus = 0
-        var lastCode = 0
         for profile in profiles {
             try Task.checkCancellation()
             let params = Self.playbackParameters(hash: hash, albumAudioId: albumAudioId, albumId: albumId,
                 quality: requestedQuality, credentials: credentials, timestamp: Int(Date().timeIntervalSince1970), clientAppID: profile)
-            guard let response = try? await request(
-                "/v5/url", baseURL: gateway, method: "GET", params: params, body: nil,
-                headers: ["x-router": "trackercdn.kugou.com", "User-Agent": androidUA,
-                          "mid": params["mid"] ?? "-", "dfid": params["dfid"] ?? "-",
-                          "clienttime": params["clienttime"] ?? "", "kg-rc": "1", "kg-thash": "5d816a0"]
-            ) else { continue }
-            lastStatus = Self.deepInt(response.json, names: ["status", "result"])
-            lastCode = Self.deepInt(response.json, names: ["error_code", "errcode", "code"])
+            let response: RawResponse
+            do {
+                response = try await request(
+                    "/v5/url", baseURL: gateway, method: "GET", params: params, body: nil,
+                    headers: ["x-router": "trackercdn.kugou.com", "User-Agent": androidUA,
+                              "mid": params["mid"] ?? "-", "dfid": params["dfid"] ?? "-",
+                              "clienttime": params["clienttime"] ?? "", "kg-rc": "1", "kg-thash": "5d816a0"]
+                )
+            } catch {
+                if error is CancellationError { throw error }
+                if refusal == nil { refusal = error }
+                continue
+            }
             let raw = Self.playbackURL(in: response.json)
-            guard !raw.isEmpty else { continue }
+            guard !raw.isEmpty else {
+                if refusal == nil { refusal = KugouPlaybackError.from(response.json, signedIn: signedIn) }
+                continue
+            }
             let file = response.json["data"] as? [String: Any] ?? response.json
             let rawRate = Self.double(file["bitRate"] ?? file["bitrate"] ?? file["bit_rate"])
             let direct = AudioQualityCheck.bitrateBPS(rawRate)
@@ -1548,13 +1585,13 @@ final class KugouMusicAPI {
             let served = await verifiedPlaybackQuality(url: raw, reported: reported, bitrate: direct,
                                                        probeUnknown: [.lossless, .hires].contains(requestedQuality))
             // HAo 的 AudioQualityOption 没有 unifiedTitle，标题暂不回填。
-            let candidate = (url: Optional(raw), status: lastStatus, code: lastCode, quality: served, title: nil as String?)
+            let candidate = (url: Optional(raw), quality: served, title: nil as String?)
             let rank = served.flatMap { ranks.firstIndex(of: $0) } ?? -1
             if rank >= (ranks.firstIndex(of: requestedQuality) ?? 0) { return candidate }
             let previousRank = fallback?.quality.flatMap { ranks.firstIndex(of: $0) } ?? -1
             if fallback == nil || rank > previousRank { fallback = candidate }
         }
-        return fallback ?? (nil, lastStatus, lastCode, nil, nil)
+        return fallback ?? (nil, nil, nil)
     }
 
     /// v5/url 的请求参数。概念版与标准版用不同的 key 盐与签名盐。
