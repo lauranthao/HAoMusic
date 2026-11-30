@@ -32,7 +32,9 @@ struct ResolvedAudioSource: Sendable {
     /// The tier the probe actually measured on the served stream (`nil`
     /// when the probe could not tell). The player uses this to mark a
     /// downgrade instead of the tier that was asked for.
-    let servedQuality: AudioQuality? = nil
+    /// `var`, not `let`: a `let` with a default is not a memberwise-init
+    /// parameter, and both call sites pass this in (primary #99).
+    var servedQuality: AudioQuality? = nil
 }
 
 protocol AudioSourceProvider {
