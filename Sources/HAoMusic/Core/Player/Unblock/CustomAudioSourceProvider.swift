@@ -166,6 +166,158 @@ struct CustomAudioSourceProvider: AudioSourceProvider {
         return nil
     }
 
+    // MARK: - Latency check
+
+    /// The fixed song every latency check asks for: 《海阔天空》 by
+    /// Beyond, 5:26. The NetEase and KuWo ids are known, so those two
+    /// platforms are asked directly; QQ and KuGou are searched by name.
+    private static let latencyName = "海阔天空"
+    private static let latencyArtist = "Beyond"
+    private static let latencyAlbum = "海阔天空"
+    private static let latencyDurationMS = 326_000
+    private static let latencyNeteaseID = 347_230
+    private static let latencyKuwoID = "5886682"
+    private static let latencyKeyword = "海阔天空 Beyond"
+
+    /// Times one script, in milliseconds: from asking it for a 128k
+    /// address for the fixed song until the first audio bytes arrive.
+    /// Each declared platform is tried once, in searchable order; the
+    /// first platform that answers wins. A platform that fails only
+    /// keeps the first platform's error, and a server that times out
+    /// ends the run — it will not answer on another platform either.
+    func measureLatency(runtime: LXScriptRuntime, capabilities: LXScriptRuntime.Capabilities) async throws -> Int {
+        let platforms = CustomSourceLogic.searchablePlatforms.filter { capabilities[$0] != nil }
+        guard !platforms.isEmpty else {
+            throw UnblockMiss.noStream(String(localized: "脚本不支持可匹配的平台"))
+        }
+        var firstError: Error?
+        for platform in platforms {
+            do {
+                // Finding the song is this app's own request, so it is
+                // not timed: the clock starts only when asking the
+                // script for the address.
+                guard let info = try await Self.latencyInfo(platform: platform) else { continue }
+                let start = ContinuousClock.now
+                let address = try await runtime.musicURL(platform: platform, quality: "128k", musicInfo: info)
+                guard let url = LXScriptRuntime.url(address),
+                      ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil
+                else { throw UnblockMiss.noStream(String(localized: "返回的播放地址无效")) }
+                // The total covers the audio server too: some scripts
+                // never make a request of their own, they just build
+                // the address, so address time and first-byte time are
+                // not shown separately.
+                try await Self.firstAudioBytes(url)
+                let elapsed = ContinuousClock.now - start
+                let milliseconds = Int(elapsed.components.seconds * 1_000
+                    + elapsed.components.attoseconds / 1_000_000_000_000_000)
+                return max(1, milliseconds)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if firstError == nil { firstError = error }
+                if case LXScriptRuntime.RuntimeError.requestTimedOut = error { break }
+            }
+        }
+        if let firstError { throw firstError }
+        throw UnblockMiss.noMatch
+    }
+
+    /// The fixed song's `musicInfo` for one platform, or `nil` when the
+    /// song cannot be found there. NetEase and KuWo use their known ids;
+    /// QQ and KuGou search by name, the same search the unlock path uses.
+    private static func latencyInfo(platform: String) async throws -> [String: Any]? {
+        var info: [String: Any] = [
+            "name": latencyName,
+            "singer": latencyArtist,
+            "albumName": latencyAlbum,
+            "interval": Self.interval(latencyDurationMS),
+            "source": platform,
+            "img": "",
+            "albumId": "",
+            "types": [] as [Any],
+            "_types": [:] as [String: Any],
+            "typeUrl": [:] as [String: Any],
+        ]
+        switch platform {
+        case "wy":
+            info["songmid"] = String(latencyNeteaseID)
+        case "kw":
+            info["songmid"] = latencyKuwoID
+        case "tx":
+            guard let found = try await Self.searchLatencyQQMatch() else { return nil }
+            info["songmid"] = found.mid
+            info["strMediaMid"] = found.mediaMid ?? found.mid
+            info["songId"] = found.songID
+            if let mediaMid = found.mediaMid { info["media_mid"] = mediaMid }
+        case "kg":
+            guard let found = try await Self.searchLatencyKugouMatch() else { return nil }
+            let upperHash = found.hash.uppercased()
+            let audioID = found.albumID.isEmpty ? nil : found.albumID
+            info["hash"] = upperHash
+            info["songmid"] = audioID ?? upperHash
+            info["albumAudioId"] = audioID ?? ""
+            info["album_id"] = audioID ?? ""
+        default:
+            return nil
+        }
+        return info
+    }
+
+    /// Whether a search hit is the fixed song: same title and artist,
+    /// length within 5 seconds of the recording.
+    private static func isLatencyMatch(title: String, artist: String, durationMS: Int) -> Bool {
+        title == latencyName
+            && artist.lowercased().contains(latencyArtist.lowercased())
+            && abs(durationMS - latencyDurationMS) <= 5_000
+    }
+
+    private static func searchLatencyQQMatch() async throws -> (mid: String, mediaMid: String?, songID: Int)? {
+        let found = try await QQMusicAPI.shared.searchSongs(keyword: latencyKeyword, limit: 10)
+        guard let match = found.first(where: {
+            guard let mid = $0.qqMid, !mid.isEmpty else { return false }
+            return Self.isLatencyMatch(title: $0.name, artist: $0.artists, durationMS: Int($0.duration * 1000))
+        }), let mid = match.qqMid, !mid.isEmpty else { return nil }
+        await UnblockMatchCache.shared.store(.qq(mid: mid, mediaMid: match.qqMediaMid), for: .custom, trackID: latencyNeteaseID)
+        return (mid, match.qqMediaMid, match.id)
+    }
+
+    private static func searchLatencyKugouMatch() async throws -> (hash: String, albumID: String)? {
+        let found = try await KugouMusicAPI.shared.searchSongs(keyword: latencyKeyword, limit: 10)
+        guard let match = found.first(where: {
+            guard let hash = $0.kugouHash, !hash.isEmpty else { return false }
+            return Self.isLatencyMatch(title: $0.name, artist: $0.artists, durationMS: Int($0.duration * 1000))
+        }), let hash = match.kugouHash, !hash.isEmpty else { return nil }
+        let albumID = match.kugouAlbumAudioId ?? ""
+        await UnblockMatchCache.shared.store(.kugou(hash: hash, albumID: albumID), for: .custom, trackID: latencyNeteaseID)
+        return (hash, albumID)
+    }
+
+    /// Reads the first bytes of an address and throws when it is not a
+    /// full stream: refused, not audio, only a preview, or a server that
+    /// stays silent. Reuses the unlock probe, with the same verdicts —
+    /// a probe that cannot connect leaves the verdict to this throw
+    /// instead of the player's leniency.
+    private static func firstAudioBytes(_ url: URL) async throws {
+        var probe = await Self.probe(url, ranged: true)
+        // Some servers refuse a range but serve the file.
+        if case .refused = probe { probe = await Self.probe(url, ranged: false) }
+        switch probe {
+        case .file(let header, let byteCount):
+            let bitrate = Self.estimatedBitrate(byteCount: byteCount, durationSeconds: Double(latencyDurationMS) / 1000)
+            // AAC in MP4 sounds full at rates where an MP3 could only be a preview.
+            let minimum = Self.isMP4(header) ? CustomSourceLogic.minimumBitrate / 2 : CustomSourceLogic.minimumBitrate
+            if let bitrate, bitrate < minimum {
+                throw UnblockMiss.noStream(String(localized: "仅提供试听片段"))
+            }
+        case .refused(let status):
+            throw UnblockMiss.noStream(String(localized: "播放地址已失效（HTTP \(status)）"))
+        case .notAudio:
+            throw UnblockMiss.noStream(String(localized: "返回的不是音频文件"))
+        case .unknown:
+            throw UnblockMiss.noStream(String(localized: "音频服务器没有返回数据"))
+        }
+    }
+
     /// The track's own platform: QQ when it carries a QQ mid, KuGou when
     /// it carries a KuGou hash, NetEase when it is a NetEase track (a
     /// positive id). A Bodian track's own platform is KuWo (`"kw"`): its

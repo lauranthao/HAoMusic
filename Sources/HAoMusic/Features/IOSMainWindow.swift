@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 #if os(iOS)
 public struct IOSMainWindow: View {
@@ -60,6 +63,7 @@ public struct IOSMainWindow: View {
             .environment(\.presentSettingsSheet, { showSettings = true })
             .environment(\.openDestination, openDestination)
             .modifier(PlaybackLifecycle())
+            .modifier(ScreenAwake(enabled: settings.keepNowPlayingAwake && player.showNowPlaying))
             .task {
                 wallpaperLoader.refresh()
                 await DownloadManager.shared.start()
@@ -414,6 +418,30 @@ extension IOSMainWindow {
 
 private enum NowPlayingTransitionID {
     static let surface = "now-playing-surface"
+}
+
+/// Keeps the screen awake while the now-playing page is open, when the
+/// switch is on. The idle-timer flag is app-wide, so it is applied on
+/// appear, cleared on disappear, and re-applied whenever the switch, the
+/// page, or the foreground state changes — returning to the foreground
+/// re-asserts it in case anything else moved the flag meanwhile.
+private struct ScreenAwake: ViewModifier {
+    let enabled: Bool
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { apply(enabled) }
+            .onDisappear { apply(false) }
+            .onChange(of: enabled) { apply($0) }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { apply(enabled) }
+            }
+    }
+
+    private func apply(_ awake: Bool) {
+        UIApplication.shared.isIdleTimerDisabled = awake
+    }
 }
 
 /// Login requested from the player must be presented by the player itself:

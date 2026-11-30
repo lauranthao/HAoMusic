@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct SyncSettingsSection: View {
     @ObservedObject private var sync = SyncService.shared
-    @State private var showDirectoryPicker = false
+    @StateObject private var filePicker = FilePicker()
     @State private var connectionError: String?
     @State private var passphraseMode: LoginPassphraseMode?
 
@@ -18,7 +18,11 @@ struct SyncSettingsSection: View {
                         Task {
                             connectionError = nil
                             if enabled {
-                                do { showDirectoryPicker = try await !sync.enable() }
+                                do {
+                                    if try await !sync.enable() {
+                                        pickSyncDirectory()
+                                    }
+                                }
                                 catch is CancellationError { return }
                                 catch { connectionError = error.localizedDescription }
                             } else { await sync.disable() }
@@ -46,7 +50,7 @@ struct SyncSettingsSection: View {
             }
             if !sync.connected, sync.enabled || errorMessage != nil {
                 Button("重新连接") {
-                    showDirectoryPicker = true
+                    pickSyncDirectory()
                 }
                 #if os(macOS)
                 .controlSize(.small)
@@ -69,15 +73,26 @@ struct SyncSettingsSection: View {
                 } catch { connectionError = error.localizedDescription }
             }
         }
-        .fileImporter(isPresented: $showDirectoryPicker, allowedContentTypes: [.folder]) { result in
+        // The picker host sits on the section because this file cannot
+        // reach the Settings Form above it. On iOS the host is a
+        // pass-through — the picker is presented imperatively — so a
+        // settings re-render cannot dismiss it; on macOS it hosts the
+        // file importer in the same place the old one sat.
+        .filePickerHost(filePicker)
+    }
+
+    /// Asks the user to pick the iCloud sync folder. The folder is not
+    /// copied: the sync reads it in place. A cancelled pick is silent —
+    /// the completion is never called — anything else reports its error.
+    private func pickSyncDirectory() {
+        filePicker.present(contentTypes: [.folder], asCopy: false, allowsMultipleSelection: false) { result in
             switch result {
-            case .success(let directory):
+            case .success(let urls):
+                guard let directory = urls.first else { return }
                 connectionError = nil
                 Task { await sync.connect(to: directory) }
             case .failure(let error):
-                if (error as? CocoaError)?.code != .userCancelled {
-                    connectionError = error.localizedDescription
-                }
+                connectionError = error.localizedDescription
             }
         }
     }

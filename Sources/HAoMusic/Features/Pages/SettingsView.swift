@@ -133,6 +133,18 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settingsAudioSourcesButton")
             }
+            #if os(iOS)
+            Section("杂项") {
+                Toggle("播放页常亮", isOn: $settings.keepNowPlayingAwake)
+                Text("停留在播放页时屏幕不会自动锁定")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("允许与其他应用同时播放", isOn: $settings.mixWithOtherApps)
+                Text("锁屏、控制中心与车载将不显示播放的歌曲")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
+            }
+            #endif
             #if os(macOS)
 
             AutoMixSettingsSection()

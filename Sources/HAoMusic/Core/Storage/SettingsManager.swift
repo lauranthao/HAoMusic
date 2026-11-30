@@ -153,6 +153,8 @@ final class SettingsManager: ObservableObject {
         #if os(iOS)
         static let soundEffectPreset = "settings.soundEffectPreset"
         static let customEqualizerGains = "settings.customEqualizerGains"
+        static let mixWithOtherApps = "settings.mixWithOtherApps"
+        static let keepNowPlayingAwake = "settings.keepNowPlayingAwake"
         #endif
     }
 
@@ -378,6 +380,18 @@ final class SettingsManager: ObservableObject {
     }
 
     #if os(iOS)
+    /// Play alongside other apps' audio instead of taking over the output.
+    /// Off keeps the long-form session: this app owns playback, and the lock
+    /// screen, Control Center and CarPlay show the song.
+    @Published var mixWithOtherApps: Bool {
+        didSet { UserDefaults.standard.set(mixWithOtherApps, forKey: Keys.mixWithOtherApps) }
+    }
+
+    /// Keep the screen awake while the now-playing page is open.
+    @Published var keepNowPlayingAwake: Bool {
+        didSet { UserDefaults.standard.set(keepNowPlayingAwake, forKey: Keys.keepNowPlayingAwake) }
+    }
+
     @Published var soundEffectPreset: SoundEffectPreset {
         didSet {
             UserDefaults.standard.set(soundEffectPreset.rawValue, forKey: Keys.soundEffectPreset)
@@ -492,6 +506,8 @@ final class SettingsManager: ObservableObject {
         wallpaperEnabled = defaults.object(forKey: Keys.wallpaperEnabled) as? Bool ?? false
         wallpaperCurrent = defaults.string(forKey: Keys.wallpaperCurrent) ?? ""
         #if os(iOS)
+        mixWithOtherApps = defaults.bool(forKey: Keys.mixWithOtherApps)
+        keepNowPlayingAwake = defaults.bool(forKey: Keys.keepNowPlayingAwake)
         soundEffectPreset = SoundEffectPreferences.preset(
             from: defaults, key: Keys.soundEffectPreset)
         customEqualizerGains = SoundEffectPreferences.customConfiguration(

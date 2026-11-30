@@ -74,10 +74,38 @@ private struct KaraokeLineContent {
     private var words: [LyricWord] = []
     private var style: RubyAttributedString.Style?
     private var lastQuantizedAlphas: [Int] = []
+    /// The inputs the live style was built from. SwiftUI re-evaluates the
+    /// host on every state change above it and calls `update` with the same
+    /// values; rebuilding the style and clearing the wipe's dedup state on
+    /// each of those calls would throw away the 1/64-step check and force a
+    /// full redraw of a line that has not moved. Only a real input change
+    /// rebuilds.
+    private var lastLine: LyricLine?
+    private var lastWords: [LyricWord] = []
+    private var lastSize: CGFloat = 0
+    private var lastWeight: PlatformFont.Weight?
+    private var lastColor: PlatformColor?
+    private var lastAlignment: NSTextAlignment = .left
+    private var lastRounded = false
 
+    /// Rebuilds the style when any input moved; returns whether it did.
+    @discardableResult
     mutating func update(line: LyricLine, words: [LyricWord], size: CGFloat,
                          weight: Font.Weight, color: PlatformColor,
-                         alignment: NSTextAlignment, rounded: Bool) {
+                         alignment: NSTextAlignment, rounded: Bool) -> Bool {
+        let platformWeight = weight.platform
+        guard line != lastLine || words != lastWords || size != lastSize
+                || lastWeight.map({ $0 != platformWeight }) ?? true
+                || lastColor.map({ $0 != color }) ?? true
+                || alignment != lastAlignment || rounded != lastRounded
+        else { return false }
+        lastLine = line
+        lastWords = words
+        lastSize = size
+        lastWeight = platformWeight
+        lastColor = color
+        lastAlignment = alignment
+        lastRounded = rounded
         self.line = line
         self.words = words
         lastQuantizedAlphas = []
@@ -90,6 +118,7 @@ private struct KaraokeLineContent {
             alignment: alignment,
             rounded: rounded
         )
+        return true
     }
 
     func attributed(at time: TimeInterval) -> NSAttributedString? {
@@ -133,12 +162,11 @@ private struct KaraokeLineContent {
 
 #if os(macOS)
 /// The host for a karaoke line: draws the line, and runs a display link that
-/// redraws it at up to 30 fps while the wipe is advancing.
+/// redraws it at up to 60 fps while the wipe is advancing.
 final class KaraokeLineView: NSView {
     private var content = KaraokeLineContent()
     private var playing = false
     private var displayLink: CADisplayLink?
-    private var lastDraw: CFTimeInterval = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -150,10 +178,11 @@ final class KaraokeLineView: NSView {
     func update(line: LyricLine, words: [LyricWord], size: CGFloat,
                 weight: Font.Weight, color: Color, alignment: NSTextAlignment,
                 rounded: Bool, playing: Bool) {
-        content.update(line: line, words: words, size: size, weight: weight,
+        let changed = content.update(line: line, words: words, size: size, weight: weight,
                        color: PlatformColor(color), alignment: alignment,
                        rounded: rounded)
-        if playing != self.playing {
+        let playingChanged = playing != self.playing
+        if playingChanged {
             self.playing = playing
             if playing {
                 startDisplayLink()
@@ -161,7 +190,9 @@ final class KaraokeLineView: NSView {
                 stopDisplayLink()
             }
         }
-        needsDisplay = true
+        if changed || playingChanged {
+            needsDisplay = true
+        }
     }
 
     static func fittedSize(line: LyricLine, size: CGFloat, weight: Font.Weight,
@@ -191,8 +222,16 @@ final class KaraokeLineView: NSView {
 
     private func startDisplayLink() {
         guard displayLink == nil else { return }
-        lastDraw = 0
-        let link = displayLink(target: self, selector: #selector(step(_:)))
+        // The wipe used to be capped at 30 fps with a hand-rolled 1/30
+        // throttle. The throttle is a second pacer on top of the display
+        // link: a callback that arrives slightly early gets dropped, and
+        // the wipe runs at half rate. Let the link set the pace at up to
+        // 60 fps; the 1/64-step check still skips frames whose opacities
+        // have not moved.
+        let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        if #available(macOS 14.0, *) {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        }
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -203,29 +242,27 @@ final class KaraokeLineView: NSView {
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        let now = CACurrentMediaTime()
-        // The wipe fades each character over a good fraction of a second;
-        // 30 fps is indistinguishable, and frames whose opacities have not
-        // moved are skipped outright.
-        guard now - lastDraw >= 1.0 / 30 else { return }
         guard content.wipeHasMoved(at: PlayerService.shared.livePlaybackTime) else { return }
-        lastDraw = now
         needsDisplay = true
     }
 }
 #else
 /// The host for a karaoke line: draws the line, and runs a display link that
-/// redraws it at up to 30 fps while the wipe is advancing.
+/// redraws it at up to 60 fps while the wipe is advancing.
 final class KaraokeLineView: UIView {
     private var content = KaraokeLineContent()
     private var playing = false
     private var displayLink: CADisplayLink?
-    private var lastDraw: CFTimeInterval = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        contentMode = .redraw
+        // The wipe redraws itself through the display link; the view only
+        // needs a fresh draw when its size actually changes (see
+        // `layoutSubviews`). `.redraw` redrew on every bounds change,
+        // including the ones the size animation drives each frame.
+        contentMode = .topLeft
+        contentScaleFactor = max(2, traitCollection.displayScale)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -233,10 +270,11 @@ final class KaraokeLineView: UIView {
     func update(line: LyricLine, words: [LyricWord], size: CGFloat,
                 weight: Font.Weight, color: Color, alignment: NSTextAlignment,
                 rounded: Bool, playing: Bool) {
-        content.update(line: line, words: words, size: size, weight: weight,
+        let changed = content.update(line: line, words: words, size: size, weight: weight,
                        color: PlatformColor(color), alignment: alignment,
                        rounded: rounded)
-        if playing != self.playing {
+        let playingChanged = playing != self.playing
+        if playingChanged {
             self.playing = playing
             if playing {
                 startDisplayLink()
@@ -244,7 +282,9 @@ final class KaraokeLineView: UIView {
                 stopDisplayLink()
             }
         }
-        setNeedsDisplay()
+        if changed || playingChanged {
+            setNeedsDisplay()
+        }
     }
 
     static func fittedSize(line: LyricLine, size: CGFloat, weight: Font.Weight,
@@ -265,6 +305,24 @@ final class KaraokeLineView: UIView {
         }
     }
 
+    /// The size this view last drew at. With `contentMode = .topLeft` the
+    /// system no longer redraws on bounds changes, so the view redraws
+    /// itself — but only when the size actually moved, not on every layout
+    /// pass the highlight animation triggers.
+    private var drawnSize: CGSize = .zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != drawnSize else { return }
+        drawnSize = bounds.size
+        setNeedsDisplay()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        contentScaleFactor = max(2, traitCollection.displayScale)
+    }
+
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext(),
               let attributed = content.attributed(at: PlayerService.shared.livePlaybackTime)
@@ -280,8 +338,14 @@ final class KaraokeLineView: UIView {
 
     private func startDisplayLink() {
         guard displayLink == nil else { return }
-        lastDraw = 0
+        // The wipe used to be capped at 30 fps with a hand-rolled 1/30
+        // throttle. The throttle is a second pacer on top of the display
+        // link: a callback that arrives slightly early gets dropped, and
+        // the wipe runs at half rate. Let the link set the pace at up to
+        // 60 fps; the 1/64-step check still skips frames whose opacities
+        // have not moved.
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -292,10 +356,7 @@ final class KaraokeLineView: UIView {
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        let now = CACurrentMediaTime()
-        guard now - lastDraw >= 1.0 / 30 else { return }
         guard content.wipeHasMoved(at: PlayerService.shared.livePlaybackTime) else { return }
-        lastDraw = now
         setNeedsDisplay()
     }
 }

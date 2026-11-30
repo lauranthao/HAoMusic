@@ -129,6 +129,9 @@ final class PlayerService: ObservableObject {
     @Published private(set) var isTrial = false
     let clock = PlaybackClock()
     let lyricsCursor = LyricsCursor()
+    /// Playback time of the last lyric-cursor evaluation; see
+    /// `updateLyricsCursor`.
+    private var lastLyricsCursorTime: TimeInterval = 0
     let sleepTimer = SleepTimer()
     /// Passthrough to the clock so existing `progress` reads/writes keep working.
     var progress: TimeInterval {
@@ -173,6 +176,10 @@ final class PlayerService: ObservableObject {
     // MARK: - Engine
 
     private let engine = AVPlayer()
+    /// Startup copy of the mix-with-others switch; the live session is only
+    /// reconfigured when the switch moves away from this value.
+    private var sessionMixesWithOthers = SettingsManager.shared.mixWithOtherApps
+    private var mixSettingObservation: AnyCancellable?
     private var lastPlaybackCheckpoint = ContinuousClock.now
 
     /// Live playback position straight from the player, for smooth per-frame
@@ -259,11 +266,19 @@ final class PlayerService: ObservableObject {
 
         #if os(iOS)
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
+            try setSessionCategory(mixing: sessionMixesWithOthers)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             print("Failed to activate audio session: \(error)")
         }
+
+        // The mix switch takes effect immediately, without restarting playback.
+        mixSettingObservation = SettingsManager.shared.$mixWithOtherApps
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.applyMixSetting() }
+            }
 
         // Resume after interruptions (phone calls, WeChat voice messages, …).
         NotificationCenter.default.addObserver(
@@ -342,6 +357,42 @@ final class PlayerService: ObservableObject {
 
     #if os(iOS)
     private var wasPlayingBeforeInterruption = false
+
+    /// The one place the audio session category is set. Mixing needs the
+    /// default policy: `.longFormAudio` and `.mixWithOthers` cannot coexist,
+    /// so switching to mixing drops the policy back to `.default`; switching
+    /// off restores the long-form session this app started with.
+    private func setSessionCategory(mixing: Bool) throws {
+        try AVAudioSession.sharedInstance().setCategory(
+            .playback, mode: .default,
+            policy: mixing ? .default : .longFormAudio,
+            options: mixing ? .mixWithOthers : [])
+    }
+
+    /// Applies a change of the mix switch to the live session. Changing the
+    /// policy can re-route the output, so a playing engine is stopped first
+    /// and restarted afterwards; a failed switch writes the toggle back to
+    /// the value the session still has, so the UI snaps back by itself.
+    private func applyMixSetting() {
+        let mixing = SettingsManager.shared.mixWithOtherApps
+        guard mixing != sessionMixesWithOthers else { return }
+        let wasPlaying = isPlaying
+        if wasPlaying { engine.pause() }
+        do {
+            try setSessionCategory(mixing: mixing)
+            sessionMixesWithOthers = mixing
+        } catch {
+            SettingsManager.shared.mixWithOtherApps = sessionMixesWithOthers
+            ToastCenter.shared.show("无法切换播放方式，请稍后重试")
+            if wasPlaying { engine.play() }
+            return
+        }
+        if wasPlaying {
+            engine.play()
+            isPlaying = true
+            NowPlayingManager.shared.updateElapsed(progress, rate: 1)
+        }
+    }
 
     private func handleAudioInterruption(_ note: Notification) {
         guard let typeValue = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -462,8 +513,22 @@ final class PlayerService: ObservableObject {
 
     /// Recomputes the current lyric line, publishing only on a change.
     /// The lead makes a line light up just before it is sung.
+    ///
+    /// The periodic observer's time jitters by a few tens of milliseconds,
+    /// and a line boundary crossed on jitter alone used to flip the
+    /// highlight back and forth. A one-line step backwards is therefore held
+    /// unless the clock itself jumped backwards with it — a real seek — or
+    /// the jump spans more than one line. This is a hold, not a re-anchored
+    /// clock: there is no slew here, and a backwards seek smaller than the
+    /// threshold only shows the earlier line once playback crosses back
+    /// into it.
     private func updateLyricsCursor(at seconds: TimeInterval) {
         let index = lyrics?.activeIndex(at: seconds + 0.2)
+        defer { lastLyricsCursorTime = seconds }
+        if let index, let current = lyricsCursor.activeIndex, index == current - 1,
+           seconds > lastLyricsCursorTime - 0.5 {
+            return
+        }
         if index != lyricsCursor.activeIndex {
             lyricsCursor.activeIndex = index
         }
@@ -807,6 +872,7 @@ final class PlayerService: ObservableObject {
         lyrics = nil
         isPlaying = true
         lyricsCursor.activeIndex = nil
+        lastLyricsCursorTime = 0
         // Before the URL is even resolved: holds the bars still rather than
         // letting them fall back to the decorative animation for the moment it
         // takes to find out whether this source can be tapped.

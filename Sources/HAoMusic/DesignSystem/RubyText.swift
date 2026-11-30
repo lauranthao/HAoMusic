@@ -89,7 +89,9 @@ enum RubyAttributedString {
         var location = 0
         for (index, character) in text.enumerated() {
             let length = (String(character) as NSString).length
-            if index < alphas.count {
+            // A fully lit character already wears the base colour; stamping
+            // the same colour on it again only splits the run.
+            if index < alphas.count, alphas[index] < 1 {
                 piece.addAttribute(.foregroundColor, value: color.faded(to: alphas[index]),
                                    range: NSRange(location: location, length: length))
             }
@@ -190,7 +192,11 @@ struct RubyText: View, Animatable {
     /// was given are never out of step.
     var animatableData: CGFloat {
         get { size }
-        set { size = newValue }
+        // Whole-point sizes only: the highlight animation interpolates the
+        // size every frame, and a fractional size re-lays the Core Text line
+        // out on every one of those frames. Stepping in whole points keeps
+        // the layout still between steps.
+        set { size = newValue.rounded() }
     }
 
     var body: some View {
@@ -239,18 +245,54 @@ private struct RubyTextLayout: Layout {
         box = AttributedBox(attributed)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+    /// One layout pass asks for the same width more than once; the
+    /// framesetter answer for a width is the same every time, so keep it.
+    /// The string is part of the check: a new line, or a new size mid
+    /// animation, builds a new string, and a width measured for the old
+    /// one must not survive.
+    struct Cache {
+        var string: NSAttributedString?
+        var sizes: [CGFloat: CGSize] = [:]
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        if let cached = cache.string, !cached.isEqual(to: box.string) {
+            cache.string = nil
+            cache.sizes.removeAll()
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        // `updateCache` is not guaranteed to run before every pass, so the
+        // string check lives here too: a stale width for a new string is a
+        // wrong height, not just a missed saving.
+        if let cached = cache.string, !cached.isEqual(to: box.string) {
+            cache.string = nil
+            cache.sizes.removeAll()
+        }
+        let widthKey = proposal.width ?? .greatestFiniteMagnitude
+        if let cached = cache.sizes[widthKey] {
+            return cached
+        }
         // No width offered means the caller wants the natural one — under
         // `fixedSize` the line must not stretch to some arbitrary default.
         guard let proposed = proposal.width, proposed.isFinite, proposed > 0 else {
             let fitted = RubyAttributedString.fittedSize(box.string, width: .greatestFiniteMagnitude)
-            return CGSize(width: ceil(fitted.width), height: ceil(fitted.height))
+            let result = CGSize(width: ceil(fitted.width), height: ceil(fitted.height))
+            cache.string = box.string
+            cache.sizes[widthKey] = result
+            return result
         }
         let fitted = RubyAttributedString.fittedSize(box.string, width: proposed)
-        return CGSize(width: proposed, height: ceil(fitted.height))
+        let result = CGSize(width: proposed, height: ceil(fitted.height))
+        cache.string = box.string
+        cache.sizes[widthKey] = result
+        return result
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         for subview in subviews {
             subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
         }

@@ -60,6 +60,22 @@ final class CustomSourceStore: ObservableObject {
     @Published private(set) var statuses: [String: Status] = [:]
     @Published private(set) var updateNotices: [String: LXScriptRuntime.UpdateNotice] = [:]
 
+    /// One latency check's state. Only in memory, never written to disk.
+    enum Latency: Equatable {
+        case measuring
+        case measured(milliseconds: Int)
+        case failed(String)
+    }
+
+    @Published private(set) var latencies: [String: Latency] = [:]
+
+    /// True while any source is being measured.
+    var isMeasuringLatency: Bool { latencies.values.contains { $0 == .measuring } }
+
+    /// The measurement still running for each source, so a second tap
+    /// returns the running task instead of starting a second request.
+    private var measurements: [String: Task<Void, Never>] = [:]
+
     private var runtimes: [String: LXScriptRuntime] = [:]
     /// Finishes only once the runtime is registered, so every waiter can use it.
     private var loading: [String: (token: UUID, task: Task<LXScriptRuntime.Capabilities, Error>)] = [:]
@@ -256,6 +272,44 @@ final class CustomSourceStore: ObservableObject {
         }
     }
 
+    // MARK: - Latency
+
+    /// Measures every enabled source, each in its own task so they run
+    /// in parallel. Every check is a real request — some services count
+    /// it against a quota — so this only runs when the user asks for it.
+    func measureLatencies() {
+        for source in enabledSources {
+            _ = measureLatency(source.id)
+        }
+    }
+
+    /// Measures one source, or returns the task already measuring it.
+    /// Returns nil when the source does not exist or is not enabled.
+    @discardableResult
+    func measureLatency(_ id: String) -> Task<Void, Never>? {
+        if let running = measurements[id] { return running }
+        guard sources.contains(where: { $0.id == id && $0.isEnabled }) else { return nil }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            self.latencies[id] = .measuring
+            defer { self.measurements[id] = nil }
+            do {
+                // Loading the script is not timed: the clock starts
+                // inside the measurement, when the script is asked
+                // for an address.
+                let (runtime, capabilities) = try await self.runtime(for: id)
+                let milliseconds = try await CustomAudioSourceProvider().measureLatency(runtime: runtime, capabilities: capabilities)
+                guard !Task.isCancelled else { return }
+                self.latencies[id] = .measured(milliseconds: milliseconds)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.latencies[id] = .failed(PlaybackFailure.describe(error))
+            }
+        }
+        measurements[id] = task
+        return task
+    }
+
     // MARK: - Runtimes
 
     /// The loaded runtime and its declared platforms, loading the script on first use.
@@ -310,6 +364,9 @@ final class CustomSourceStore: ObservableObject {
     }
 
     private func unload(_ id: String) {
+        measurements[id]?.cancel()
+        measurements[id] = nil
+        latencies[id] = nil
         loading[id]?.task.cancel()
         loading[id] = nil
         runtimes.removeValue(forKey: id)?.close()

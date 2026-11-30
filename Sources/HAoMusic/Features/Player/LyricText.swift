@@ -17,6 +17,12 @@ struct LyricText: View {
     var rounded: Bool = false
     /// Per-character opacity for the karaoke wipe, when there is one.
     var alphas: [Double]?
+    /// Lay the line out with Core Text even when there is no wipe and no
+    /// furigana. A word-timed line swaps between this view at rest and the
+    /// karaoke overlay while it is sung; both are the same `RubyText` layout,
+    /// so the swap never re-wraps the line. Left off, a plain line stays a
+    /// plain `Text` — the cheaper path for lines that never wipe.
+    var coreTextLayout = false
 
     @EnvironmentObject private var settings: SettingsManager
 
@@ -75,6 +81,19 @@ struct LyricText: View {
             .geometryGroupIfAvailable()
             // The line is glyphs in a `Canvas`, which carries no text for
             // VoiceOver to read. Stand in the plain lyric.
+            .accessibilityRepresentation { Text(line.text.isEmpty ? "♪" : line.text) }
+        } else if coreTextLayout {
+            // Same Core Text layout as the karaoke overlay, at rest: the
+            // line keeps its wrap when the wipe takes over, instead of
+            // jumping from SwiftUI `Text` layout to Core Text layout.
+            RubyText(
+                segments: [RubySegment(line.text)],
+                size: size,
+                weight: weight,
+                color: color,
+                alignment: alignment,
+                rounded: rounded
+            )
             .accessibilityRepresentation { Text(line.text.isEmpty ? "♪" : line.text) }
         } else {
             Text(line.text.isEmpty ? "♪" : line.text)

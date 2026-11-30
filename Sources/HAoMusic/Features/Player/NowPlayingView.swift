@@ -23,6 +23,11 @@ struct NowPlayingView: View {
     @State private var loadedArtworkColors: ArtworkColors = .fallback
     #endif
     @State private var activeIndex: Int?
+    /// The line the list has already scrolled to. A cursor update for the
+    /// line already followed must not restart the scroll animation, and a
+    /// jump of more than one line is a seek or a line tap — snap straight
+    /// there instead of animating across the gap.
+    @State private var followedIndex: Int?
     @State private var isUserScrolling = false
     @State private var showLyricsOnMobile = false
     @State private var showQueueOnMobile = false
@@ -259,9 +264,12 @@ struct NowPlayingView: View {
     private func adoptCursor(proxy: ScrollViewProxy) {
         let index = lyricsCursor.activeIndex
         activeIndex = index
+        followedIndex = index
         guard let index else { return }
         DispatchQueue.main.async {
-            proxy.scrollTo(index, anchor: .center)
+            withAnimation(AppAnimation.spring) {
+                proxy.scrollTo(index, anchor: .center)
+            }
         }
     }
 
@@ -1475,8 +1483,20 @@ struct NowPlayingView: View {
                     guard index != activeIndex else { return }
                     activeIndex = index
                     guard !isUserScrolling, let index else { return }
-                    withAnimation(AppAnimation.spring) {
+                    // Already following this line: restarting the scroll
+                    // would yank a scroll already under way back to its
+                    // start. A jump of more than one line is a seek or a
+                    // line tap, not the next line — snap straight there
+                    // instead of animating across the gap.
+                    guard index != followedIndex else { return }
+                    let jump = followedIndex.map { abs(index - $0) > 1 } ?? true
+                    followedIndex = index
+                    if jump {
                         proxy.scrollTo(index, anchor: .center)
+                    } else {
+                        withAnimation(AppAnimation.spring) {
+                            proxy.scrollTo(index, anchor: .center)
+                        }
                     }
                 }
                 .onAppear {
@@ -1487,6 +1507,7 @@ struct NowPlayingView: View {
                 }
                 .onChange(of: player.currentTrack?.id) { _ in
                     activeIndex = nil
+                    followedIndex = nil
                     isUserScrolling = false
                 }
             }
@@ -1547,7 +1568,11 @@ struct NowPlayingView: View {
     /// large and carries the verbatim wipe like a KTV subtitle; the neighbours
     /// stay smaller and dimmer so the eye follows the sung line.
     private func landscapeKaraokeLine(_ line: LyricLine, isActive: Bool) -> some View {
-        Button {
+        // A karaoke row redraws every frame while it is sung, and its glyphs
+        // carry their own glow; blurring the whole row for a shadow on each
+        // of those frames drops frames. Rows that never wipe keep theirs.
+        let isKaraoke = isActive && settings.verbatimLyrics && !(line.words?.isEmpty ?? true)
+        return Button {
             player.seek(to: line.time)
         } label: {
             VStack(spacing: Theme.Spacing.small) {
@@ -1575,7 +1600,7 @@ struct NowPlayingView: View {
             .opacity(isActive ? 1 : 0.45)
             .scaleEffect(isActive ? 1 : 0.95)
             .blur(radius: isActive || isUserScrolling ? 0 : 0.4)
-            .shadow(color: Theme.Shadow.card.color, radius: isActive ? Theme.Shadow.card.radius : 0, x: Theme.Shadow.card.x, y: isActive ? Theme.Shadow.card.y : 0)
+            .shadow(color: Theme.Shadow.card.color, radius: isKaraoke ? 0 : (isActive ? Theme.Shadow.card.radius : 0), x: Theme.Shadow.card.x, y: isKaraoke ? 0 : (isActive ? Theme.Shadow.card.y : 0))
         }
         .buttonStyle(.plain)
         .animation(AppAnimation.spring, value: isActive)
@@ -1602,6 +1627,13 @@ struct LyricMainText: View {
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var windowVisibility = MainWindowVisibility.shared
 
+    /// Whether this line carries per-word timings: it is the line the
+    /// karaoke overlay draws while it is sung, so its resting form must
+    /// already be laid out — and lit — the same way.
+    private var wordTimed: Bool {
+        verbatim && !(line.words?.isEmpty ?? true)
+    }
+
     var body: some View {
         if isActive, verbatim, let words = line.words, !words.isEmpty {
             // The wipe runs on a display link inside the host on both
@@ -1619,8 +1651,14 @@ struct LyricMainText: View {
         } else {
             LyricText(
                 line: line, size: size, weight: weight,
-                color: .white.opacity(isActive ? 1 : inactiveOpacity),
-                alignment: alignment
+                // A word-timed line keeps one resting brightness whether or
+                // not it is active: the karaoke wipe lights its letters
+                // from the same dim floor (0.28 in `alphas(for:at:)`), so
+                // the row must not jump brighter the moment it activates.
+                // Only a line that never wipes goes fully bright when active.
+                color: .white.opacity(isActive && !wordTimed ? 1 : (wordTimed ? min(inactiveOpacity, 0.28) : inactiveOpacity)),
+                alignment: alignment,
+                coreTextLayout: wordTimed
             )
         }
     }
@@ -1665,6 +1703,8 @@ private struct IOSImmersiveLyricsColumn: View {
     @EnvironmentObject private var settings: SettingsManager
 
     @State private var activeIndex: Int?
+    /// The line the list has already scrolled to; see `NowPlayingView`.
+    @State private var followedIndex: Int?
     @State private var isUserScrolling = false
 
     var body: some View {
@@ -1695,8 +1735,20 @@ private struct IOSImmersiveLyricsColumn: View {
                         guard index != activeIndex else { return }
                         activeIndex = index
                         guard !isUserScrolling, let index else { return }
-                        withAnimation(AppAnimation.spring) {
+                        // Already following this line: restarting the scroll
+                        // would yank a scroll already under way back to its
+                        // start. A jump of more than one line is a seek or a
+                        // line tap — snap straight there instead of animating
+                        // across the gap.
+                        guard index != followedIndex else { return }
+                        let jump = followedIndex.map { abs(index - $0) > 1 } ?? true
+                        followedIndex = index
+                        if jump {
                             proxy.scrollTo(index, anchor: .center)
+                        } else {
+                            withAnimation(AppAnimation.spring) {
+                                proxy.scrollTo(index, anchor: .center)
+                            }
                         }
                     }
                     .onAppear {
@@ -1704,6 +1756,7 @@ private struct IOSImmersiveLyricsColumn: View {
                     }
                     .onChange(of: player.currentTrack?.id) { _ in
                         activeIndex = nil
+                        followedIndex = nil
                     }
                     .lyricsScrollTracking(isUserScrolling: $isUserScrolling) {
                         guard let activeIndex else { return }
@@ -1742,6 +1795,7 @@ private struct IOSImmersiveLyricsColumn: View {
     private func adoptCursor(proxy: ScrollViewProxy) {
         let index = lyricsCursor.activeIndex
         activeIndex = index
+        followedIndex = index
         guard let index else { return }
         DispatchQueue.main.async {
             withAnimation(AppAnimation.spring) {
@@ -2228,6 +2282,8 @@ private struct IOSMinimalLyricsColumn: View {
     let onClose: () -> Void
 
     @State private var activeIndex: Int?
+    /// The line the list has already scrolled to; see `NowPlayingView`.
+    @State private var followedIndex: Int?
     @State private var isUserScrolling = false
 
     var body: some View {
@@ -2255,6 +2311,7 @@ private struct IOSMinimalLyricsColumn: View {
                         .accessibilityIdentifier("syncedLyricsScroll")
                         .onAppear {
                             activeIndex = lyrics.activeIndex(at: clock.progress + 0.2)
+                            followedIndex = activeIndex
                             if let activeIndex {
                                 Task { @MainActor in
                                     await Task.yield()
@@ -2269,12 +2326,25 @@ private struct IOSMinimalLyricsColumn: View {
                             guard index != activeIndex else { return }
                             activeIndex = index
                             guard !isUserScrolling, let index else { return }
-                            withAnimation(AppAnimation.spring) {
+                            // Already following this line: restarting the scroll
+                            // would yank a scroll already under way back to its
+                            // start. A jump of more than one line is a seek or a
+                            // line tap — snap straight there instead of animating
+                            // across the gap.
+                            guard index != followedIndex else { return }
+                            let jump = followedIndex.map { abs(index - $0) > 1 } ?? true
+                            followedIndex = index
+                            if jump {
                                 proxy.scrollTo(index, anchor: .center)
+                            } else {
+                                withAnimation(AppAnimation.spring) {
+                                    proxy.scrollTo(index, anchor: .center)
+                                }
                             }
                         }
                         .onChange(of: player.currentTrack?.id) { _ in
                             activeIndex = nil
+                            followedIndex = nil
                         }
                         .lyricsScrollTracking(isUserScrolling: $isUserScrolling) {
                             guard let activeIndex else { return }
