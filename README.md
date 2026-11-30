@@ -14,9 +14,9 @@
 
 ## 截图
 
-| 首页 | 播放器 | 我的 | 喜欢的音乐 | 每日推荐 |
-|---|---|---|---|---|
-| <img src="docs/screenshots/home.jpg" width="180"> | <img src="docs/screenshots/player.jpg" width="180"> | <img src="docs/screenshots/profile.jpg" width="180"> | <img src="docs/screenshots/liked.jpg" width="180"> | <img src="docs/screenshots/daily.jpg" width="180"> |
+| 首页 | 播放器 | 我的 | 本地音乐 | 喜欢的音乐 | 每日推荐 |
+|---|---|---|---|---|---|
+| <img src="docs/screenshots/home.jpg" width="180"> | <img src="docs/screenshots/player.jpg" width="180"> | <img src="docs/screenshots/profile.jpg" width="180"> | <img src="docs/screenshots/local.jpg" width="180"> | <img src="docs/screenshots/liked.jpg" width="180"> | <img src="docs/screenshots/daily.jpg" width="180"> |
 
 ## 听歌
 
