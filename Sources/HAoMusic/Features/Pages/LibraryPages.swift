@@ -97,12 +97,15 @@ struct RecentsView: View {
     private func load() async {
         // Switching tabs shows the spinner instead of the other tab's rows.
         let requested = mode
-        // Recent plays and rankings are NetEase-only here, except QQ's
-        // listening ranking, which has its own API (GetRank) and needs
-        // no NetEase uid. Other platforms show the empty state instead
-        // of another account's records.
         let provider = MusicProviderContext.shared.current
-        if provider != .netease && !(provider == .qq && requested != .recent) {
+        // Which provider × tab combinations have a read endpoint
+        // (MusicServiceCatalog .recentPlays / .playRanking): 最近播放 has
+        // no QQ endpoint, and the ranking tabs have no qishui / bodian
+        // endpoint — those combinations show the empty state instead of
+        // another account's records. Do not invent an endpoint for them.
+        let noEndpoint = (provider == .qq && requested == .recent)
+            || ((provider == .qishui || provider == .bodian) && requested != .recent)
+        if noEndpoint {
             records = []
             loadedMode = requested
             isLoading = false
@@ -123,7 +126,14 @@ struct RecentsView: View {
             isLoading = false
             return
         }
-        guard let uid = account.profile?.userId else {
+        // Only the NetEase ranking path needs a NetEase uid. 最近播放 and
+        // the kugou ranking read from the current platform's session, so a
+        // kugou / qishui / bodian login with no NetEase uid must not be
+        // blocked here. For kugou the uid argument is ignored by the
+        // MusicAPI.playRecords dispatch; 0 stands in when the profile
+        // carries no uid at all.
+        let rankingUID = account.profile?.userId
+        if provider == .netease && requested != .recent && rankingUID == nil {
             isLoading = false
             return
         }
@@ -138,7 +148,7 @@ struct RecentsView: View {
             let plays = (try? await MusicAPI.recentSongs()) ?? []
             loaded = plays.map { Record(song: $0.song, detail: Self.relativeTime($0.playedAt)) }
         case .week, .allTime:
-            let ranking = (try? await MusicAPI.playRecords(uid: uid, week: requested == .week)) ?? []
+            let ranking = (try? await MusicAPI.playRecords(uid: rankingUID ?? 0, week: requested == .week)) ?? []
             loaded = ranking.map { Record(song: $0.song, detail: String(localized: "\($0.playCount) 次")) }
         }
         guard !Task.isCancelled, requested == mode else { return }

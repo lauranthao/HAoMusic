@@ -2761,6 +2761,17 @@ final class KugouMusicAPI {
         let maxBytes: Int64?
     }
 
+    /// 把一首听过的歌写进酷狗服务端最近播放：一次只写一首，播放开始时
+    /// 由 KugouPlaybackReporter 在 0.25 秒可听阈值后调用；不确定的写入不重试。
+    func uploadPlayHistory(songID: String, playedAt: Date) async throws {
+        guard Int64(songID).map({ $0 > 0 }) == true else { throw MusicProviderError.missingTrack }
+        let identity = try libraryIdentity()
+        _ = try await libraryRequest("/playhistory/v1/upload_songs", params: ["plat": "3"],
+            data: ["userid": Int64(identity.uid) ?? 0, "token": identity.token,
+                   "songs": [["mxid": songID, "op": 1, "ot": Int64(playedAt.timeIntervalSince1970), "pc": 1]]],
+            requiresData: false)
+    }
+
     func recentSongPlays(limit: Int = 500) async throws -> [HistoryEntry] {
         let identity = try libraryIdentity()
         let target = min(max(limit, 1), 500)

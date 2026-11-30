@@ -1336,6 +1336,22 @@ final class QishuiMusicAPI: ObservableObject {
         } while true
     }
 
+    /// 把一首听过的歌写进汽水服务端最近播放，由 CloudHistoryReporter 在
+    /// 0.25 秒可听阈值后调用；不确定的写入不重试。
+    func appendRecentPlay(trackID: String) async throws {
+        guard isLoggedIn else { throw QishuiError.expiredLogin }
+        guard !trackID.isEmpty, trackID.utf8.allSatisfy({ (48...57).contains($0) }) else {
+            throw MusicProviderError.missingTrack
+        }
+        let account = credentials
+        let body = try await historyRequest(account: account, payload: ["media": [["id": trackID, "type": "track"]]])
+        guard isCurrentSession(account) else { throw CancellationError() }
+        guard Self.string(body["status_code"]) == "0" ||
+              (body["status_code"] == nil && body["status_info"] is [String: Any]) else {
+            throw QishuiError.invalidResponse
+        }
+    }
+
     private func historyRequest(account: [String: String], query: [String: String] = [:],
                                 payload: [String: Any]? = nil) async throws -> [String: Any] {
         let parameters = query.merging([

@@ -284,6 +284,13 @@ extension BodianMusicAPI {
         }
         return Array(songs.prefix(limit))
     }
+    /// 把一首听过的歌写进波点服务端最近播放，由 CloudHistoryReporter 在
+    /// 0.25 秒可听阈值后调用；以开始播放时的账号写入，不确定的写入不重试。
+    func appendRecentPlay(musicID: String, account: [String: String]) async throws {
+        guard Self.validSession(account), let id = Int64(musicID) else { throw BodianError.authRequired }
+        try await call("/api/playlist/history/add", body: ["sourceType": 1, "items": [["sourceId": id]]],
+                       method: "POST", signed: true, account: account)
+    }
 }
 
 extension MusicMembership {

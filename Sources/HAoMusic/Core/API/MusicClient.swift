@@ -128,6 +128,14 @@ final class MusicClient: @unchecked Sendable {
         return cookies.filter { ["MUSIC_U", "__csrf"].contains($0.key) }
     }
 
+    /// The full cookie jar, for the clientlog upload metadata. The eapi
+    /// requests only need MUSIC_U and __csrf; the desktop log protocol
+    /// carries the whole jar.
+    private func playbackCookies() -> [String: String] {
+        cookieLock.lock(); defer { cookieLock.unlock() }
+        return cookies
+    }
+
     func cookie(named name: String) -> String? {
         cookieLock.lock(); defer { cookieLock.unlock() }
         return cookies[name]
@@ -299,6 +307,42 @@ final class MusicClient: @unchecked Sendable {
         request.setValue(cookieHeader(extra: [:], overrides: header), forHTTPHeaderField: "Cookie")
         request.httpBody = Self.encodeForm(form)
         return try await perform(request, authentication: authentication, absorbResponseCookies: absorbResponseCookies)
+    }
+
+    private struct ClientLogAcknowledgement: Decodable {
+        let code: Int
+        let data: Payload
+        struct Payload: Decodable {
+            let successfiles: [String]
+            let rate: Double?
+        }
+    }
+
+    /// Sends one playback start/finish event as an NCBL clientlog packet.
+    /// This is a different pipeline from the weblog scrobble
+    /// (MusicAPI.scrobbleStart/scrobbleFinish): the clientlog host, the
+    /// encrypted packet and the _plv/_pld events are the desktop log
+    /// ingestion protocol. Throws unless the server's acknowledgement lists
+    /// the uploaded file.
+    func uploadPlaybackLog(song: NeteasePlaybackLog.Song, event: NeteasePlaybackLog.Event, seconds: Int, completed: Bool) async throws {
+        let authentication = authenticationState
+        guard authentication.binding != nil else { throw MusicAPIError.needLogin }
+        let upload = try NeteasePlaybackLog.upload(song: song, event: event, seconds: seconds, completed: completed,
+                                                   cookies: playbackCookies(), deviceID: Self.deviceID)
+        let data: Data
+        do {
+            data = try await perform(upload.request, authentication: authentication, absorbResponseCookies: false)
+        } catch let error as URLError where [.secureConnectionFailed, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains(error.code) {
+            // The clientlog host is sometimes unreachable from some networks;
+            // the same packet is accepted at the music host.
+            var fallback = upload.request
+            fallback.url = URL(string: "https://music.163.com/api/clientlog/encrypt/upload?multiupload=true")
+            data = try await perform(fallback, authentication: authentication, absorbResponseCookies: false)
+        }
+        let acknowledgement = try decoded(ClientLogAcknowledgement.self, from: data)
+        guard acknowledgement.data.successfiles.contains(upload.filename) else {
+            throw MusicAPIError.decoding("playback log not acknowledged")
+        }
     }
 
     private func perform(_ request: URLRequest, authentication: (epoch: UInt64, binding: String?), absorbResponseCookies: Bool = true) async throws -> Data {

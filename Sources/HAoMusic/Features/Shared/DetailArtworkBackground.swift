@@ -166,8 +166,13 @@ struct DetailArtworkBackground: ViewModifier {
                         }
                         .frame(width: geometry.size.width, height: geometry.size.height)
                         .clipped()
-                        .ignoresSafeArea()
                     }
+                    // On the GeometryReader, not the inner layer: the reader
+                    // itself must expand past the safe area, or geometry.size
+                    // is the safe-area-bounded size and the tint only covers
+                    // the header (build 8 put it on the layer and the list
+                    // stayed white with white text on top).
+                    .ignoresSafeArea()
                     .accessibilityHidden(true)
                 }
             }

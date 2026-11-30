@@ -7,6 +7,12 @@
 	objects = {
 		3742E97528D7C59D54769CAD = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAoMusicMacApp.swift; sourceTree = "<group>"; };
 		35A8C464F98E83B312BED30D = {isa = PBXBuildFile; fileRef = 3742E97528D7C59D54769CAD; };
+		56383BAC49CE03028FC5B2C9 = {isa = PBXBuildFile; fileRef = 23BC3569B79E52979614F3C5; };
+		01E9649AED7D29CF11812A48 = {isa = PBXBuildFile; fileRef = 30782FEAE6FD7BE9777A6851; };
+		794A8B6AD3D59270E19E1561 = {isa = PBXBuildFile; fileRef = C896A06B7A6D206A286668CC; };
+		DA2EF4294119E0C6A44278D6 = {isa = PBXBuildFile; fileRef = C58498B2DF09A3D4A2C68D75; };
+		A42CC52A32F2E09F01334747 = {isa = PBXBuildFile; fileRef = 88B8A91567FAD4D0D157073C; };
+		1458189FB16CA1B44BF3C1C0 = {isa = PBXBuildFile; fileRef = 5D3385B419FE39813CFA4C0E; };
 		6A64CE6D0CB085F26DE6F8ED = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HAoMusicApp.swift; sourceTree = "<group>"; };
 		5483F485C351605B6DE62D82 = {isa = PBXBuildFile; fileRef = 6A64CE6D0CB085F26DE6F8ED; };
 		CEADFF78425CCF54D9110208 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DistributionChannel.swift; sourceTree = "<group>"; };
@@ -20,6 +26,12 @@
 		FE20CEFA9E6B435B0AEB43C3 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicAPI.swift; sourceTree = "<group>"; };
 		29A642140EEA95317E619907 = {isa = PBXBuildFile; fileRef = FE20CEFA9E6B435B0AEB43C3; };
 		46CC781602BF03B4C4F098D2 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicClient.swift; sourceTree = "<group>"; };
+		23BC3569B79E52979614F3C5 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeteasePlaybackLog.swift; sourceTree = "<group>"; };
+		30782FEAE6FD7BE9777A6851 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackListeningAccumulator.swift; sourceTree = "<group>"; };
+		C896A06B7A6D206A286668CC = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KugouPlaybackReporter.swift; sourceTree = "<group>"; };
+		C58498B2DF09A3D4A2C68D75 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudHistoryReporter.swift; sourceTree = "<group>"; };
+		88B8A91567FAD4D0D157073C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackHistoryReporter.swift; sourceTree = "<group>"; };
+		5D3385B419FE39813CFA4C0E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KugouPlaybackLog.swift; sourceTree = "<group>"; };
 		8D88FBC70248F6B3AF44B573 = {isa = PBXBuildFile; fileRef = 46CC781602BF03B4C4F098D2; };
 		A16B605BB6A69C8962BC34B7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RequestCrypto.swift; sourceTree = "<group>"; };
 		09685E7D1FE9B13463D1B988 = {isa = PBXBuildFile; fileRef = A16B605BB6A69C8962BC34B7; };
@@ -607,6 +619,7 @@
 				40F5953E1DE0FBD280C60723,
 				99C961AA25D9B7CF95579377,
 				96653325989A9A4A2DD9B7FA,
+				23BC3569B79E52979614F3C5,
 			);
 			name = API;
 			path = API;
@@ -696,6 +709,10 @@
 				A62EA2413F0583F9932B61DD,
 			
 				E6D85DCFEC8418C16E4437BA,
+				30782FEAE6FD7BE9777A6851,
+				C896A06B7A6D206A286668CC,
+				C58498B2DF09A3D4A2C68D75,
+				88B8A91567FAD4D0D157073C,
 			);
 			name = Player;
 			path = Player;
@@ -1081,6 +1098,7 @@
 			children = (
 				1BCCA6E202F933BAA813DB36,
 				3F84534F5BD8D3F4538A033A,
+				5D3385B419FE39813CFA4C0E,
 			);
 			name = Kugou;
 			path = Kugou;
@@ -1361,6 +1379,12 @@
 				5842D96ECC5BB0E42B8C25B9,
 				A46BAC88139F0B74182E0D82,
 				D492931A4CA13420D3BBD0AE,
+				56383BAC49CE03028FC5B2C9,
+				01E9649AED7D29CF11812A48,
+				794A8B6AD3D59270E19E1561,
+				DA2EF4294119E0C6A44278D6,
+				A42CC52A32F2E09F01334747,
+				1458189FB16CA1B44BF3C1C0,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

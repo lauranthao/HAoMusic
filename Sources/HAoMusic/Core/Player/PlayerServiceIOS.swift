@@ -16,7 +16,7 @@ enum RepeatMode: String, CaseIterable {
     }
 }
 
-/// Where the current queue came from — used for scrobbling and UI affordances.
+/// Where the current queue came from — used for playback reporting and UI affordances.
 enum PlaySource: Codable, Equatable {
     case playlist(Int)
     case album(Int)
@@ -37,7 +37,7 @@ enum PlaySource: Codable, Equatable {
 /// menu, where picking one reloads it and starts playing again.
 ///
 /// This is deliberately separate from `PlaySource`: heartbeat mode plays out
-/// of the liked-songs playlist for scrobbling purposes, but as a *place* it is
+/// of the liked-songs playlist for playback-reporting purposes, but as a *place* it is
 /// its own thing, and the recents page has no source at all.
 struct PlayContext: Codable, Hashable {
     enum Kind: String, Codable {
@@ -87,7 +87,7 @@ enum RightPanel {
 }
 
 /// The playback engine: queue, shuffle/repeat, personal FM, URL resolution,
-/// lyrics, scrobbling. Modeled on YesPlayMusic's Player class, backed by AVPlayer.
+/// lyrics, playback reporting. Modeled on YesPlayMusic's Player class, backed by AVPlayer.
 /// High-frequency playback position, isolated so per-tick updates only
 /// re-render the scrubbers/lyrics that observe it — not every view holding
 /// the PlayerService.
@@ -202,8 +202,14 @@ final class PlayerService: ObservableObject {
     /// Set when a failure skips to the next song, so that skip keeps counting
     /// toward the stop after five in a row instead of resetting it.
     private var advancingAfterFailure = false
-    private var scrobbled = false
-    private var startScrobbled = false
+    /// Play reporting for the track now playing, one reporter per pipeline:
+    /// NetEase clientlog, KuGou start/end + history, Qishui/Bodian history.
+    /// The reporters guard provider and login themselves; `historySession`
+    /// is the NetEase play in progress, if any.
+    private let historyReporter = PlaybackHistoryReporter()
+    private let kugouReporter = KugouPlaybackReporter()
+    private let cloudHistoryReporter = CloudHistoryReporter()
+    private var historySession: PlaybackHistoryReporter.Session?
 
     // MARK: - Offline playback (downloads)
 
@@ -283,6 +289,7 @@ final class PlayerService: ObservableObject {
                 guard let self, !self.isScrubbing else { return }
                 let seconds = time.seconds
                 guard seconds.isFinite else { return }
+                self.samplePlaybackReporting()
 
                 // Lyrics need this cadence to stay in sync; the cursor itself
                 // only publishes when the line actually changes.
@@ -411,7 +418,7 @@ final class PlayerService: ObservableObject {
         } else {
             engine.play()
             isPlaying = true
-            scrobbleStartIfNeeded()
+            beginPlaybackReporting()
         }
         NowPlayingManager.shared.updateElapsed(progress, rate: isPlaying ? 1 : 0)
     }
@@ -456,6 +463,8 @@ final class PlayerService: ObservableObject {
     }
 
     func seek(to seconds: TimeInterval, completion: (@MainActor () -> Void)? = nil) {
+        cloudHistoryReporter.discontinuity()
+        kugouReporter.willSeek(position: livePlaybackTime)
         progress = seconds
         updateLyricsCursor(at: seconds)
         engine.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
@@ -724,7 +733,7 @@ final class PlayerService: ObservableObject {
     }
 
     private func handleItemEnded() {
-        scrobbleIfNeeded(completed: true)
+        finishPlaybackReporting(completed: true)
 
         if sleepTimer.consumeEndOfCurrentTrack() {
             progress = duration
@@ -738,10 +747,10 @@ final class PlayerService: ObservableObject {
         guard isPlaying else { return }
 
         if repeatMode == .one, !isFMMode {
-            scrobbled = false
             seek(to: 0)
             engine.play()
             isPlaying = true
+            beginPlaybackReporting()
             return
         }
         advanceToNext(userInitiated: false)
@@ -759,7 +768,7 @@ final class PlayerService: ObservableObject {
         pendingAutoAdvance = false
         pendingAudioResourceLoader?.cancel()
         pendingAudioResourceLoader = nil
-        scrobbleIfNeeded(completed: false)
+        finishPlaybackReporting(completed: false)
         // Silence the outgoing song now rather than when the next one is
         // ready: resolving its URL can take seconds, and meanwhile the old
         // item would keep playing under the new song's title and lyrics.
@@ -779,8 +788,6 @@ final class PlayerService: ObservableObject {
         itemStatusObservation = nil
         isTrial = false
         lyrics = nil
-        scrobbled = false
-        startScrobbled = false
         isPlaying = true
         lyricsCursor.activeIndex = nil
         // Before the URL is even resolved: holds the bars still rather than
@@ -1209,7 +1216,7 @@ final class PlayerService: ObservableObject {
         }
         if isPlaying {
             engine.play()
-            scrobbleStartIfNeeded()
+            beginPlaybackReporting()
         }
 
         if let durationMS, durationMS > 0 {
@@ -1624,26 +1631,47 @@ final class PlayerService: ObservableObject {
         NowPlayingManager.shared.updateElapsed(progress, rate: 0)
     }
 
-    // MARK: - Scrobble
+    // MARK: - Playback reporting
 
-    private func scrobbleStartIfNeeded() {
-        guard let track = currentTrack, !startScrobbled else { return }
-        startScrobbled = true
-        let trackID = track.id
-        let sourceID = source.sourceID
-        Task.detached {
-            await MusicAPI.scrobbleStart(trackID: trackID, sourceID: sourceID)
-        }
+    /// Begin reporting the track now playing, once per track. Called from
+    /// the point playback actually begins — every resolved asset reaches
+    /// it through `installResolvedAsset`, and a resume reaches it from
+    /// `togglePlayPause`. The KuGou and cloud reporters ignore a repeat
+    /// begin for the track they already hold; the NetEase session starts
+    /// only when none is in progress.
+    private func beginPlaybackReporting() {
+        guard let track = currentTrack else { return }
+        if !isTrial { cloudHistoryReporter.begin(track) }
+        kugouReporter.begin(track: track, position: livePlaybackTime)
+        guard historySession == nil else { return }
+        historySession = historyReporter.start(trackID: track.id, sourceID: source.sourceID,
+            duration: track.duration, quality: servedQuality, fee: track.fee)
     }
 
-    private func scrobbleIfNeeded(completed: Bool) {
-        guard let track = currentTrack, !scrobbled, progress > 1 else { return }
-        scrobbled = true
-        let seconds = completed ? Int(duration) : Int(progress)
-        let sourceID = source.sourceID
-        Task.detached {
-            await MusicAPI.scrobbleFinish(trackID: track.id, sourceID: sourceID, seconds: seconds)
-        }
+    /// Close out the track now playing: the cloud write, the KuGou end
+    /// event and the NetEase duration event, each for the account that
+    /// started the play. Safe to call when nothing is in progress — a
+    /// finished session is nil, so a second finish is a no-op.
+    private func finishPlaybackReporting(completed: Bool) {
+        cloudHistoryReporter.finish()
+        kugouReporter.finish(position: livePlaybackTime, completed: completed)
+        guard let session = historySession else { return }
+        historySession = nil
+        historyReporter.finish(session, playbackTime: progress, duration: duration, completed: completed)
+    }
+
+    /// Feed the listening accumulators from the periodic time observer.
+    /// A paused or buffering player still re-anchors, so the gap never
+    /// counts as heard.
+    private func samplePlaybackReporting() {
+        guard !isScrubbing else { return }
+        samplePlaybackReporting(position: livePlaybackTime,
+            advancing: isPlaying && !isBuffering)
+    }
+
+    private func samplePlaybackReporting(position: TimeInterval, advancing: Bool) {
+        kugouReporter.sample(position: position, advancing: advancing)
+        cloudHistoryReporter.sample(position: position, advancing: advancing)
     }
 
     // MARK: - Shuffle helpers
@@ -1740,7 +1768,7 @@ final class PlayerService: ObservableObject {
     func resume(_ session: PlaybackSession) throws {
         let accountID = AccountStore.shared.authenticatedAccountID
         try session.validateAccess(accountID: accountID)
-        scrobbleIfNeeded(completed: false)
+        finishPlaybackReporting(completed: false)
         pause()
         applyPlaybackSession(session)
         startPlaying(session.currentTrack, resumeAt: session.progress)
@@ -1761,14 +1789,14 @@ final class PlayerService: ObservableObject {
         fmUpcoming = []
         progress = session.progress
         duration = session.currentTrack.duration
-        scrobbled = true
     }
 
-    func checkpointPlayback() { persistState() }
+    func checkpointPlayback() { samplePlaybackReporting(); persistState() }
 
     func suspendForAccountChange() {
+        finishPlaybackReporting(completed: false)
+        Task { await kugouReporter.waitForPendingSubmissions(timeout: 3) }
         resolveGeneration += 1
-        scrobbled = true
         pause()
         pendingAudioResourceLoader?.cancel()
         pendingAudioResourceLoader = nil
