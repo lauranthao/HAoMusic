@@ -237,6 +237,13 @@ struct FeaturedCardsRow: View {
                         }
                         Self.edgeInset
                     }
+                    // Pin the stack's height like `Shelf` does: an unpinned
+                    // LazyHStack reports no height until something scrolls
+                    // into view and leaves the enclosing ScrollView with
+                    // nothing to lay out against — build 4 (no pin, height
+                    // only on the outer GeometryReader) rendered 0 inset /
+                    // 0 gap / ~27pt overlap, pixel-identical to build 3.
+                    .frame(height: FeaturedCard.cardHeight)
                     .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
                 }
                 .compatScrollClipDisabled()
@@ -263,6 +270,10 @@ struct FeaturedCardsRowSkeleton: View {
                     }
                     FeaturedCardsRow.edgeInset
                 }
+                // Same height pin as the live row (see above): an unpinned
+                // LazyHStack leaves the ScrollView with nothing to lay
+                // out against.
+                .frame(height: FeaturedCard.cardHeight)
                 .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
             }
             .compatScrollClipDisabled()
