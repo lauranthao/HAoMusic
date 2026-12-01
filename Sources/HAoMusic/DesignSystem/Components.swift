@@ -665,10 +665,9 @@ private struct AvatarPlatformMenu: View {
 /// 16pt layout margin, which put its ink ~4pt left of the content
 /// (measured 21.3pt vs 24pt, 2026-12-01), and no supported API moves that
 /// frame — so the big title is this row, not the system one. The page
-/// keeps its `.navigationTitle` + `.inline`, so the small title still
-/// shows in the collapsed bar (and macOS still reads the band title from
-/// (and macOS still reads the band title from
-/// it). The avatar is the same 56pt account avatar as home, and taps to
+/// keeps no `.navigationTitle` on iOS (chen 2026-12-02: the small title
+/// next to the big one reads the name twice at rest); macOS still reads
+/// the band title from it. The avatar is the same 56pt account avatar as home, and taps to
 /// the same place: the Settings sheet when signed in, the login sheet
 /// when signed out. The row is top-aligned: the title's top edge sits on
 /// the row's top edge, exactly where home's greeting starts — a centred

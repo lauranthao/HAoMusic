@@ -22,7 +22,8 @@ struct RecentsView: View {
     @State private var isLoading = true
     @State private var loadError: String?
     /// When the current tab's last network load succeeded. Track changes
-    /// only prepend locally (see notePlayedLocally); the network load
+    /// do not reorder this list (a local prepend used to move the tapped
+    /// song to the head at once — chen 2026-12-02); the network load
     /// runs at most once every 60 seconds per tab.
     @State private var lastLoadedAt: Date?
 
@@ -78,36 +79,25 @@ struct RecentsView: View {
             PlayerClearanceSpacer()
                 .padding(.bottom, Theme.Layout.contentInset - 8)
         }
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("最近播放")
-        // The big title is the in-content PageTitleHeader above (on the
-        // 24pt content edge); the system large title's frame starts at the
-        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
-        // small "最近播放" in the collapsed bar.
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
         #endif
         .task(id: "\(account.provider.rawValue)-\(mode)") {
             await load()
         }
-        // A play or a cut refreshes the list in place: the new track goes
-        // to the head of the list from local data at once, and the network
-        // load only runs at most once every 60 seconds (load()'s throttle)
-        // — an auto-advance no longer costs one round-trip per song.
-        .onReceive(player.$currentTrack) { track in
-            if let track { notePlayedLocally(track) }
+        // A play or a cut only refreshes from the network (throttled to
+        // once every 60 seconds): the played song used to be prepended to
+        // the head of this list at once, so tapping a song deep in the
+        // list made it jump to the top of the page (chen 2026-12-02).
+        // The home shelf keeps its own instant prepend — it is
+        // horizontal, so nothing jumps vertically there.
+        .onReceive(player.$currentTrack) { _ in
             Task { await load() }
         }
-    }
-
-    /// A track just started playing: put it at the head of the 最近播放
-    /// list from local data, no network. Ranking tabs are untouched —
-    /// play counts only move on the next throttled load. QQ has no
-    /// 最近播放 endpoint, so nothing is prepended there.
-    private func notePlayedLocally(_ track: Track) {
-        guard mode == .recent, MusicProviderContext.shared.current != .qq else { return }
-        records.removeAll { $0.song.id == track.id }
-        records.insert(Record(song: track, detail: Self.relativeTime(Date())), at: 0)
-        loadedMode = .recent
     }
 
     @ViewBuilder
@@ -270,13 +260,13 @@ struct CloudView: View {
     var body: some View {
         ScrollViewReader { proxy in
             list
+                // No system title on iOS: the big title is the in-content
+                // PageTitleHeader in list (chen 2026-12-02: a small title
+                // next to the big one reads the name twice at rest).
+                // macOS keeps the title: the desktop band reads it from
+                // the window title.
+                #if os(macOS)
                 .navigationTitle(pageTitle)
-                // The big title is the in-content PageTitleHeader in list
-                // (on the 24pt content edge); the system large title's frame
-                // starts at the nav bar's 16pt margin, ~4pt left of the
-                // content. Inline keeps the small title in the collapsed bar.
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
                 #endif
                 #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)

@@ -1371,11 +1371,7 @@ final class PlayerService: ObservableObject {
                 sources: resolution.failures))
             ToastCenter.shared.show(failure.message(for: track))
             guard isPlaying else { return }
-            // Manual-start failures stop here instead of jumping to the
-            // next song (chen 2026-12-02: 切换平台点第一首歌乱跳); only
-            // a track that itself arrived by auto-advance keeps skipping
-            // dead songs, so a playlist flowing on its own never stalls.
-            if currentWasAdvanced, consecutiveFailures < 5 {
+            if consecutiveFailures < 5 {
                 advanceToNext(userInitiated: false)
             } else {
                 isPlaying = false
@@ -1689,23 +1685,16 @@ final class PlayerService: ObservableObject {
     private func streamFallbackFailed(_ error: Error) {
         isBuffering = false
         consecutiveFailures += 1
-        // Manual-start failures stop here instead of jumping to the next
-        // song (chen 2026-12-02: 切换平台点第一首歌乱跳); only a track
-        // that itself arrived by auto-advance keeps skipping. The toast
-        // only claims a skip when one actually happens.
-        let willAdvance = currentWasAdvanced && consecutiveFailures < 5
         if let track = currentTrack {
             let failure = mergedFailure(PlaybackFailure(
                 platform: unblockSource ?? PlaybackFailure.platformName(for: track),
                 official: PlaybackFailure.describe(error),
                 sources: []))
             ToastCenter.shared.show(failure.message(for: track))
-        } else if willAdvance {
-            ToastCenter.shared.show(String(localized: "播放失败，已跳过"))
         } else {
-            ToastCenter.shared.show(String(localized: "播放失败"))
+            ToastCenter.shared.show(String(localized: "播放失败，已跳过"))
         }
-        if willAdvance {
+        if consecutiveFailures < 5 {
             advanceToNext(userInitiated: false)
         } else {
             isPlaying = false

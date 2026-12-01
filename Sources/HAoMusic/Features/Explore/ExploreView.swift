@@ -539,13 +539,12 @@ struct ToplistsView: View {
                 PlayerClearanceSpacer()
             }
         }
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("排行榜")
-        // The big title is the in-content PageTitleHeader above (on the
-        // 24pt content edge); the system large title's frame starts at the
-        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
-        // small "排行榜" in the collapsed bar.
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
         #endif
         .task {
             if toplists.isEmpty {
