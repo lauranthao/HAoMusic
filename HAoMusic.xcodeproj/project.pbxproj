@@ -428,12 +428,24 @@
 		583B5049E0E93AE0A67A583D = {isa = PBXBuildFile; fileRef = B380BB36947EB8FC0CF400B6; };
 		B68CB58D1424A5E915F11E02 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPlayer.swift; sourceTree = "<group>"; };
 		4155BC96904981FD6C84A93A = {isa = PBXBuildFile; fileRef = B68CB58D1424A5E915F11E02; };
+		DB20D62FD41BAAEEED650168 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingArtworkView.swift; sourceTree = "<group>"; };
+		2D8AC6D9BED3421915CA74B9 = {isa = PBXBuildFile; fileRef = DB20D62FD41BAAEEED650168; };
+		074F0509B08F21765DEA67C0 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingBackdropView.swift; sourceTree = "<group>"; };
+		26BC3C3CA76CE2DB37EE706B = {isa = PBXBuildFile; fileRef = 074F0509B08F21765DEA67C0; };
 		273060069E5CC8F04A98D050 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingCommentsColumn.swift; sourceTree = "<group>"; };
 		5B50696454983113F2349011 = {isa = PBXBuildFile; fileRef = 273060069E5CC8F04A98D050; };
+		CDFFF962755212B4ED1554A4 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingControlsView.swift; sourceTree = "<group>"; };
+		8E0197E981FAC5C86FD7482A = {isa = PBXBuildFile; fileRef = CDFFF962755212B4ED1554A4; };
+		126D123D228747987779F973 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingLyricsLayout.swift; sourceTree = "<group>"; };
+		7D13744AF85E06797C305B4F = {isa = PBXBuildFile; fileRef = 126D123D228747987779F973; };
 		0A7CC04B6BFDEED2E3C56464 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingLyricsPager.swift; sourceTree = "<group>"; };
 		7419D2E01B195073DC9382D7 = {isa = PBXBuildFile; fileRef = 0A7CC04B6BFDEED2E3C56464; };
+		83E8929D8382E3D6E319F439 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingMetadataView.swift; sourceTree = "<group>"; };
+		7DE0582D2D00C67710EDF46E = {isa = PBXBuildFile; fileRef = 83E8929D8382E3D6E319F439; };
 		01CD0BF1861BC09356D501A5 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingPresentation.swift; sourceTree = "<group>"; };
 		DE36333162AC5741630F905A = {isa = PBXBuildFile; fileRef = 01CD0BF1861BC09356D501A5; };
+		0610063C678ED08B11F7DD9B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingQueuePresentation.swift; sourceTree = "<group>"; };
+		7016E40978AC1530B7F3391B = {isa = PBXBuildFile; fileRef = 0610063C678ED08B11F7DD9B; };
 		84B4F1031F643B3FEF32B158 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingTrackDestinationLinks.swift; sourceTree = "<group>"; };
 		076F5638C7846886CD976695 = {isa = PBXBuildFile; fileRef = 84B4F1031F643B3FEF32B158; };
 		294A6C3C6F2884BB4AFB850F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
@@ -918,9 +930,15 @@
 				B9429181F4F625CEABDD3844,
 				B380BB36947EB8FC0CF400B6,
 				B68CB58D1424A5E915F11E02,
+				DB20D62FD41BAAEEED650168,
+				074F0509B08F21765DEA67C0,
 				273060069E5CC8F04A98D050,
+				CDFFF962755212B4ED1554A4,
+				126D123D228747987779F973,
 				0A7CC04B6BFDEED2E3C56464,
+				83E8929D8382E3D6E319F439,
 				01CD0BF1861BC09356D501A5,
+				0610063C678ED08B11F7DD9B,
 				84B4F1031F643B3FEF32B158,
 				294A6C3C6F2884BB4AFB850F,
 				8BFEA41592C4D8566A210313,
@@ -1353,9 +1371,15 @@
 				33DA735CB12D6416A267DCFB,
 				583B5049E0E93AE0A67A583D,
 				4155BC96904981FD6C84A93A,
+				2D8AC6D9BED3421915CA74B9,
+				26BC3C3CA76CE2DB37EE706B,
 				5B50696454983113F2349011,
+				8E0197E981FAC5C86FD7482A,
+				7D13744AF85E06797C305B4F,
 				7419D2E01B195073DC9382D7,
+				7DE0582D2D00C67710EDF46E,
 				DE36333162AC5741630F905A,
+				7016E40978AC1530B7F3391B,
 				076F5638C7846886CD976695,
 				E9EC76B1BCB6B3D3E0ED89F4,
 				24C95AB48743C244779C9136,

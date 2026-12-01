@@ -110,7 +110,17 @@ extension View {
 extension Theme.Typography {
     static let homeSectionTitle: Font = .title2.bold()
     /// Home cover-card titles: 17pt semibold.
+    /// macOS is 15pt semibold, not the `.headline` default (13pt):
+    /// the sibling `cardTitle` token is already 15pt semibold on macOS
+    /// (Theme.swift), and the 13pt came only from `.headline`'s platform
+    /// default, not a deliberate choice. Phase 3 (0.2.0) decision —
+    /// 15 call sites (Home / Detail / Explore / Search / Library),
+    /// 226pt macOS rows have room for the +2pt. iOS unchanged.
+    #if os(macOS)
+    static let homeCardTitle: Font = .system(size: 15, weight: .semibold)
+    #else
     static let homeCardTitle: Font = .headline.weight(.semibold)
+    #endif
 }
 
 struct SectionHeader: View {
