@@ -207,22 +207,40 @@ struct FeaturedCardsRow: View {
     /// and below, the same breathing every other shelf carries.
     static var rowHeight: CGFloat { FeaturedCard.cardHeight + 2 * Theme.Layout.shelfVerticalBreathing }
 
+    /// Resting inset as a real item inside the stack, the `Shelf`
+    /// slide-under trick: `SectionShelfScroll`'s `.padding(.horizontal)`
+    /// on the stack produced no leading inset and no inter-card gap in
+    /// build 3 (Appetize iOS 17.2, verified twice: cards overlapped by
+    /// ~27pt, first title clipped, at every scroll position — while the
+    /// same build's `Shelf` rows rendered their insets and gaps fine).
+    /// Width plus the stack spacing equals the resting inset.
+    static var edgeInset: some View {
+        Color.clear.frame(width: max(0, Theme.Layout.contentInset - Theme.Spacing.section), height: 1)
+    }
+
     var body: some View {
         if !playlists.isEmpty {
             GeometryReader { geometry in
                 let cardWidth = Self.cardWidth(availableWidth: geometry.size.width)
-                SectionShelfScroll(edgeInset: Theme.Layout.contentInset, spacing: Theme.Spacing.section) {
-                    ForEach(Array(playlists.prefix(Self.maxCards)), id: \.id) { playlist in
-                        FeaturedCard(
-                            coverURL: playlist.coverURL?.resizedImageURL(768),
-                            title: playlist.name,
-                            subtitle: playlist.copywriter,
-                            onPlay: { onPlay(playlist.id) },
-                            onOpen: { onOpen(playlist.id) }
-                        )
-                        .frame(width: cardWidth)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Theme.Spacing.section) {
+                        Self.edgeInset
+                        ForEach(Array(playlists.prefix(Self.maxCards)), id: \.id) { playlist in
+                            FeaturedCard(
+                                coverURL: playlist.coverURL?.resizedImageURL(768),
+                                title: playlist.name,
+                                subtitle: playlist.copywriter,
+                                onPlay: { onPlay(playlist.id) },
+                                onOpen: { onOpen(playlist.id) }
+                            )
+                            .frame(width: cardWidth)
+                        }
+                        Self.edgeInset
                     }
+                    .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
                 }
+                .compatScrollClipDisabled()
+                .shelfEdgeClip()
             }
             .frame(height: Self.rowHeight)
         }
@@ -236,12 +254,19 @@ struct FeaturedCardsRowSkeleton: View {
     var body: some View {
         GeometryReader { geometry in
             let cardWidth = FeaturedCardsRow.cardWidth(availableWidth: geometry.size.width)
-            SectionShelfScroll(edgeInset: Theme.Layout.contentInset, spacing: Theme.Spacing.section) {
-                ForEach(0..<3, id: \.self) { _ in
-                    FeaturedCardSkeleton()
-                        .frame(width: cardWidth)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: Theme.Spacing.section) {
+                    FeaturedCardsRow.edgeInset
+                    ForEach(0..<3, id: \.self) { _ in
+                        FeaturedCardSkeleton()
+                            .frame(width: cardWidth)
+                    }
+                    FeaturedCardsRow.edgeInset
                 }
+                .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
             }
+            .compatScrollClipDisabled()
+            .shelfEdgeClip()
         }
         .frame(height: FeaturedCardsRow.rowHeight)
     }
