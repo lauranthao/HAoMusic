@@ -121,6 +121,8 @@ final class SettingsManager: ObservableObject {
         static let appearance = "settings.appearance"
         static let nowPlayingMode = "settings.nowPlayingMode"
         static let landscapeNowPlayingStyle = "settings.landscapeNowPlayingStyle"
+        static let visualizerEnabled = "settings.visualizerEnabled"
+        static let visualizerMode = "settings.visualizerMode"
         static let openAlbumOnArtworkClick = "settings.openAlbumOnArtworkClick"
         static let swipeToComments = "settings.swipeToComments"
         static let showTranslation = "settings.showLyricsTranslation"
@@ -213,6 +215,17 @@ final class SettingsManager: ObservableObject {
                 landscapeNowPlayingStyle.rawValue, forKey: Keys.landscapeNowPlayingStyle
             )
         }
+    }
+
+    /// Audio visualizer in the player. On by default so the feature is
+    /// visible; turning it off removes the strip entirely (no gap, no tick,
+    /// no CPU). Phase 4 (0.2.0).
+    @Published var visualizerEnabled: Bool {
+        didSet { UserDefaults.standard.set(visualizerEnabled, forKey: Keys.visualizerEnabled) }
+    }
+
+    @Published var visualizerMode: VisualizerMode {
+        didSet { UserDefaults.standard.set(visualizerMode.rawValue, forKey: Keys.visualizerMode) }
     }
 
     @Published var openAlbumOnArtworkClick: Bool {
@@ -470,6 +483,9 @@ final class SettingsManager: ObservableObject {
         nowPlayingMode = defaults.string(forKey: Keys.nowPlayingMode).flatMap(NowPlayingMode.init) ?? .immersive
         landscapeNowPlayingStyle = defaults.string(forKey: Keys.landscapeNowPlayingStyle)
             .flatMap(LandscapeNowPlayingStyle.init) ?? .classic
+        visualizerEnabled = defaults.object(forKey: Keys.visualizerEnabled) as? Bool ?? true
+        visualizerMode = defaults.string(forKey: Keys.visualizerMode)
+            .flatMap(VisualizerMode.init) ?? .spectrum
         openAlbumOnArtworkClick = defaults.object(forKey: Keys.openAlbumOnArtworkClick) as? Bool ?? true
         swipeToComments = defaults.object(forKey: Keys.swipeToComments) as? Bool ?? true
         showLyricsTranslation = defaults.object(forKey: Keys.showTranslation) as? Bool ?? true

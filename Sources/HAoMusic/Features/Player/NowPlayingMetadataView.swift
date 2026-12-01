@@ -118,6 +118,7 @@ struct TrackMoreMenu: View {
     let onOpenSoundEffects: () -> Void
 
     @EnvironmentObject private var player: PlayerService
+    @EnvironmentObject private var settings: SettingsManager
     @State private var showAddToPlaylist = false
     @State private var commentsTrack: Track?
 
@@ -153,6 +154,20 @@ struct TrackMoreMenu: View {
                 onOpenSoundEffects()
             } label: {
                 Label("音效", systemImage: "waveform")
+            }
+
+            // Audio visualizer (Phase 4, 0.2.0): mode + on/off, in the
+            // same "..." menu the EQ button moved into. No new button on
+            // the player face.
+            Menu {
+                Picker("模式", selection: $settings.visualizerMode) {
+                    ForEach(VisualizerMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                Toggle("显示可视化", isOn: $settings.visualizerEnabled)
+            } label: {
+                Label("可视化", systemImage: "waveform.circle")
             }
 
             Divider()

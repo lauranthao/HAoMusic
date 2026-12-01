@@ -189,6 +189,15 @@ struct SettingsView: View {
                     }
                 }
                 #endif
+                // Audio visualizer (Phase 4, 0.2.0). Minimal entry here;
+                // Phase 7 regroups the settings pages.
+                Toggle("显示可视化", isOn: $settings.visualizerEnabled)
+                Picker("可视化模式", selection: $settings.visualizerMode) {
+                    ForEach(VisualizerMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!settings.visualizerEnabled)
                 Toggle("点击封面打开专辑", isOn: $settings.openAlbumOnArtworkClick)
                 #if os(iOS)
                 Toggle("左滑歌词查看评论", isOn: $settings.swipeToComments)

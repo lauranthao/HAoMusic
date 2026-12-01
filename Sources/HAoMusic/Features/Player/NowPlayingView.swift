@@ -816,6 +816,12 @@ struct NowPlayingView: View {
                 VStack(spacing: Theme.Spacing.component) {
                     NowPlayingArtworkView(size: artworkDim, image: artworkImage, displayedTrackID: displayedArtworkTrackID, isPlaying: player.isPlaying, onTapArtwork: { withAnimation(AppAnimation.spring) { showLyricsOnMobile = true } }, onOpenDestination: onOpenDestination)
                     NowPlayingTrackMetaView(width: artworkDim, onOpenDestination: onOpenDestination, onOpenSoundEffects: { showSoundEffects = true })
+                    // Audio visualizer (Phase 4, 0.2.0): same slot as the
+                    // iOS artwork layer — title, visualizer, mini lyrics.
+                    if settings.visualizerEnabled {
+                        NowPlayingVisualizerView()
+                            .frame(height: settings.visualizerMode.height)
+                    }
                     MiniLyricsView {
                         withAnimation(AppAnimation.spring) {
                             showLyricsOnMobile = true
@@ -931,6 +937,17 @@ struct NowPlayingView: View {
                 .frame(width: artworkDim, height: artworkDim)
                 .anchorPreference(key: PlayerCoverAnchorKey.self, value: .bounds) { $0 }
                 NowPlayingTrackMetaView(width: artworkDim, onOpenDestination: onOpenDestination, onOpenSoundEffects: { showSoundEffects = true })
+                // Audio visualizer (Phase 4, 0.2.0): between the title and
+                // the mini lyrics. The strip leaves with the artwork layer
+                // when the lyrics page opens, and MiniLyrics flexes around
+                // it; when the visualizer is off there is no child and no
+                // gap. (On very short screens + ring mode MiniLyrics can
+                // shrink toward zero — graceful, the lyrics page is one tap
+                // away.)
+                if settings.visualizerEnabled {
+                    NowPlayingVisualizerView()
+                        .frame(height: settings.visualizerMode.height)
+                }
                 MiniLyricsView {
                     showLyricsOnMobile = true
                 }
@@ -1347,6 +1364,13 @@ struct NowPlayingView: View {
                 NowPlayingArtworkView(size: artworkSize, image: artworkImage, displayedTrackID: displayedArtworkTrackID, isPlaying: player.isPlaying, onOpenDestination: onOpenDestination)
             }
             NowPlayingTrackMetaView(width: artworkSize, onOpenDestination: onOpenDestination, onOpenSoundEffects: { showSoundEffects = true })
+
+            // Audio visualizer (Phase 4, 0.2.0): same strip as the classic
+            // artwork layer. The Spacers above and below absorb it.
+            if settings.visualizerEnabled {
+                NowPlayingVisualizerView()
+                    .frame(height: settings.visualizerMode.height)
+            }
 
             VStack(spacing: Theme.Spacing.component) {
                 NowPlayingScrubber()

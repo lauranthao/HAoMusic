@@ -88,6 +88,16 @@ final class AudioSpectrum: ObservableObject {
         store.level(at: index)
     }
 
+    /// Latest raw mono samples for the waveform view, oldest first, each in
+    /// `-1...1`. Main thread only — the returned array is a fresh copy, so
+    /// the audio thread never allocates; it writes into a preallocated ring
+    /// (see `SpectrumStore`). Until the tap has delivered `sampleCount`
+    /// samples the front is silence, so the wave grows in from flat instead
+    /// of showing the previous track's tail.
+    func waveformSnapshot(sampleCount: Int) -> [Float] {
+        store.waveformSnapshot(sampleCount: sampleCount)
+    }
+
 
     #if os(macOS)
     /// One buffer of the engine's final output. Called on a real-time audio
@@ -175,6 +185,12 @@ private final class SpectrumStore: @unchecked Sendable {
     private let mono: UnsafeMutablePointer<Float>
     private let ring: UnsafeMutablePointer<Float>
     private var ringFill = 0
+    /// Raw mono samples for the waveform view: the last ~1s of audio.
+    /// Preallocated; written by the audio thread, read by the UI. Same
+    /// torn-read tolerance as `levels`: a stale sample costs one frame.
+    private let waveformRing: UnsafeMutablePointer<Float>
+    private let waveformHead: UnsafeMutablePointer<Int32>
+    private static let waveformCapacity = 48_000
     private let realp: UnsafeMutablePointer<Float>
     private let imagp: UnsafeMutablePointer<Float>
     private let magnitudes: UnsafeMutablePointer<Float>
@@ -212,6 +228,10 @@ private final class SpectrumStore: @unchecked Sendable {
         mono = .allocate(capacity: n)
         ring = .allocate(capacity: n)
         ring.initialize(repeating: 0, count: n)
+        waveformRing = .allocate(capacity: Self.waveformCapacity)
+        waveformRing.initialize(repeating: 0, count: Self.waveformCapacity)
+        waveformHead = .allocate(capacity: 1)
+        waveformHead.initialize(to: 0)
         realp = .allocate(capacity: Self.binCount)
         imagp = .allocate(capacity: Self.binCount)
         magnitudes = .allocate(capacity: Self.binCount)
@@ -239,6 +259,8 @@ private final class SpectrumStore: @unchecked Sendable {
         window.deallocate()
         mono.deallocate()
         ring.deallocate()
+        waveformRing.deallocate()
+        waveformHead.deallocate()
         realp.deallocate()
         imagp.deallocate()
         magnitudes.deallocate()
@@ -267,6 +289,40 @@ private final class SpectrumStore: @unchecked Sendable {
         }
         ringFill = 0
         liveFlag.pointee = 0
+        // Silence the waveform too: a new track grows its wave in from flat
+        // instead of flashing the previous track's tail.
+        waveformRing.update(repeating: 0, count: Self.waveformCapacity)
+        waveformHead.pointee = 0
+    }
+
+    /// Copy the latest `sampleCount` raw mono samples into a fresh array,
+    /// oldest first. Main thread only; the copy is plain memcpy out of the
+    /// preallocated ring. Short of data (right after a reset) the front is
+    /// silence, because the ring is zeroed on reset and only real samples
+    /// ever overwrite it.
+    func waveformSnapshot(sampleCount: Int) -> [Float] {
+        let count = min(max(sampleCount, 0), Self.waveformCapacity)
+        var out = [Float](repeating: 0, count: count)
+        guard count > 0 else { return out }
+        let capacity = Self.waveformCapacity
+        let head = Int(waveformHead.pointee)
+        // `count <= capacity` and `head >= 0`, so one `+ capacity` is enough
+        // to bring a negative start back into range.
+        let start = (head - count + capacity) % capacity
+        out.withUnsafeMutableBufferPointer { dst in
+            guard let base = dst.baseAddress else { return }
+            if start + count <= capacity {
+                memcpy(base, waveformRing.advanced(by: start),
+                       count * MemoryLayout<Float>.size)
+            } else {
+                let first = capacity - start
+                memcpy(base, waveformRing.advanced(by: start),
+                       first * MemoryLayout<Float>.size)
+                memcpy(base.advanced(by: first), waveformRing,
+                       (count - first) * MemoryLayout<Float>.size)
+            }
+        }
+        return out
     }
 
     // MARK: Tap plumbing
@@ -451,9 +507,32 @@ private final class SpectrumStore: @unchecked Sendable {
             } else {
                 memcpy(ring, src.advanced(by: offset), n * MemoryLayout<Float>.size)
             }
+            // The mono block is in `ring` now: stash it for the waveform
+            // view before `analyze` reads it. One memcpy, no allocation.
+            stashWaveform(ring, count: n)
             analyze(blockFrames: n)
             offset += n
         }
+    }
+
+    /// Copy one mono block into the waveform ring. Audio thread only;
+    /// allocation-free, lock-free. The head advances in a single store
+    /// after the copy, so a reader sees either the old head or the new
+    /// one, never a half-advanced block.
+    private func stashWaveform(_ samples: UnsafeMutablePointer<Float>, count: Int) {
+        let capacity = Self.waveformCapacity
+        let head = Int(waveformHead.pointee)
+        if head + count <= capacity {
+            memcpy(waveformRing.advanced(by: head), samples,
+                   count * MemoryLayout<Float>.size)
+        } else {
+            let first = capacity - head
+            memcpy(waveformRing.advanced(by: head), samples,
+                   first * MemoryLayout<Float>.size)
+            memcpy(waveformRing, samples.advanced(by: first),
+                   (count - first) * MemoryLayout<Float>.size)
+        }
+        waveformHead.pointee = Int32((head + count) % capacity)
     }
 
     /// One FFT over `ring`, folded into the published levels.

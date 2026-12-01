@@ -703,3 +703,10 @@
 "取消点赞" = "Unlike";
 "无法识别这首歌曲" = "Unable to identify this song";
 "无法识别这条评论" = "Unable to identify this comment";
+"频谱" = "Spectrum";
+"波形" = "Waveform";
+"环形" = "Ring";
+"简约" = "Minimal";
+"可视化" = "Visualizer";
+"显示可视化" = "Show Visualizer";
+"可视化模式" = "Visualizer Mode";
