@@ -14,8 +14,10 @@ enum Theme {
     /// 设置 → 外观 → 强调色). Reads the stored custom color; without one
     /// it is the default red. Every call site reads it live, so picking a
     /// color re-tints the app at once: the settings object re-renders the
-    /// root when the stored color changes.
-    static var accent: Color { resolveAccent(customHex: SettingsManager.shared.customAccentHex) }
+    /// root when the stored color changes. Reads UserDefaults through
+    /// `storedCustomAccentHex`, not the @MainActor singleton — a nonisolated
+    /// static cannot touch MainActor-isolated state (primary #74).
+    static var accent: Color { resolveAccent(customHex: SettingsManager.storedCustomAccentHex) }
 
     /// Pure resolver so tests can cover it without the settings singleton.
     static func resolveAccent(customHex: String?) -> Color {
@@ -25,7 +27,7 @@ enum Theme {
     /// Deep end of the accent. The fixed deep red for the default accent
     /// (unchanged look); a derived darkening for a custom accent.
     static var accentDeep: Color {
-        SettingsManager.shared.hasCustomAccent ? accent.darker(by: 0.15) : defaultAccentDeep
+        SettingsManager.hasStoredCustomAccent ? accent.darker(by: 0.15) : defaultAccentDeep
     }
 
     /// Semantic red for errors and destructive actions. The app red
@@ -38,7 +40,7 @@ enum Theme {
     static var accentGradient: LinearGradient {
         LinearGradient(
             colors: [
-                SettingsManager.shared.hasCustomAccent
+                SettingsManager.hasStoredCustomAccent
                     ? accent.lighter(by: 0.08) : defaultAccentLight,
                 accentDeep,
             ],

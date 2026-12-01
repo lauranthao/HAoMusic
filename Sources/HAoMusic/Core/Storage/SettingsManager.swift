@@ -226,6 +226,19 @@ final class SettingsManager: ObservableObject {
     /// keep their exact default values while this is false.
     var hasCustomAccent: Bool { customAccentHex != nil }
 
+    /// The stored custom accent hex, readable from nonisolated contexts:
+    /// Theme's static accessors cannot touch this @MainActor class's
+    /// instance state (Bitrise primary #74: "main actor-isolated property
+    /// can't be used from a nonisolated context"). UserDefaults is
+    /// thread-safe, and the @Published property above is the reactive copy
+    /// — both read the same key, so they never disagree.
+    nonisolated static var storedCustomAccentHex: String? {
+        UserDefaults.standard.string(forKey: Keys.customAccentColor)
+    }
+
+    /// Nonisolated mirror of `hasCustomAccent`, for Theme's static accessors.
+    nonisolated static var hasStoredCustomAccent: Bool { storedCustomAccentHex != nil }
+
     /// The resolved accent color: the custom one, or the default red.
     var accentColor: Color { Theme.resolveAccent(customHex: customAccentHex) }
 
