@@ -1,7 +1,7 @@
 # Phase 8 报告 — Lock Screen（锁屏增强）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 7 提交 `b7eda89`
-- 状态：**实现完成，本地检查通过；待主 agent 提交 + Bitrise primary #63 验证。**
+- 状态：**DONE — Bitrise primary #63 SUCCESS（2026-12-02 01:31，2m24s，181/181，0 失败）。**
 - 规则复述：开工前已按任务书复述 7 条适用规则 + Phase 3/4/5/6/7 教训；无规则冲突，未就地决定任何冲突项（拿不准的选择全在 §5/§11）。
 
 ## 0. 结论
