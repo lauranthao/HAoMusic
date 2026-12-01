@@ -1,7 +1,7 @@
 # Phase 6 报告 — Search（搜索：取消链 + 综合 tab 空态 + 历史规则）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 5 提交 `429bd79`
-- 状态：**代码完成，本地验证通过；待主 agent 提交 + Bitrise primary（下一号 #60，预期 155 + 11 = 166 个测试）。**
+- 状态：**DONE — Bitrise primary #60 SUCCESS（2026-12-02 00:54，1m56s，166/166，0 失败）。**
 - 规则复述：开工前已按任务书复述 7 条适用规则 + Phase 3/4/5 教训；无规则冲突，未就地决定任何冲突项（拿不准的选择全在 §6/§11）。
 
 ## 0. 结论
@@ -136,8 +136,8 @@ Core 里没有可调的建议接口：catalog 只列了端点名字（`hotWords 
 | 7 | 退页不留孤儿请求 | 三处 detached Task 全收进 stored-task + `onDisappear`（§2 表）；`SearchView.swift` 里零未托管 `Task{}`（grep） | 待真机检查（退页后无后台搜索） |
 | 8 | 切平台重跑同查询 | `reloadForProviderChange` 不变；`setQuery` 取消旧建议拉取 + 旧 one-shot load | 待真机检查 |
 | 9 | 失败 tab 可见 + 可重试 | `failedTabs` + `ErrorStateView` + `startRetry` 不变（只换了任务载体）；重试走同一 stored 槽位 | 待真机检查（断网重试） |
-| 10 | 编译通过 | 本地 `swiftc -parse` 3/3；真正的门是 Bitrise（主 agent 跑） | 待 Bitrise（primary #60） |
-| 11 | 155 个旧测试通过 + 11 个新测试 | 旧测试一字未动；新测试 1 个文件 11 个用例（纯逻辑） | 待 Bitrise（primary #60：预期 166/166） |
+| 10 | 编译通过 | 本地 `swiftc -parse` 3/3；真正的门是 Bitrise（主 agent 跑） | DONE（primary #60，BUILD SUCCEEDED） |
+| 11 | 155 个旧测试通过 + 11 个新测试 | 旧测试一字未动；新测试 1 个文件 11 个用例（纯逻辑） | DONE（primary #60：166/166，0 失败） |
 | 12 | 零紫色 | grep 全部改动文件：零命中 | DONE |
 | 13 | 零新增硬编码颜色 | 无新 UI、无新配色 | DONE |
 | 14 | 零音量 UI | grep 改动文件 `volume`：零命中 | DONE |
@@ -172,7 +172,7 @@ Core 里没有可调的建议接口：catalog 只列了端点名字（`hotWords 
 
 | # | 任务 | 状态 |
 |---|---|---|
-| 1 | 主 agent 提交 + Bitrise primary #60（编译 + 155 旧 + 11 新 = 166 测试） | NOT STARTED（待主 agent；改动 4 个路径：1 新 + 3 改，见 §1） |
+| 1 | 主 agent 提交 + Bitrise primary #60（编译 + 155 旧 + 11 新 = 166 测试） | DONE：826b467；**primary #60 SUCCESS（2026-12-02 00:54，1m56s，166/166，0 失败）** |
 | 2 | 真机回归（§7 真机列：五平台搜索、去重/优先顺序、取消/重搜/断网重试、历史不丢、首结果时间、综合 tab 空态、退页无后台搜索、深浅色） | NOT STARTED（待 chen 手机；Appetize 额度 2027-01-01 才恢复） |
 | 3 | macOS 目视：搜索页 macOS 分支渲染（Bitrise 验不到，纯 iOS 目标） | NOT STARTED（需 Mac） |
 | 4 | Phase 7（Settings） | NOT STARTED（待本阶段 Bitrise 通过后派） |
