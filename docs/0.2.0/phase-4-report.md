@@ -1,7 +1,7 @@
 # Phase 4 报告 — Audio Visualizer（音频可视化）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 3 提交 `e128d65`
-- 状态：**代码完成，本地检查通过；待主 agent 提交 + Bitrise primary 验证**
+- 状态：**DONE — Bitrise primary #56 SUCCESS（2026-12-01 23:42，1m59s，127/127，0 失败）。**
 - 规则复述：开工前已按任务书复述 8 条适用规则 + Phase 3 三条教训；无规则冲突，未就地决定任何冲突项。
 
 ## 0. 结论
@@ -121,8 +121,8 @@ classic 布局里 MiniLyrics 是 flex 项；SE（667pt 高）+ 环形模式（96
 | 10 | 播放连续性 | Tap 只装一次（PlayerServiceIOS 原有接线未动）；波形环每块一次 memcpy，不分配、不加锁；无音频线程调 SwiftUI | 待真机检查 |
 | 11 | CPU 下降（关可视化后） | 结构上成立（视图离场 = tick 消失）；本地无 Instruments，**未量化**，待真机/Instruments 测，不编数字 | 待 Instruments |
 | 12 | 长时间播放无明显内存增长 | 波形环预分配 192KB 固定大小，不随播放增长；视图层每帧分配只有快照数组（24_000 Float，瞬时）；本地能量化的手段没有，待真机 | 待真机 |
-| 13 | 编译通过 | 本地 `swiftc -parse` 10/10；真正的门是 Bitrise（主 agent 跑） | 待 Bitrise |
-| 14 | 9 个旧测试文件通过 + 10 个新测试 | 旧测试一字未动；新测试 `AudioSpectrumUITests.swift` 10 个用例（纯逻辑）；Bitrise primary 由主 agent 跑 | 待 Bitrise |
+| 13 | 编译通过 | 本地 `swiftc -parse` 10/10；真正的门是 Bitrise（主 agent 跑） | DONE（primary #56，BUILD SUCCEEDED） |
+| 14 | 9 个旧测试文件通过 + 10 个新测试 | 旧测试一字未动；新测试 `AudioSpectrumUITests.swift` 10 个用例（纯逻辑）；Bitrise primary 由主 agent 跑 | DONE（primary #56：127/127，0 失败；AudioSpectrumUITests 10/10 全过；Tests 标签页显示 0 是工作流用 script 跑 xcodebuild 未导出报告，以日志为准） |
 | 15 | 零紫色 | grep 全部改动文件：零命中 | DONE |
 | 16 | 零新增硬编码颜色 | 新文件颜色全是 `Theme.accent` / `Theme.accentGradient` + `.white.opacity`（播放器既有 palette）；无 `Color(red:` / `.red` / `.purple` | DONE |
 | 17 | 零音量 UI | grep 新文件 `volume`：零命中；`settings.volume` 仍只有声明（SettingsManager.swift:132） | DONE |
@@ -153,13 +153,13 @@ classic 布局里 MiniLyrics 是 flex 项；SE（667pt 高）+ 环形模式（96
 
 | # | 任务 | 状态 |
 |---|---|---|
-| 1 | 主 agent 提交 + Bitrise primary（编译 + 117 旧 + 10 新 = 127 测试） | NOT STARTED（主 agent 做） |
+| 1 | 主 agent 提交 + Bitrise primary（编译 + 117 旧 + 10 新 = 127 测试） | DONE：7e65042；**primary #56 SUCCESS（2026-12-01 23:42，1m59s，127/127，0 失败）** |
 | 2 | 真机回归（§7 真机列：4 模式实时/非实时态、切歌、暂停、开关、Reduce Motion、深浅色） | NOT STARTED（待 chen 手机；Appetize 额度 2027-01-01 才恢复） |
 | 3 | CPU / 内存量化（关可视化后 CPU 下降、长时间播放无明显内存增长） | NOT STARTED（需 Instruments / 真机，本地无手段；结构上成立，数字待测） |
 | 4 | macOS 目视：regular 左栏 + classic macOS 分支的条带（Bitrise 验不到，需 Mac） | NOT STARTED（Bitrise 验不到，需 Mac） |
 | 5 | 迷你播放器波形 | NOT STARTED（后续候选，见 §6.4） |
 | 6 | `bandEdges` 更细频段 | NOT STARTED（需主 agent 定是否另开一腿，见 §6.2） |
-| 7 | Phase 5（Library + Smart Playlist） | NOT STARTED（待 Bitrise 通过后派） |
+| 7 | Phase 5（Library + Smart Playlist） | 已派（待协调人交回） |
 | 8 | `LocalMusicStore.swift:631` main actor 警告 | NOT STARTED（与本阶段无关，#54 日志遗留，留待后续阶段） |
 
 ## 11. 需要主 agent 决定的事
