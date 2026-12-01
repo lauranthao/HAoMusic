@@ -1,7 +1,7 @@
 # Phase 3 报告 — Player（播放器视觉升级 + 大 UI 拆分）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 2 提交 `2d26ca8`
-- 状态：**代码完成；Bitrise primary #53 / #54 均编译失败（各 2 / 5 个错，均已修，见 §8），待重新验证**
+- 状态：**DONE — Bitrise primary #55 SUCCESS（2026-12-01 23:21，2m26s，117/117，0 失败）。#53/#54 的编译错均已修（见 §8）。**
 - 规则复述：开工前已按任务书复述 15 条适用规则；无规则冲突，未就地决定任何冲突项。
 
 ## 0. 结论
@@ -133,8 +133,8 @@ PlaybackEngine、PlayerService / PlayerServiceIOS、全部平台代码（网易/
 | 13 | 切歌 | 切歌路径未动（`player.next/previous` + `player.currentTrack` 驱动）；封面交叉淡入逐字保留（§7.14） | 待真机检查 |
 | 14 | 切歌不闪 | `artworkSurface` 逐字保留：`.id(displayedTrackID)`（新图到了才推进 ID）+ 旧图 hold 住 + `.transition(.opacity)`（Artwork 文件） | 待真机检查 |
 | 15 | 失败恢复 | 失败记忆/回落逻辑在 PlayerService/解析层，未碰 | 待真机检查 |
-| 16 | 编译通过 | 本地 `swiftc -parse` 8/8；真正的门是 Bitrise（主 agent 跑） | 待 Bitrise |
-| 17 | 9 个旧测试通过 | 本地未跑测试（无 xcodebuild）；Bitrise primary 由主 agent 跑 | 待 Bitrise |
+| 16 | 编译通过 | 本地 `swiftc -parse` 8/8；真正的门是 Bitrise（主 agent 跑） | DONE（primary #55，46s 编译通过） |
+| 17 | 9 个旧测试通过 | 本地未跑测试（无 xcodebuild）；Bitrise primary 由主 agent 跑 | DONE（primary #55：117/117，0 失败；Tests 标签页显示 0 是工作流用 script 跑 xcodebuild 未导出报告，以日志为准） |
 | 18 | 零紫色 | grep 全部改动文件：零命中 | DONE |
 | 19 | 零新增硬编码颜色 | 新文件里的颜色全是搬移的旧代码；三个 struct 包装器不含任何颜色字面量 | DONE |
 | 20 | 零音量 UI | grep 播放器文件 `volume`：零命中（注释除外）；`settings.volume` 仍只有声明 | DONE |
@@ -168,13 +168,13 @@ PlaybackEngine、PlayerService / PlayerServiceIOS、全部平台代码（网易/
 
 | # | 任务 | 状态 |
 |---|---|---|
-| 1 | 主 agent 提交 + Bitrise primary（编译 + 117 测试） | PARTIAL：已提交 e7f09b3；primary #53 FAILED（2 个编译错，§8 第 4 条已修 ca713fb）；primary #54 FAILED（5 个编译错，§8 第 5 条已修）；修复后重新触发 Bitrise，待结果 |
+| 1 | 主 agent 提交 + Bitrise primary（编译 + 117 测试） | DONE：e7f09b3 + 修复 ca713fb + f364ff2；primary #53 FAILED（§8 第 4 条）→ #54 FAILED（§8 第 5 条）→ **#55 SUCCESS（2026-12-01 23:21，2m26s，117/117，0 失败）** |
 | 2 | 真机回归（§7 真机列：播放/切歌/歌词/队列/循环/收藏/均衡器） | NOT STARTED（待 chen 手机；Appetize 额度 2027-01-01 才恢复） |
 | 3 | macOS 目视：`trackMetaView` 标题 17→13、歌手 15→12；`homeCardTitle` 13→15（§3、§6.1） | NOT STARTED（Bitrise 验不到，需 Mac） |
 | 4 | `homeCoverCardTextHeight` macOS token | NOT STARTED（留 Phase 9，见 §6.3） |
 | 5 | 56pt 头像：评论卡 1 处 + 我的页 3 处 | NOT STARTED（不归 Phase 3，见 §6.2） |
 | 6 | `NowPlayingCompactLayout.swift` | NOT STARTED（经核实不建，见 §4；不是遗漏） |
-| 7 | Phase 4（Visualizer） | NOT STARTED（待 Bitrise 通过后派） |
+| 7 | Phase 4（Visualizer） | 已派（待协调人交回） |
 
 ## 11. 需要主 agent 决定的事
 
