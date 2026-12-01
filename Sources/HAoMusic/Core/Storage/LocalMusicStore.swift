@@ -150,6 +150,20 @@ final class LocalMusicStore: ObservableObject {
     /// All local tracks, newest added first.
     var tracks: [Track] { entries.map(\.track) }
 
+    /// (track, import date) pairs for smart-playlist matching. Additive
+    /// API for Phase 5 — no behavior change: the import date is the
+    /// `addedDate` a rule can test.
+    var tracksWithAddedDate: [(track: Track, dateAdded: Date)] {
+        entries.map { ($0.track, $0.dateAdded) }
+    }
+
+    /// Last in-app play of a local track, if it was played (`recent.json`
+    /// record). Additive API for Phase 5 — the `lastPlayed` a rule can
+    /// test. Returns nil for tracks never played in-app.
+    func lastPlayedAt(for id: Int) -> Date? {
+        recentRecords.first(where: { $0.trackID == id })?.lastPlayedAt
+    }
+
     /// Grouped by album; empty album goes under "未知专辑". Within a group
     /// newest first; groups ordered by their newest track, newest first.
     var albums: [(name: String, tracks: [Track])] {

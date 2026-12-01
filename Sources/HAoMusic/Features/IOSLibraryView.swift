@@ -23,6 +23,8 @@ struct IOSLibraryView: View {
     @State private var isLoadingRecents = true
     @ObservedObject private var downloads = DownloadManager.shared
     @ObservedObject private var localMusic = LocalMusicStore.shared
+    @ObservedObject private var smartPlaylists = SmartPlaylistStore.shared
+    @State private var editingSmartPlaylistDraft: SmartPlaylist?
     private let player = PlayerService.shared
 
     /// The liked list first, then the user's own playlists (the
@@ -158,6 +160,31 @@ struct IOSLibraryView: View {
                         }
                     }
 
+                    // Smart playlists (Phase 5): device-local rule sets,
+                    // shown whether or not the user is logged in.
+                    VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+                        HStack {
+                            SectionHeader(title: "智能歌单", action: { openDestination(.smartPlaylists) }, largeTitle: true)
+                            Spacer()
+                            Button {
+                                editingSmartPlaylistDraft = SmartPlaylist(name: "", rules: [])
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("新建智能歌单")
+                        }
+                        .padding(.horizontal, Theme.Layout.contentInset)
+
+                        if smartPlaylists.playlists.isEmpty {
+                            ShelfEmptyRow(title: "还没有智能歌单")
+                        } else {
+                            smartPlaylistList(smartPlaylists.playlists)
+                        }
+                    }
+
                     VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
                         SectionHeader(title: "收藏的专辑", action: { openDestination(.collections(.albums)) }, largeTitle: true)
                             .padding(.horizontal, Theme.Layout.contentInset)
@@ -197,6 +224,7 @@ struct IOSLibraryView: View {
             .padding(.bottom, Theme.Layout.contentInset - 8)
         }
         .task(id: account.provider.rawValue) {
+            await smartPlaylists.refresh()
             await loadRecents()
         }
         // No system title on iOS: the 34pt in-content title above is the
@@ -223,6 +251,15 @@ struct IOSLibraryView: View {
                 }
             }
             Button("取消", role: .cancel) { newPlaylistName = "" }
+        }
+        .sheet(item: $editingSmartPlaylistDraft) { draft in
+            SmartPlaylistEditor(playlist: draft, isNew: smartPlaylists.playlist(id: draft.id) == nil) { saved in
+                smartPlaylists.savePlaylist(saved)
+            } onDelete: {
+                if smartPlaylists.playlist(id: draft.id) != nil {
+                    smartPlaylists.deletePlaylist(draft)
+                }
+            }
         }
     }
 
@@ -424,6 +461,9 @@ struct IOSLibraryView: View {
         let plays = (try? await MusicAPI.recentSongs()) ?? []
         guard !Task.isCancelled else { return }
         recentPlays = Array(plays.prefix(10))
+        // The smart-playlist store merges the full list into its
+        // candidates, so "最近播放" rules can match.
+        smartPlaylists.applyRecents(plays)
     }
 
     private func createdPlaylistList(_ playlists: [PlaylistSummary]) -> some View {
@@ -443,6 +483,49 @@ struct IOSLibraryView: View {
                                 .font(Theme.Typography.trackTitle)
                                 .lineLimit(1)
                             Text("\(playlist.trackCount) 首")
+                                .font(Theme.Typography.secondary)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                    .padding(.vertical, Theme.Spacing.control)
+                }
+                .buttonStyle(.plain)
+                if index < playlists.count - 1 {
+                    Divider()
+                }
+            }
+        }
+        .padding(.horizontal, Theme.Layout.contentInset)
+    }
+
+    /// Smart-playlist rows: same 56pt row shape as `createdPlaylistList`,
+    /// but a rule set has no cover art — a 56pt accent-tinted tile with
+    /// the smart-playlist glyph instead.
+    private func smartPlaylistList(_ playlists: [SmartPlaylist]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
+                NavigationLink(value: Destination.smartPlaylist(playlist.id)) {
+                    HStack(spacing: Theme.Spacing.small) {
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 24))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 56, height: 56)
+                            .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                            )
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(playlist.name)
+                                .font(Theme.Typography.trackTitle)
+                                .lineLimit(1)
+                            Text("\(playlist.summary) · \(smartPlaylists.matches[playlist.id]?.count ?? 0) 首")
                                 .font(Theme.Typography.secondary)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()

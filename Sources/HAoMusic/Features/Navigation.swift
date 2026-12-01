@@ -89,6 +89,8 @@ enum SidebarItem: Hashable {
     case recents
     case collections
     case cloud
+    /// Smart playlists (Phase 5): device-local, no login needed.
+    case smartPlaylists
     case playlist(Int)
 }
 
@@ -109,6 +111,9 @@ enum Destination: Hashable {
     case cloud
     case localMusic
     case search(String)
+    /// Smart playlists (Phase 5): the list, and one playlist's detail.
+    case smartPlaylists
+    case smartPlaylist(UUID)
 }
 
 /// One 我的 page section as a full list page.
@@ -175,6 +180,10 @@ struct DestinationsModifier: ViewModifier {
                     LocalMusicView()
                 case .search(let query):
                     SearchView(query: query)
+                case .smartPlaylists:
+                    SmartPlaylistListView()
+                case .smartPlaylist(let id):
+                    SmartPlaylistDetailView(playlistID: id)
                 }
             }
             .playerContentInset()

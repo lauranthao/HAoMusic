@@ -28,6 +28,9 @@ struct SidebarView: View {
                     row(.likedSongs, title: "我喜欢的音乐", icon: "heart.fill")
                 }
                 row(.downloaded, title: "已下载", icon: "arrow.down.circle.fill")
+                // Device-local smart playlists work without login, like
+                // downloads — so the row sits outside the auth gate.
+                row(.smartPlaylists, title: "智能歌单", icon: "wand.and.stars")
                 if account.hasAuthCookie {
                     row(.daily, title: "每日推荐", icon: "calendar")
                     row(.recents, title: "最近播放", icon: "clock.fill")

@@ -70,6 +70,8 @@
 		B8ABC71C5ED1414A7B1B8D45 = {isa = PBXBuildFile; fileRef = BA1AF28E54E1D2B65FD405F0; };
 		2500FBB3CDB29AD076FC1EAA = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
 		A98D3F85745690C17921F64D = {isa = PBXBuildFile; fileRef = 2500FBB3CDB29AD076FC1EAA; };
+		4CA91979284D9EE22F7C89CC = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylist.swift; sourceTree = "<group>"; };
+		B12D858972EDA13FB10D2FEA = {isa = PBXBuildFile; fileRef = 4CA91979284D9EE22F7C89CC; };
 		585C22F0121B010352E9B6A5 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackSearch.swift; sourceTree = "<group>"; };
 		F8A583E0D1FBA87E32F5911D = {isa = PBXBuildFile; fileRef = 585C22F0121B010352E9B6A5; };
 		699B4BAE8B9D863E7839BE32 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Furigana.swift; sourceTree = "<group>"; };
@@ -265,6 +267,10 @@
 		2C2BF84A6092959E9DBB64E3 = {isa = PBXBuildFile; fileRef = C7A0BFC435C84CAEF4516D30; };
 		07F2AC05A37239E076A0C98C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistSnapshotStore.swift; sourceTree = "<group>"; };
 		B3A6907E57209B0629A18662 = {isa = PBXBuildFile; fileRef = 07F2AC05A37239E076A0C98C; };
+		ED273F0C5C9ACA51546804D6 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistEvaluator.swift; sourceTree = "<group>"; };
+		7C67EADB299919263414AD9A = {isa = PBXBuildFile; fileRef = ED273F0C5C9ACA51546804D6; };
+		A055B59C8CC563ABFA1C1F53 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistStore.swift; sourceTree = "<group>"; };
+		D3BFEB6394278F835D561F2E = {isa = PBXBuildFile; fileRef = A055B59C8CC563ABFA1C1F53; };
 		2662470522F9B52FF29E6580 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseChecker.swift; sourceTree = "<group>"; };
 		65BD44815066F56869F2A44D = {isa = PBXBuildFile; fileRef = 2662470522F9B52FF29E6580; };
 		56F424C553964D60A00A3D91 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsManager.swift; sourceTree = "<group>"; };
@@ -380,6 +386,10 @@
 		B843B2D905FCF64DBFFF07C9 = {isa = PBXBuildFile; fileRef = 7C2C4A3BBF33072D66C1A38E; };
 		927E601E1F2C269C1041EA66 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryPages.swift; sourceTree = "<group>"; };
 		7C5DEDA3CCAC02BC52C7E9D1 = {isa = PBXBuildFile; fileRef = 927E601E1F2C269C1041EA66; };
+		0F3402103463838DF15E22DD = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistView.swift; sourceTree = "<group>"; };
+		C5D1478C7098B62B9E232A62 = {isa = PBXBuildFile; fileRef = 0F3402103463838DF15E22DD; };
+		0D89473F7CDBD09709A0D80E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistEditor.swift; sourceTree = "<group>"; };
+		756EEA0251021B0CA676FD91 = {isa = PBXBuildFile; fileRef = 0D89473F7CDBD09709A0D80E; };
 		ABBA43293F0423F0E8B0FFFB = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginSheet.swift; sourceTree = "<group>"; };
 		AD75DCE2B98D145A81AB934F = {isa = PBXBuildFile; fileRef = ABBA43293F0423F0E8B0FFFB; };
 		CDB7411F81D555A7C69BB71E = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
@@ -699,6 +709,7 @@
 				BA1AF28E54E1D2B65FD405F0,
 				2500FBB3CDB29AD076FC1EAA,
 				585C22F0121B010352E9B6A5,
+				4CA91979284D9EE22F7C89CC,
 			);
 			name = Models;
 			path = Models;
@@ -828,6 +839,8 @@
 				43E5FDC109E0448C95375FEE,
 				2CA334F3868EA2CA6A3FC9A2,
 				C899DE7D81DF6ABB4F22DFB4,
+				ED273F0C5C9ACA51546804D6,
+				A055B59C8CC563ABFA1C1F53,
 			);
 			name = Storage;
 			path = Storage;
@@ -920,6 +933,8 @@
 				683B96215E00E46DA019FEE0,
 				F61B883F5B3023DEF5A7888A,
 				EB423F83D3C25BDAD329EDE7,
+				0F3402103463838DF15E22DD,
+				0D89473F7CDBD09709A0D80E,
 			);
 			name = Pages;
 			path = Pages;
@@ -1487,6 +1502,11 @@
 				DCE65C02B8A796D7569FE407,
 				86796C38ACBD96F1ABCDA15B,
 				F471E2F72F37BBFB5ADFCC59,
+				B12D858972EDA13FB10D2FEA,
+				7C67EADB299919263414AD9A,
+				D3BFEB6394278F835D561F2E,
+				C5D1478C7098B62B9E232A62,
+				756EEA0251021B0CA676FD91,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1782,6 +1802,9 @@
 				890481B9CEF95EFF24AF9581,
 				ACBF2D1272F9EB7E6C19A207,
 				5C9096CC0A00DA0D8DDEF85F,
+				00E8EA6B2FFB83A40798EE17,
+				D7B91E438F06D89C080A5B77,
+				6912B492815A76E90D211E9C,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1892,6 +1915,9 @@
 				7AA7E9161884AA99B10615C7,
 				01EC19254935E0BDEC334CDC,
 				ECD4E2CD0FABCA4BB6371195,
+				CBB73017AC0B6DF0EF393A40,
+				8969ED980C7337B641A77983,
+				85C78255061CA5FB5F10BCD2,
 			);
 			path = HAoMusicTests;
 			sourceTree = "<group>";
@@ -1902,6 +1928,12 @@
 		5ECF336A7E3ED19CE0EC7D3A = {isa = PBXBuildFile; fileRef = 1719EBDAA458AE118CD89FFE; };
 		ECD4E2CD0FABCA4BB6371195 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSpectrumUITests.swift; sourceTree = "<group>"; };
 		5C9096CC0A00DA0D8DDEF85F = {isa = PBXBuildFile; fileRef = ECD4E2CD0FABCA4BB6371195; };
+		CBB73017AC0B6DF0EF393A40 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistModelTests.swift; sourceTree = "<group>"; };
+		00E8EA6B2FFB83A40798EE17 = {isa = PBXBuildFile; fileRef = CBB73017AC0B6DF0EF393A40; };
+		8969ED980C7337B641A77983 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistEvaluatorTests.swift; sourceTree = "<group>"; };
+		D7B91E438F06D89C080A5B77 = {isa = PBXBuildFile; fileRef = 8969ED980C7337B641A77983; };
+		85C78255061CA5FB5F10BCD2 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistStoreTests.swift; sourceTree = "<group>"; };
+		6912B492815A76E90D211E9C = {isa = PBXBuildFile; fileRef = 85C78255061CA5FB5F10BCD2; };
 		CA89BC1A18CA4BFE690FEEE7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnblockFailureMemoryTests.swift; sourceTree = "<group>"; };
 		1AFF3394A026737C247D5995 = {isa = PBXBuildFile; fileRef = CA89BC1A18CA4BFE690FEEE7; };
 		0F1419CCB8C73B45F3C41479 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHelpers.swift; sourceTree = "<group>"; };

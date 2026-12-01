@@ -1,0 +1,225 @@
+import SwiftUI
+
+/// Smart Playlist list + detail (Phase 5, 0.2.0).
+///
+/// The list shows every saved rule set with its live match count; the
+/// detail shows the rules as chips and the matching tracks in the shared
+/// `TrackListView` (same row style and missing-cover placeholder as
+/// every other song list). Playing uses `source: .none, context: nil`:
+/// a smart playlist is a dynamic local list, not a reloadable place,
+/// so no `PlayContext` kind fits it and nothing is recorded as a place.
+///
+/// Deleting here deletes only the rule record — tracks, downloads and
+/// local audio files are untouched (see `SmartPlaylistStore`).
+struct SmartPlaylistListView: View {
+    @ObservedObject private var store = SmartPlaylistStore.shared
+
+    /// The draft being edited, or a fresh draft for "new". Editing a
+    /// draft never touches the saved playlist until Save.
+    @State private var editingDraft: SmartPlaylist?
+    @State private var pendingDelete: SmartPlaylist?
+
+    var body: some View {
+        Group {
+            if store.playlists.isEmpty {
+                EmptyStateView(
+                    icon: "wand.and.stars",
+                    title: "还没有智能歌单",
+                    subtitle: "按规则自动收集歌曲，比如「最近 7 天播放过的歌」或「时长超过 5 分钟的歌」。")
+                VStack {
+                    Button("新建智能歌单") {
+                        editingDraft = SmartPlaylist(name: "", rules: [])
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(.top, Theme.Spacing.group)
+            } else {
+                List {
+                    ForEach(store.playlists) { playlist in
+                        NavigationLink(value: Destination.smartPlaylist(playlist.id)) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                                Text(playlist.name)
+                                    .font(Theme.Typography.trackTitle)
+                                    .lineLimit(1)
+                                Text("\(playlist.summary) · \(store.matches[playlist.id]?.count ?? 0) 首")
+                                    .font(Theme.Typography.secondary)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .contextMenu {
+                            Button("编辑") {
+                                editingDraft = playlist
+                            }
+                            Button("删除", role: .destructive) {
+                                pendingDelete = playlist
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .navigationTitle("智能歌单")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    editingDraft = SmartPlaylist(name: "", rules: [])
+                } label: {
+                    Label("新建智能歌单", systemImage: "plus")
+                }
+            }
+        }
+        .sheet(item: $editingDraft) { draft in
+            SmartPlaylistEditor(playlist: draft, isNew: store.playlist(id: draft.id) == nil) { saved in
+                store.savePlaylist(saved)
+            } onDelete: {
+                if store.playlist(id: draft.id) != nil {
+                    store.deletePlaylist(draft)
+                }
+            }
+        }
+        .confirmationDialog(
+            "删除智能歌单",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                if let playlist = pendingDelete {
+                    store.deletePlaylist(playlist)
+                }
+                pendingDelete = nil
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只删除这条规则，不会删除任何歌曲。")
+        }
+        .task {
+            await store.refresh()
+            await loadRecents()
+        }
+    }
+
+    /// Same guards as the library's recents shelf: a cookie is required
+    /// and QQ has no recents endpoint. The store merges the list into
+    /// its candidates; it never fetches it itself.
+    private func loadRecents() async {
+        let account = AccountStore.shared
+        guard account.hasAuthCookie, account.provider != .qq else { return }
+        guard let plays = try? await MusicAPI.recentSongs() else { return }
+        store.applyRecents(plays)
+    }
+}
+
+/// One smart playlist: its rules as chips, then the matching tracks.
+/// The list is dynamic — an empty result is a state, not an error, so
+/// it gets an explicit hint instead of a blank page.
+struct SmartPlaylistDetailView: View {
+    let playlistID: UUID
+
+    @ObservedObject private var store = SmartPlaylistStore.shared
+    @State private var editingDraft: SmartPlaylist?
+    @State private var showDeleteConfirm = false
+
+    private var playlist: SmartPlaylist? { store.playlist(id: playlistID) }
+    private var tracks: [Track] { store.matches[playlistID] ?? [] }
+
+    var body: some View {
+        Group {
+            if let playlist {
+                detail(playlist)
+            } else {
+                EmptyStateView(
+                    icon: "music.note.list",
+                    title: "歌单不存在",
+                    subtitle: "这个智能歌单可能已被删除。")
+            }
+        }
+        .navigationTitle(playlist?.name ?? "智能歌单")
+        .toolbar {
+            if playlist != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("编辑规则") {
+                            editingDraft = playlist
+                        }
+                        Button("删除智能歌单", role: .destructive) {
+                            showDeleteConfirm = true
+                        }
+                    } label: {
+                        Label("更多", systemImage: "ellipsis.circle")
+                    }
+                }
+            }
+        }
+        .sheet(item: $editingDraft) { draft in
+            SmartPlaylistEditor(playlist: draft, isNew: false) { saved in
+                store.savePlaylist(saved)
+            } onDelete: {
+                store.deletePlaylist(draft)
+            }
+        }
+        .confirmationDialog(
+            "删除智能歌单",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                if let playlist {
+                    store.deletePlaylist(playlist)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只删除这条规则，不会删除任何歌曲。")
+        }
+        .task {
+            await store.refresh()
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ playlist: SmartPlaylist) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                    Text(playlist.summary)
+                        .font(Theme.Typography.secondary)
+                        .foregroundStyle(.secondary)
+                    // Rule chips, one quiet capsule per rule.
+                    VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                        ForEach(playlist.rules) { rule in
+                            Text(rule.summary)
+                                .font(Theme.Typography.secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(.primary.opacity(0.06), in: Capsule())
+                        }
+                    }
+                    HStack(spacing: Theme.Spacing.component) {
+                        DetailPlayButton(disabled: tracks.isEmpty) {
+                            PlayerService.shared.play(tracks: tracks, source: .none)
+                        }
+                        Text("\(tracks.count) 首")
+                            .font(Theme.Typography.secondary)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, Theme.Layout.contentInset)
+
+                if tracks.isEmpty {
+                    EmptyStateView(
+                        icon: "music.note.list",
+                        title: "没有匹配的歌曲",
+                        subtitle: "没有歌曲符合这些规则。试试放宽条件，或先播放几首歌再回来。")
+                    .padding(.top, Theme.Spacing.group)
+                } else {
+                    TrackListView(tracks: tracks, style: .full, source: .none)
+                }
+            }
+            .padding(.top, Theme.Spacing.component)
+        }
+    }
+}
