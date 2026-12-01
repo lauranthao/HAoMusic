@@ -2,7 +2,7 @@
 
 > 分支 `hao-music-0.2.0-deep`，基准 `246f5ba` → Phase 9 完成点 `e42573a` + 本阶段改动。
 > 本阶段只做验收、版本统一与交付文档：**不做 UI 改动，不动任何业务代码，不合并，不发版**。
-> 状态：本地检查全部通过；**Bitrise primary #66 SUCCESS（2026-12-02 02:10，2m42s，194/194，0 失败；主 agent 亲自读了下载的完整日志核实，见 §10）**。ipa 工作流、Archive 产物版本号、macOS 目视、全部真机项均待验证（见 §12），不写成通过。
+> 状态：**DONE（代码与构建）——Bitrise primary #66 SUCCESS（194/194）+ ipa #67 SUCCESS（测试 IPA 已出，包内版本实测 0.2.0 / 11，见 §10）**。真机项（五平台回归、性能体感、macOS 目视、CarPlay 真车）待 chen 手机验证（见 §12），不写成通过。
 
 ## 0. 结论
 
@@ -168,7 +168,7 @@ Phase 0 的四处不一致现状核实：与基线完全一致（version.json 0.
 | 8 | 测试结果 | DONE | 194/194，0 失败——Bitrise primary #66 SUCCESS（2026-12-02 02:10，2m42s；主 agent 读完整日志核实：`Executed 194 tests, with 0 failures (0 unexpected)`；新 `NowPlayingMetadataTests` 7 个全过，见 §10） |
 | 9 | 五个平台兼容性测试结果 | PARTIAL | 代码层面 DONE，见 five-platform-regression.md；**真机部分待 chen 手机验证** |
 | 10 | 性能测试数据 | PARTIAL | 代码级审计 + 契约测试 DONE（§6.2）；**设备级指标全部“未测”（§6.1），不编数** |
-| 11 | 构建结果 | PARTIAL | primary #50–#66：11 次 SUCCESS / 6 次 FAILED 后修复通过（§10）；**ipa 工作流待跑；Archive 产物版本号待验** |
+| 11 | 构建结果 | DONE | primary #50–#66：11 次 SUCCESS / 6 次 FAILED 后修复通过；ipa #67 SUCCESS（2026-12-02 02:22，2m13s）；Archive 产物版本号已实测：包内 CFBundleShortVersionString 0.2.0 / CFBundleVersion 11（§10） |
 | 12 | 未完成事项和已知问题 | DONE | 已列出，见 §12 |
 
 ## 9. 发现的问题
@@ -213,7 +213,7 @@ Phase 0 的四处不一致现状核实：与基线完全一致（version.json 0.
 
 ## 12. 尚未完成的任务（待验证，勿写成通过）
 
-- **ipa 工作流 + Archive 产物版本号**：Archive 产物里的 CFBundleShortVersionString / CFBundleVersion 必须实测为 0.2.0 / 11；产物名 `HAoMusic-v0.2.0.zip`；IPA 下载后验大小、md5、包内版本。
+- **ipa 工作流**：#67 SUCCESS（2026-12-02 02:22，2m13s，xcode-archive development 导出）。产物 `HAoMusic-v0.2.0.zip`，7,945,548 字节，md5 `65b13b929c01d51b3243e6c5e356864c`；主 agent 亲自解包核实：包内 CFBundleShortVersionString 0.2.0、CFBundleVersion 11、bundle id com.haostudio.music、MinimumOSVersion 16.0。测试 IPA 已发 chen（~/workspace/.tmp/music020b11/HAoMusic.ipa）；**未合并 HAoMusic，未建 GitHub Release**——等 chen 测好再合并、再发版。
 - **真机用例**：Phase 8 的 12 项（chen-test-notes.md §A）+ Phase 9 的 5 项（§B）+ macOS 目视 3 项（§C）+ 五平台回归表（five-platform-regression.md §2）——全部待 chen 手机验证。
 - **设备级性能指标**：FPS、滚动帧率、1 小时内存曲线——无 Instruments、无真机，全部“未测”；有真机 + Instruments 再补数，不编。
 - **macOS 构建**：工程纯 iOS 目标，macOS 代码 CI 零覆盖；`MACOSX_DEPLOYMENT_TARGET` 未设（§4）。
