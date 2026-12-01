@@ -131,6 +131,10 @@ extension Array where Element == Destination {
 
 /// Registers all shared navigation destinations on a stack.
 struct DestinationsModifier: ViewModifier {
+    #if os(iOS)
+    @ObservedObject private var wallpaperLoader = WallpaperImageLoader.shared
+    #endif
+
     func body(content: Content) -> some View {
         content.navigationDestination(for: Destination.self) { destination in
             Group {
@@ -187,6 +191,14 @@ struct DestinationsModifier: ViewModifier {
                 }
             }
             .playerContentInset()
+            #if os(iOS)
+            // Wallpaper is a background layer only (see tabStack): before
+            // this, pushed pages kept the system background, so only the
+            // tab roots showed the photo (chen 2026-12-02: some pages had
+            // no wallpaper at all). Detail pages keep their own artwork
+            // background on top of this layer.
+            .background { WallpaperBackgroundView(image: wallpaperLoader.image) }
+            #endif
             #if os(macOS)
             // The main window draws navigation beside the detail title
             // (`PageNavigationBand`), keeping the sidebar toggle fixed.

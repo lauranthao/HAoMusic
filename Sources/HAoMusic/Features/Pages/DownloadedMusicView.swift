@@ -61,11 +61,11 @@ struct DownloadedMusicView: View {
                 .padding(.bottom, Theme.Layout.contentInset - 8)
         }
         // NavigationStack keeps its previous page behind this destination.
-        // Give the music page a surface so transparent scroll content cannot
-        // show the previous list through a saved-collection page. The artwork
-        // tint goes on before it, so the opaque color sits behind the tint.
+        // The destination's wallpaper layer (DestinationsModifier) is the
+        // surface: transparent scroll content shows the photo, not the
+        // previous list. The artwork tint goes on top of it when there is
+        // a cover; with no cover the photo shows instead of a flat color.
         .detailArtworkBackground(visible.first?.album.picUrl)
-        .background(Platform.windowBackgroundColor)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the

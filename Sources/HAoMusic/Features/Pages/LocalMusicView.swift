@@ -91,7 +91,6 @@ struct LocalMusicView: View {
                     .padding(.bottom, Theme.Layout.contentInset - 8)
             }
         }
-        .background(Platform.windowBackgroundColor)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the
@@ -732,7 +731,6 @@ private struct LocalMusicRecentView: View {
                     .padding(.bottom, Theme.Layout.contentInset - 8)
             }
         }
-        .background(Platform.windowBackgroundColor)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the
@@ -863,7 +861,6 @@ private struct LocalMusicGroupView: View {
                     .padding(.bottom, Theme.Layout.contentInset - 8)
             }
         }
-        .background(Platform.windowBackgroundColor)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the
