@@ -46,6 +46,14 @@ final class NowPlayingRateTests: XCTestCase {
         infoCenter.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] as? Double
     }
 
+    private func publishedQueuePosition() -> (index: Int?, count: Int?) {
+        let info = infoCenter.nowPlayingInfo
+        return (
+            info?[MPNowPlayingInfoPropertyPlaybackQueueIndex] as? Int,
+            info?[MPNowPlayingInfoPropertyPlaybackQueueCount] as? Int
+        )
+    }
+
     // MARK: - updateMetadata rate truth
 
     func testRateZeroShowsPausedOnLockScreen() {
@@ -103,5 +111,73 @@ final class NowPlayingRateTests: XCTestCase {
                        "updateElapsed with rate 1.0 (resume) must show playing")
         XCTAssertEqual(publishedRate(), 1.0,
                        "the published playback rate must rise to 1.0 after updateElapsed(rate: 1.0)")
+    }
+
+    // MARK: - Queue position (Phase 8)
+
+    func testQueuePositionPublishedWhenProvided() {
+        NowPlayingManager.shared.updateMetadata(for: makeTrack(), duration: 200, queueIndex: 2, queueCount: 5)
+
+        let position = publishedQueuePosition()
+        XCTAssertEqual(position.index, 2,
+                       "explicit queueIndex must be published as MPNowPlayingInfoPropertyPlaybackQueueIndex")
+        XCTAssertEqual(position.count, 5,
+                       "explicit queueCount must be published as MPNowPlayingInfoPropertyPlaybackQueueCount")
+    }
+
+    func testQueuePositionIndexZeroIsValid() {
+        // Index 0 is a real position (first track), not "no position":
+        // a `> 0` guard on the index would silently drop it.
+        NowPlayingManager.shared.updateMetadata(for: makeTrack(), duration: 200, queueIndex: 0, queueCount: 1)
+
+        let position = publishedQueuePosition()
+        XCTAssertEqual(position.index, 0)
+        XCTAssertEqual(position.count, 1)
+    }
+
+    func testUpdateElapsedKeepsQueuePosition() {
+        NowPlayingManager.shared.updateMetadata(for: makeTrack(), duration: 200, queueIndex: 1, queueCount: 4)
+
+        NowPlayingManager.shared.updateElapsed(10, rate: 1.0)
+
+        let position = publishedQueuePosition()
+        XCTAssertEqual(position.index, 1,
+                       "updateElapsed touches only elapsed/rate — the queue keys published by updateMetadata must survive the progress tick")
+        XCTAssertEqual(position.count, 4)
+    }
+
+    func testClearDropsQueuePosition() {
+        NowPlayingManager.shared.updateMetadata(for: makeTrack(), duration: 200, queueIndex: 1, queueCount: 4)
+
+        NowPlayingManager.shared.clear()
+
+        XCTAssertNil(infoCenter.nowPlayingInfo,
+                     "clear() must drop the whole published dictionary, queue keys included")
+    }
+
+    func testQueuePositionFallsBackToPlayerState() {
+        // No explicit queue args: the manager reads the position from the
+        // attached player. The assertion is written against the player's
+        // live state (read first, same @MainActor block, no suspension in
+        // between) so it holds whatever the test host restored at launch.
+        let player = PlayerService.shared
+        let expectPresent = !player.isFMMode
+            && player.currentIndex >= 0
+            && !player.activeQueue.isEmpty
+            && player.currentIndex < player.activeQueue.count
+
+        NowPlayingManager.shared.updateMetadata(for: makeTrack(), duration: 200)
+
+        let position = publishedQueuePosition()
+        if expectPresent {
+            XCTAssertEqual(position.index, player.currentIndex,
+                           "without explicit args the published queue index must equal the player's currentIndex")
+            XCTAssertEqual(position.count, player.activeQueue.count,
+                           "without explicit args the published queue count must equal the player's queue size")
+        } else {
+            XCTAssertNil(position.index,
+                         "no queue position (FM / no current item / empty queue) must publish no queue index, never a fabricated one")
+            XCTAssertNil(position.count)
+        }
     }
 }

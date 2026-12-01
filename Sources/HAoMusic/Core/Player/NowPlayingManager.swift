@@ -2,14 +2,27 @@ import AVFoundation
 import Combine
 import Foundation
 import MediaPlayer
+import os
 
 /// System Now Playing integration: media keys, Control Center, lock-screen metadata.
 @MainActor
 final class NowPlayingManager {
     static let shared = NowPlayingManager()
 
+    /// Session lifecycle observability (Phase 8, 0.2.0): activation failure
+    /// and the fallback to shared centers must not fail silently — the lock
+    /// screen going dark on a re-signed build is otherwise undiagnosable.
+    /// Same `Logger(subsystem:category:)` pattern as the other player
+    /// subsystems (`CDNHost`, `PlaybackHistoryReporter`).
+    private static let log = Logger(subsystem: "sb.moe.kumone", category: "now-playing")
+
     private weak var player: PlayerService?
     private var artworkTask: Task<Void, Never>?
+    /// Monotonic token for the in-flight artwork fetch. A fetch that
+    /// started for an older track (or before `clear()`) must not publish
+    /// its artwork after newer metadata — or after the info was cleared,
+    /// which would resurrect an artwork-only ghost entry on the lock screen.
+    private var artworkGeneration = 0
     private var playbackStateCancellables: Set<AnyCancellable> = []
     private var info: [String: Any] = [:]
     #if os(iOS)
@@ -22,6 +35,20 @@ final class NowPlayingManager {
     /// system and the installed app's signing identity.
     private var session: MPNowPlayingSession?
     #endif
+
+    /// Queue position for the lock screen / CarPlay queue display, read
+    /// from the attached player. Nil when there is no current item
+    /// (`currentIndex` -1), when the queue is empty, or in FM mode — radio
+    /// has no queue position to show. Both platform `PlayerService`
+    /// classes expose the same three members (`currentIndex`,
+    /// `activeQueue`, `isFMMode`), so this reads identically on iOS/macOS.
+    private var queuePosition: (index: Int, count: Int)? {
+        guard let player, !player.isFMMode else { return nil }
+        let count = player.activeQueue.count
+        let index = player.currentIndex
+        guard index >= 0, count > 0, index < count else { return nil }
+        return (index, count)
+    }
 
     /// Where metadata is published. With a session this must be the session's
     /// own center — the default center is not associated with it.
@@ -73,7 +100,10 @@ final class NowPlayingManager {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.activationAttemptInFlight = false
-                if !success, playing { self.fallBackToSharedCenters() }
+                if !success {
+                    Self.log.error("Now Playing session activation failed (another app holds the slot, or this install cannot activate a session)")
+                    if playing { self.fallBackToSharedCenters() }
+                }
             }
         }
     }
@@ -82,6 +112,7 @@ final class NowPlayingManager {
     /// and the current metadata is republished on the default info center.
     private func fallBackToSharedCenters() {
         guard let session, let player else { return }
+        Self.log.error("Giving up the Now Playing session; republishing metadata and commands on the shared centers so the lock screen and Control Center keep working")
         // 05-F15: unregister every target from the session's own command
         // center before dropping the session. Whether the old center
         // releases its targets when the session is released is system
@@ -120,7 +151,11 @@ final class NowPlayingManager {
             // count, artwork), which the automatic publisher would omit.
             session.automaticallyPublishesNowPlayingInfo = false
             self.session = session
-            session.becomeActiveIfPossible { _ in }
+            session.becomeActiveIfPossible { success in
+                if !success {
+                    Self.log.error("Now Playing session activation failed at attach (another app holds the slot, or this install cannot activate a session); reclaim on the next metadata/elapsed publish will retry, then fall back to the shared centers")
+                }
+            }
         }
         #endif
         registerRemoteCommands(for: player)
@@ -261,7 +296,14 @@ final class NowPlayingManager {
     ///   Pass 0 while a track is still resolving (05-F10) or when restoring
     ///   a queue without resuming (05-F2): metadata is published but the
     ///   lock screen shows paused instead of claiming playback.
-    func updateMetadata(for track: Track, duration: TimeInterval, playbackRate: Double = 1.0) {
+    /// - Parameter queueIndex/queueCount: queue position to publish
+    ///   (`MPNowPlayingInfoPropertyPlaybackQueueIndex/Count` — the lock
+    ///   screen / CarPlay "n of m"). Nil (the default, every production
+    ///   call site) reads the position from the attached player instead,
+    ///   so no call site needs to change; pass explicit values only to
+    ///   override (tests).
+    func updateMetadata(for track: Track, duration: TimeInterval, playbackRate: Double = 1.0,
+                        queueIndex: Int? = nil, queueCount: Int? = nil) {
         #if os(iOS)
         // A session can lose its active slot while playback was stopped;
         // claim it again as soon as a new track is put up. The player may not
@@ -279,17 +321,34 @@ final class NowPlayingManager {
             // complete now-playing app (best-effort hardening for #36/#40).
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
+        // Queue position (Phase 8, 0.2.0): the `attach` comment always
+        // claimed the published dictionary included the queue count — it
+        // never did. Publish it now so the lock screen / CarPlay show
+        // "n of m"; absent when there is no queue position (see
+        // `queuePosition`), never a fabricated value.
+        let resolvedQueueIndex = queueIndex ?? queuePosition?.index
+        let resolvedQueueCount = queueCount ?? queuePosition?.count
+        if let resolvedQueueIndex, let resolvedQueueCount {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = resolvedQueueIndex
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = resolvedQueueCount
+        }
         infoCenter.nowPlayingInfo = info
         infoCenter.playbackState = playbackRate > 0 ? .playing : .paused
         refreshLikeState()
 
         artworkTask?.cancel()
+        // A fetch started for an older track must not win over this one:
+        // bump the generation and let the apply closure check it (the
+        // cancel above is cooperative — a fetch that already passed its
+        // guard could otherwise publish stale art after this metadata).
+        artworkGeneration += 1
+        let generation = artworkGeneration
         // 1024px: the lock screen's tap-to-fullscreen artwork presentation
         // needs high-resolution art to engage.
         guard let url = track.album.picUrl?.resizedImageURL(1024) else { return }
         artworkTask = Task { [weak self] in
             let apply: ImageCache.CachedImageHandler = { [weak self] image in
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled, generation == self.artworkGeneration else { return }
                 let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 self.info[MPMediaItemPropertyArtwork] = artwork
                 self.infoCenter.nowPlayingInfo = self.info
@@ -314,6 +373,10 @@ final class NowPlayingManager {
     func clear() {
         artworkTask?.cancel()
         artworkTask = nil
+        // Bump the generation so a fetch that already passed its
+        // cancellation guard cannot publish its artwork into the cleared
+        // info and resurrect an artwork-only ghost entry.
+        artworkGeneration += 1
         info = [:]
         infoCenter.nowPlayingInfo = nil
         infoCenter.playbackState = .stopped
