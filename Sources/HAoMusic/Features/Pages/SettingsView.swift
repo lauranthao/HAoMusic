@@ -164,6 +164,40 @@ struct SettingsView: View {
                         Text(appearance.displayName).tag(appearance)
                     }
                 }
+                // 强调色 (chen 2026-12-02): the app's accent — play buttons,
+                // selected states, highlights, progress. Default red; a custom
+                // color re-tints the whole app at once. Destructive actions
+                // stay red (Theme.destructive does not follow the accent).
+                ColorPicker("强调色", selection: Binding(
+                    get: { settings.accentColor },
+                    set: { settings.customAccentHex = $0.toHexString() }
+                ), supportsOpacity: false)
+                HStack(spacing: 14) {
+                    ForEach(Theme.accentPresets, id: \.hex) { preset in
+                        Button {
+                            settings.customAccentHex = preset.hex
+                        } label: {
+                            Circle()
+                                .fill(Color(hex: preset.hex) ?? .clear)
+                                .frame(width: 28, height: 28)
+                                .overlay(
+                                    Circle().stroke(Color.primary, lineWidth: 2)
+                                        .opacity(
+                                            (settings.customAccentHex?.uppercased() == preset.hex
+                                                || (settings.customAccentHex == nil
+                                                    && preset.hex == Theme.defaultAccentHex))
+                                                ? 1 : 0
+                                        )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(preset.name)
+                    }
+                    if settings.hasCustomAccent {
+                        Button("恢复默认") { settings.customAccentHex = nil }
+                            .font(Theme.Typography.caption)
+                    }
+                }
                 #if os(macOS)
                 // macOS only renders two now-playing layouts — 黑胶 and the
                 // regular page; the iOS 沉浸/简洁 options all fall back to the

@@ -285,9 +285,11 @@ struct IOSMiniPlayerBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Artwork sizes: 44pt non-inline, 30pt inline. Corner radius 7.
+    /// Artwork size: 30pt (chen 2026-12-02: the 44pt cover was too big —
+    /// Apple Music's mini player uses a 30pt cover in a 48pt bar).
+    /// Corner radius 7.
     private var artworkSize: CGFloat {
-        presentation.isInline ? 30 : 44
+        30
     }
 
     private var titleFont: Font {

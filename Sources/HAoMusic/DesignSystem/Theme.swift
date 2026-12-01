@@ -2,20 +2,58 @@ import SwiftUI
 
 /// Design tokens: color, radius, spacing, layout metrics.
 enum Theme {
-    /// Accent red, tuned slightly warmer for macOS.
-    static let accent = Color(red: 0.925, green: 0.286, blue: 0.286) // #EC4949
-    static let accentDeep = Color(red: 0.788, green: 0.161, blue: 0.161) // #C92929
+    /// The default accent red (#EC4949), tuned slightly warmer for macOS.
+    static let defaultAccentHex = "EC4949"
+    static let defaultAccent = Color(red: 0.925, green: 0.286, blue: 0.286) // #EC4949
+    /// Deep end of the default accent gradient (#C92929).
+    static let defaultAccentDeep = Color(red: 0.788, green: 0.161, blue: 0.161) // #C92929
+    /// Light end of the default accent gradient (#F75959).
+    static let defaultAccentLight = Color(red: 0.973, green: 0.357, blue: 0.357) // #F75959
 
-    /// Semantic green for success states.
-    static let success = Color.green
+    /// The app's accent color (chen 2026-12-02: customizable in
+    /// 设置 → 外观 → 强调色). Reads the stored custom color; without one
+    /// it is the default red. Every call site reads it live, so picking a
+    /// color re-tints the app at once: the settings object re-renders the
+    /// root when the stored color changes.
+    static var accent: Color { resolveAccent(customHex: SettingsManager.shared.customAccentHex) }
+
+    /// Pure resolver so tests can cover it without the settings singleton.
+    static func resolveAccent(customHex: String?) -> Color {
+        customHex.flatMap { Color(hex: $0) } ?? defaultAccent
+    }
+
+    /// Deep end of the accent. The fixed deep red for the default accent
+    /// (unchanged look); a derived darkening for a custom accent.
+    static var accentDeep: Color {
+        SettingsManager.shared.hasCustomAccent ? accent.darker(by: 0.15) : defaultAccentDeep
+    }
+
     /// Semantic red for errors and destructive actions. The app red
-    /// (Theme.accent #EC4949), NOT system .red.
-    static let destructive = accent
+    /// (Theme.defaultAccent #EC4949), NOT system .red — and NOT the custom
+    /// accent: deleting something must stay red whatever the accent is.
+    static let destructive = defaultAccent
 
-    static let accentGradient = LinearGradient(
-        colors: [Color(red: 0.973, green: 0.357, blue: 0.357), accentDeep],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-    )
+    /// Accent gradient for prominent buttons. Exact default colors while
+    /// no custom accent is set; derived ends for a custom accent.
+    static var accentGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                SettingsManager.shared.hasCustomAccent
+                    ? accent.lighter(by: 0.08) : defaultAccentLight,
+                accentDeep,
+            ],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+    }
+
+    /// One-tap accent presets for 设置 → 外观 → 强调色. No purple.
+    static let accentPresets: [(name: String, hex: String)] = [
+        ("默认红", defaultAccentHex),
+        ("橙", "F97316"),
+        ("绿", "22C55E"),
+        ("蓝", "0EA5E9"),
+        ("粉", "EC4899"),
+    ]
 
     enum Radius {
         static let badge: CGFloat = 4

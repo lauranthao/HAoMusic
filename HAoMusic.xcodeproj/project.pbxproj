@@ -329,6 +329,8 @@
 		AEBF106C83DAC60B68610A14 = {isa = PBXBuildFile; fileRef = DC7590B1B5E285D8F2B62847; };
 		C64B7156B23515011BEE1B8F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		52FCC0E04B16A4BC1567E011 = {isa = PBXBuildFile; fileRef = C64B7156B23515011BEE1B8F; };
+		217A70B570E24D2499C8757D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentColor.swift; sourceTree = "<group>"; };
+		553591D95ED9453F8791E784 = {isa = PBXBuildFile; fileRef = 217A70B570E24D2499C8757D; };
 		7CA067C88E5A071F588726FC = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockMenu.swift; sourceTree = "<group>"; };
 		D8B789AC6AB7DEDA73EC8F59 = {isa = PBXBuildFile; fileRef = 7CA067C88E5A071F588726FC; };
 		07F41D15521D4E94D8429CCF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassTabBar.swift; sourceTree = "<group>"; };
@@ -1061,6 +1063,7 @@
 				F44AAA127452DB103BFB120D,
 				5BB66082856D723BB985CB59,
 				DC7590B1B5E285D8F2B62847,
+				217A70B570E24D2499C8757D,
 				C64B7156B23515011BEE1B8F,
 			);
 			name = DesignSystem;
@@ -1360,6 +1363,7 @@
 				392EE7B7CA1A70E4BDD461F0,
 				AEBF106C83DAC60B68610A14,
 				52FCC0E04B16A4BC1567E011,
+				553591D95ED9453F8791E784,
 				FE225BC92590424466099A0B,
 				838B4271E3EB2FE4930FAD06,
 				A3873F18D52E1C5FBAC45308,
@@ -1807,6 +1811,7 @@
 				6912B492815A76E90D211E9C,
 				C50166D049BA690F331C5347,
 				A12B6D268E654F7FA0F4E4B8,
+				ED28D98CB01B4BD7B02C5604,
 				244FDEC485EB4CDFA20C17AD,
 				48162847E95858C306280CF1,
 			);
@@ -1909,6 +1914,7 @@
 		2EEAD7EC2F506D32F13F31B8 = {
 			isa = PBXGroup;
 			children = (
+				B4A9C106AAE048D789F5CD8B,
 				1719EBDAA458AE118CD89FFE,
 				CA89BC1A18CA4BFE690FEEE7,
 				0F1419CCB8C73B45F3C41479,
@@ -1946,6 +1952,8 @@
 		C50166D049BA690F331C5347 = {isa = PBXBuildFile; fileRef = D267B759CD4ECC08CED31C04; };
 		EA32C5043F2541DF8B41834D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTests.swift; sourceTree = "<group>"; };
 		A12B6D268E654F7FA0F4E4B8 = {isa = PBXBuildFile; fileRef = EA32C5043F2541DF8B41834D; };
+		B4A9C106AAE048D789F5CD8B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentColorTests.swift; sourceTree = "<group>"; };
+		ED28D98CB01B4BD7B02C5604 = {isa = PBXBuildFile; fileRef = B4A9C106AAE048D789F5CD8B; };
 		793AFED586B5480D8193908C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCachePerformanceTests.swift; sourceTree = "<group>"; };
 		244FDEC485EB4CDFA20C17AD = {isa = PBXBuildFile; fileRef = 793AFED586B5480D8193908C; };
 		00BD318F26F427BF7CE60C01 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingMetadataTests.swift; sourceTree = "<group>"; };

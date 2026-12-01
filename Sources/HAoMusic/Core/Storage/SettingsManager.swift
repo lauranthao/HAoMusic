@@ -151,6 +151,7 @@ final class SettingsManager: ObservableObject {
         static let mainWindowAmbientBackgroundIntensity = "settings.mainWindowAmbientBackgroundIntensity"
         static let wallpaperEnabled = "settings.wallpaperEnabled"
         static let wallpaperCurrent = "settings.wallpaperCurrent"
+        static let customAccentColor = "settings.customAccentColor"
         static let enableAudioCache = "settings.enableAudioCache"
         static let audioCacheSizeMB = "settings.audioCacheSizeMB"
         static let audioCacheAutomatic = "settings.audioCacheAutomatic"
@@ -206,6 +207,27 @@ final class SettingsManager: ObservableObject {
     @Published var appearance: AppAppearance {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Keys.appearance) }
     }
+
+    /// Custom accent color as a "RRGGBB" hex string, or nil for the default
+    /// red (chen 2026-12-02: 设置 → 外观 → 强调色). Changing it re-tints
+    /// the whole app at once — Theme.accent reads it live, and this object
+    /// re-renders the root when it changes.
+    @Published var customAccentHex: String? {
+        didSet {
+            if let customAccentHex {
+                UserDefaults.standard.set(customAccentHex, forKey: Keys.customAccentColor)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Keys.customAccentColor)
+            }
+        }
+    }
+
+    /// Whether a custom accent is stored. Theme.accentDeep / accentGradient
+    /// keep their exact default values while this is false.
+    var hasCustomAccent: Bool { customAccentHex != nil }
+
+    /// The resolved accent color: the custom one, or the default red.
+    var accentColor: Color { Theme.resolveAccent(customHex: customAccentHex) }
 
     @Published var nowPlayingMode: NowPlayingMode {
         didSet { UserDefaults.standard.set(nowPlayingMode.rawValue, forKey: Keys.nowPlayingMode) }
@@ -495,6 +517,7 @@ final class SettingsManager: ObservableObject {
         audioCacheSizeMB = normalizedAudioCacheSizeMB
         defaults.set(normalizedAudioCacheSizeMB, forKey: Keys.audioCacheSizeMB)
         appearance = defaults.string(forKey: Keys.appearance).flatMap(AppAppearance.init) ?? .auto
+        customAccentHex = defaults.string(forKey: Keys.customAccentColor)
         nowPlayingMode = defaults.string(forKey: Keys.nowPlayingMode).flatMap(NowPlayingMode.init) ?? .immersive
         landscapeNowPlayingStyle = defaults.string(forKey: Keys.landscapeNowPlayingStyle)
             .flatMap(LandscapeNowPlayingStyle.init) ?? .classic
