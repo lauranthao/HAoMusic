@@ -1,7 +1,7 @@
 # Phase 5 报告 — Library + Smart Playlist（音乐库 + 智能歌单）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 4 提交 `fd52200`
-- 状态：**代码完成，本地验证通过；待主 agent 提交 + Bitrise primary（下一号 #57，预期 127 + 28 = 155 个测试）。**
+- 状态：**DONE — Bitrise primary #59 SUCCESS（2026-12-02 00:40，1m57s，155/155，0 失败）。**
 - 规则复述：开工前已按任务书复述 7 条适用规则 + Phase 3/4 教训；无规则冲突，未就地决定任何冲突项（拿不准的选择全在 §6/§11）。
 
 ## 0. 结论
@@ -146,8 +146,8 @@ PlayerService / PlayerServiceIOS、PlaybackEngine、全部平台代码、缓存/
 | 9 | 新建规则保存后重开仍在 | `savePlaylist` → 原子写 `smart-playlists.json`；测试 `testSavePersistsAcrossRelaunch` 用新实例重读同一文件验证 | 待 Bitrise + 待真机检查（真机杀进程重开） |
 | 10 | 修改规则后匹配结果正确更新 | `savePlaylist` 后 `evaluateAll()` 立即重算；详情页 `.task` 里 `refresh()`；有测试（更新替换不重复） | 待 Bitrise + 待真机检查 |
 | 11 | 空结果有明确提示 | 详情页空匹配显示 `EmptyStateView`（“没有匹配的歌曲”+ 放宽条件/先播歌的提示）；列表页空歌单同款空态；空规则匹配为空（§6.4） | 待真机检查 |
-| 12 | 编译通过 | 本地 `swiftc -parse` 13/13；真正的门是 Bitrise（主 agent 跑） | 待 Bitrise（primary #57） |
-| 13 | 9 个旧测试文件通过 + 28 个新测试 | 旧测试一字未动；新测试 3 个文件 28 个用例（纯逻辑，不碰音频单例、不碰网络）；`testRefreshWithEmptyLibraryMatchesNothing` 是唯一碰生产单例的测试（空库 refresh，见 §8.7） | 待 Bitrise（primary #57：预期 155/155） |
+| 12 | 编译通过 | 本地 `swiftc -parse` 13/13；真正的门是 Bitrise（主 agent 跑） | DONE（primary #59，BUILD SUCCEEDED） |
+| 13 | 9 个旧测试文件通过 + 28 个新测试 | 旧测试一字未动；新测试 3 个文件 28 个用例（纯逻辑，不碰音频单例、不碰网络）；`testRefreshWithEmptyLibraryMatchesNothing` 是唯一碰生产单例的测试（空库 refresh，见 §8.7） | DONE（primary #59：155/155，0 失败；`testDateBoundaryInclusive` 在 #58 失败后经 §12 修复通过） |
 | 14 | 零紫色 | grep 全部新文件：零命中 | DONE |
 | 15 | 零新增硬编码颜色 | 新文件颜色全是 `Theme.accent`（图标 tile）+ `.primary.opacity(0.06)`（chips）+ 系统语义色；grep 的 5 个命中全是 `.whitespaces` 误报（§9） | DONE |
 | 16 | 零音量 UI | grep 新文件 `volume`：零命中；`settings.volume` 仍只有声明（全仓 1 处） | DONE |
@@ -182,7 +182,7 @@ PlayerService / PlayerServiceIOS、PlaybackEngine、全部平台代码、缓存/
 
 | # | 任务 | 状态 |
 |---|---|---|
-| 1 | 主 agent 提交 + Bitrise primary #57（编译 + 127 旧 + 28 新 = 155 测试） | NOT STARTED（待主 agent；改动 16 个路径：8 新 + 8 改，见 §1） |
+| 1 | 主 agent 提交 + Bitrise primary #57（编译 + 127 旧 + 28 新 = 155 测试） | DONE：350e194；**#57 FAILED（14 秒，1 个编译错，见 §12）→ 74ac1d4 修复 → #58 FAILED（154/155，`testDateBoundaryInclusive`，见 §12）→ 0137503 修复 → primary #59 SUCCESS（2026-12-02 00:40，1m57s，155/155，0 失败）** |
 | 2 | 真机回归（§7 真机列：本地/下载/最近播放进池、规则编辑后更新、杀进程重开持久化、空结果提示、深浅色） | NOT STARTED（待 chen 手机；Appetize 额度 2027-01-01 才恢复） |
 | 3 | macOS 目视：侧栏“智能歌单”行 + 编辑器 Form 在 macOS 下的渲染（Bitrise 验不到，纯 iOS 目标） | NOT STARTED（需 Mac） |
 | 4 | Phase 6（Search） | NOT STARTED（待本阶段 Bitrise 通过后派） |
@@ -208,6 +208,7 @@ PlayerService / PlayerServiceIOS、PlaybackEngine、全部平台代码、缓存/
 - **primary #58 FAILED（2026-12-02 00:32，2m37s，154/155）：编译已过，1 个测试失败**——`SmartPlaylistEvaluatorTests.testDateBoundaryInclusive`（:78 `XCTAssertTrue failed`），其余 154 个全过。根因是测试本身，不是求值器逻辑：测试用自己的 `Date()` 算出“正好 7 天前”，求值器在求值时又读了一个更晚的 `Date()` 当边界——时间在两次读数之间前进了，`sevenDaysAgo >= boundary` 永远为假。主 agent 在 Linux Swift 上复现证实：两次 `Date()` 读数 → false；共享一个 `now` → true，超界 60 秒 → false。
 - **修法（主 agent，提交待补）：求值器注入时钟**——`matches(_:rule:now: Date = Date())`、`matches(_:playlist:now:)`、`evaluate(_:playlist:now:)` 三处全加 `now` 参数并逐层透传，边界用 `now` 算；生产调用方（Store 的 `evaluate`）用默认值，行为零变化。测试 `testDateBoundaryInclusive` 改成共享一个 `now`（构造日期与断言都用它），精确边界从此可确定性测试。其余 13 个求值器测试不动（3 天/2 天的余量以天计，不存在竞态）。
 - 修复后待 Bitrise primary #59（预期 155/155）。
+- **primary #59 SUCCESS（2026-12-02 00:40，1m57s，155/155，0 失败；结果已记进 §0/§7/§10，提交待补）。Phase 5 正式 DONE。**（注：浏览器报告的分套件名录与文件清单对不上——如 `SmartPlaylistEvaluatorTests 12` 与实测 14 个 `func test` 不符，`SmartPlaylistModelsTests 25` 也不是已知套件名——应是浏览器误读套件名；总数 155、0 失败与 `testDateBoundaryInclusive passed` 三处关键事实来自 xcodebuild 汇总行，以它们为准。）
 
 ## 附：完整改动文件清单（交回用）
 
