@@ -110,9 +110,11 @@ final class ImageCachePerformanceTests: XCTestCase {
     func testUsage_ReportsDiskBytes() async throws {
         let cache = makeCache(maximumDiskBytes: ImageCache.defaultMaximumDiskBytes)
         for n in 1...2 {
-            XCTAssertNotNil(await cache.image(for: url(n)))
+            let image = await cache.image(for: url(n))
+            XCTAssertNotNil(image)
         }
-        XCTAssertEqual(try await cache.usage().bytes, Int64(Self.pngData.count * 2))
+        let usage = try await cache.usage()
+        XCTAssertEqual(usage.bytes, Int64(Self.pngData.count * 2))
     }
 
     // MARK: - In-flight coalescing
@@ -125,8 +127,10 @@ final class ImageCachePerformanceTests: XCTestCase {
         // call must join the same request rather than start another.
         try await Task.sleep(nanoseconds: 50_000_000)
         let second = Task { await cache.image(for: url(1)) }
-        XCTAssertNotNil(await first.value)
-        XCTAssertNotNil(await second.value)
+        let firstImage = await first.value
+        let secondImage = await second.value
+        XCTAssertNotNil(firstImage)
+        XCTAssertNotNil(secondImage)
         XCTAssertEqual(StubURLProtocol.requestCount, 1,
                        "Two concurrent fetches for one URL must share one request")
     }
@@ -138,7 +142,8 @@ final class ImageCachePerformanceTests: XCTestCase {
         let fetch = Task { await cache.image(for: url(1)) }
         try await Task.sleep(nanoseconds: 50_000_000)
         try await cache.clear()
-        XCTAssertNotNil(await fetch.value,
+        let fetched = await fetch.value
+        XCTAssertNotNil(fetched,
                         "The fetch itself still returns its image")
         XCTAssertNil(cache.cachedImage(for: url(1)),
                      "A fetch started before the clear must not refill memory")
@@ -148,12 +153,15 @@ final class ImageCachePerformanceTests: XCTestCase {
 
     func testClear_RemovesDiskAndMemory() async throws {
         let cache = makeCache(maximumDiskBytes: ImageCache.defaultMaximumDiskBytes)
-        XCTAssertNotNil(await cache.image(for: url(1)))
+        let image = await cache.image(for: url(1))
+        XCTAssertNotNil(image)
         XCTAssertNotNil(cache.cachedImage(for: url(1)))
-        XCTAssertEqual(try await cache.usage().bytes, Int64(Self.pngData.count))
+        let usageBefore = try await cache.usage()
+        XCTAssertEqual(usageBefore.bytes, Int64(Self.pngData.count))
         try await cache.clear()
         XCTAssertNil(cache.cachedImage(for: url(1)))
-        XCTAssertEqual(try await cache.usage().bytes, 0)
+        let usageAfter = try await cache.usage()
+        XCTAssertEqual(usageAfter.bytes, 0)
         XCTAssertEqual(try fileNames().count, 0)
     }
 
@@ -175,9 +183,12 @@ final class ImageCachePerformanceTests: XCTestCase {
                                    await counter.increment()
                                    return Self.pngData
                                })
-        XCTAssertNotNil(await cache.image(for: url(1)))
-        XCTAssertNotNil(await cache.image(for: url(1)))
-        XCTAssertEqual(await counter.count, 1,
+        let first = await cache.image(for: url(1))
+        XCTAssertNotNil(first)
+        let second = await cache.image(for: url(1))
+        XCTAssertNotNil(second)
+        let count = await counter.count
+        XCTAssertEqual(count, 1,
                        "The second fetch must be served from memory")
     }
 }
