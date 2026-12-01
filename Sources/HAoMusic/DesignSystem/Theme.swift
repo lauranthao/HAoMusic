@@ -56,7 +56,16 @@ enum Theme {
         static let detailHeroTitle: Font = .title2.bold()
         static let cardTitle: Font = .headline
         static let body: Font = .body
-        static let trackTitle: Font = .body.weight(.medium)
+        /// Track/song titles in rows, queue and player lists: 17pt
+        /// semibold on iOS (chen 2026-12-01: 歌名 17 半粗). Was
+        /// `.medium` — the token lagged the decision; the 14 call
+        /// sites are all track names (one reuse: the commenter name
+        /// in SongCommentsView, which reads fine semibold too).
+        static let trackTitle: Font = .body.weight(.semibold)
+        /// Artist name under a circular ArtistCard: 15pt medium.
+        /// Deliberately not `secondary` (15pt regular) — the name
+        /// carries more weight than the artist line under a song.
+        static let artistName: Font = .system(size: 15, weight: .medium)
         static let secondary: Font = .subheadline
         static let caption: Font = .footnote
         static let badge: Font = .caption2.weight(.medium)
@@ -69,7 +78,13 @@ enum Theme {
         static let detailHeroTitle: Font = .system(size: 22, weight: .bold)
         static let cardTitle: Font = .system(size: 15, weight: .semibold)
         static let body: Font = .system(size: 13)
-        static let trackTitle: Font = .system(size: 13, weight: .medium)
+        /// Track/song titles: semibold on macOS too — same role as the
+        /// iOS branch (chen 2026-12-01: 歌名半粗); only the size is
+        /// denser (13pt vs 17pt).
+        static let trackTitle: Font = .system(size: 13, weight: .semibold)
+        /// Artist name under a circular ArtistCard: 15pt medium
+        /// (same value as iOS — the card is platform-independent).
+        static let artistName: Font = .system(size: 15, weight: .medium)
         static let secondary: Font = .system(size: 12)
         static let caption: Font = .system(size: 11)
         static let badge: Font = .system(size: 10, weight: .medium)
@@ -152,6 +167,14 @@ enum Theme {
         /// Padding around centred empty/error states (ErrorStateView,
         /// LibrarySectionView empty top). Phase 2a token, value 40.
         static let emptyStateInset: CGFloat = 40
+        /// Icon size of the centred empty/error states (ErrorStateView,
+        /// EmptyStateView): 40pt. One token so the two never drift.
+        static let emptyStateIconSize: CGFloat = 40
+        /// Diameter of the shared 56pt account avatar (HomeGreetingHeader,
+        /// AccountAvatarImage, PageTitleHeader). Distinct from
+        /// `playerBarHeight` (also 56) — that is the player bar, not
+        /// an avatar; the two must never be merged into one constant.
+        static let avatarSize: CGFloat = 56
 
         /// Vertical gap between the sections of a browsing page, and between a
         /// section header and its cards. iOS 28pt; macOS 34pt.

@@ -31,10 +31,12 @@ struct SkeletonShelf: View {
     /// Fixed card size when the shelf it mirrors uses one (home shelves
     /// use 160pt cards); nil keeps the fitted size.
     var cardSize: CGFloat? = nil
-    /// Row height of the shelf it mirrors (home cover shelves: 224/232).
+    /// Row height of the shelf it mirrors (home cover shelves: 218/226).
     var rowHeight: CGFloat = Theme.Layout.coverShelfHeight
     /// Title-line height of the shelf it mirrors (home 22pt titles: 28).
-    var titleHeight: CGFloat = 20
+    /// Was 20 — wrong: every caller passes 28 explicitly, so the
+    /// default only misled future callers. Now 28, no behaviour change.
+    var titleHeight: CGFloat = 28
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
@@ -577,7 +579,7 @@ struct HomeGreetingHeader: View {
                 AccountAvatarImage(avatarURL: avatarURL)
             }
             .buttonStyle(.plain)
-            .frame(width: 56, height: 56)
+            .frame(width: Theme.Layout.avatarSize, height: Theme.Layout.avatarSize)
             .contentShape(Circle())
             .accessibilityLabel("个人")
             .contextMenu { AvatarPlatformMenu() }
@@ -597,7 +599,7 @@ struct AccountAvatarImage: View {
             CachedAsyncImage(url: avatarURL) {
                 fallbackAvatar
             }
-            .frame(width: 56, height: 56)
+            .frame(width: Theme.Layout.avatarSize, height: Theme.Layout.avatarSize)
             .clipShape(Circle())
             .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
         } else {
@@ -607,9 +609,9 @@ struct AccountAvatarImage: View {
 
     private var fallbackAvatar: some View {
         Image(systemName: "person.crop.circle.fill")
-            .font(.system(size: 56))
+            .font(.system(size: Theme.Layout.avatarSize))
             .foregroundStyle(.tertiary)
-            .frame(width: 56, height: 56)
+            .frame(width: Theme.Layout.avatarSize, height: Theme.Layout.avatarSize)
             .clipShape(Circle())
     }
 }
@@ -684,7 +686,7 @@ struct PageTitleHeader: View {
                     AccountAvatarImage(avatarURL: account.profile?.avatarUrl.flatMap { URL(string: $0) })
                 }
                 .buttonStyle(.plain)
-                .frame(width: 56, height: 56)
+                .frame(width: Theme.Layout.avatarSize, height: Theme.Layout.avatarSize)
                 .contentShape(Circle())
                 .accessibilityLabel("个人")
                 .contextMenu { AvatarPlatformMenu() }

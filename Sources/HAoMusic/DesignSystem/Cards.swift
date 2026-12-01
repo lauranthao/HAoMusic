@@ -65,13 +65,17 @@ struct ArtistCard: View {
 
     var body: some View {
         Button(action: onOpen) {
+            // 10pt is the optical gap between the circular artwork and
+            // the name — deliberately off the 8/12 spacing scale, not a
+            // token to "fix": forcing it to small (8) or control (12)
+            // moves every artist card for no decided reason.
             VStack(spacing: 10) {
                 CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
                     .frame(width: size, height: size)
                     .clipShape(Circle())
                     .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                 Text(artist.name)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(Theme.Typography.artistName)
                     .lineLimit(1)
                     .foregroundStyle(.primary)
             }
@@ -225,7 +229,7 @@ struct ErrorStateView: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.component) {
             Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 40))
+                .font(.system(size: Theme.Layout.emptyStateIconSize))
                 .foregroundStyle(.tertiary)
             Text("加载失败").font(Theme.Typography.cardTitle)
             Text(message)
@@ -249,7 +253,7 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.component) {
             Image(systemName: icon)
-                .font(.system(size: 40))
+                .font(.system(size: Theme.Layout.emptyStateIconSize))
                 .foregroundStyle(.tertiary)
             Text(title)
                 .font(Theme.Typography.cardTitle)
