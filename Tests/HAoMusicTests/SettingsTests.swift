@@ -59,9 +59,9 @@ final class SettingsTests: XCTestCase {
         let b = SmartPlaylist(name: "Alpha", rules: [])
         let c = SmartPlaylist(name: "Gamma", rules: [])
         let matches: [UUID: [Track]] = [
-            a.id: [HAoTestSupport.track(), HAoTestSupport.track()],
-            b.id: [HAoTestSupport.track(), HAoTestSupport.track()],
-            c.id: [HAoTestSupport.track(), HAoTestSupport.track(), HAoTestSupport.track()],
+            a.id: [HAoTestSupport.track(id: 1), HAoTestSupport.track(id: 2)],
+            b.id: [HAoTestSupport.track(id: 3), HAoTestSupport.track(id: 4)],
+            c.id: [HAoTestSupport.track(id: 5), HAoTestSupport.track(id: 6), HAoTestSupport.track(id: 7)],
         ]
         let sorted = SmartPlaylist.sorted([a, b, c], by: .matchCount, matches: matches)
         XCTAssertEqual(sorted.map(\.name), ["Gamma", "Alpha", "Beta"])
@@ -75,7 +75,7 @@ final class SettingsTests: XCTestCase {
     func testSortMissingMatchesCountAsZero() {
         let a = SmartPlaylist(name: "A", rules: [])
         let b = SmartPlaylist(name: "B", rules: [])
-        let matches: [UUID: [Track]] = [b.id: [HAoTestSupport.track()]]
+        let matches: [UUID: [Track]] = [b.id: [HAoTestSupport.track(id: 1)]]
         let sorted = SmartPlaylist.sorted([a, b], by: .matchCount, matches: matches)
         XCTAssertEqual(sorted.map(\.name), ["B", "A"])
     }
