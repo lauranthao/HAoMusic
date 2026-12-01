@@ -15,7 +15,7 @@
 - **主 agent 复核（2026-12-01 22:05）**：上面两项被拦的验证已由主 agent 亲自跑完，结果见 §9——`swiftc -parse` 抽查 40 个文件 0 失败；磁盘审计 267 个文件，2 个 NO_FILEREF 均为 `+` 文件名误报（见 §9），实际 0 缺失；`git status` 已确认工作区干净（仅本报告目录未追踪）；音量 grep 已确认（见 §9）。
 - **策划书全文**：记忆与继承上下文中未找到策划书正文全文；本报告的 11 阶段结构以补充指令给出的阶段划分为准，约束以 10 阶段规格书全文为准，设计方向以 8 条参考链接实测内容为准。**如策划书正文另有未在指令中出现的细节，主 agent 补给我后我再对齐**（状态：`PARTIAL`）。
 - **8 条参考链接已全部实测读完**（见 §7 设计方向）。
-- **测试基线**：Bitrise primary 基线构建由主 agent 并行跑，本报告该节标 `待定`，由主 agent 填结果。
+- **测试基线**：Bitrise primary 基线 **#50 SUCCESS，117/117 通过**（主 agent 填，见 §9）。
 
 ## 1. 基线核对 — DONE
 
@@ -139,7 +139,7 @@
 | UnblockFailureMemoryTests.swift | 解锁失败记忆 |
 | UnblockMatchTests.swift | 解锁匹配 |
 
-**不许为通过测试而删除旧测试**（补充指令）。9 个测试全是离线逻辑测试；五平台真实接口无自动化覆盖（见 §4）。当前测试运行结果：**待定**（Bitrise primary 基线由主 agent 并行跑，见 §9）。
+**不许为通过测试而删除旧测试**（补充指令）。9 个测试全是离线逻辑测试；五平台真实接口无自动化覆盖（见 §4）。当前测试运行结果：**117/117 通过**（Bitrise primary #50，见 §9）。
 
 ## 7. 设计方向（8 条参考链接实测提炼）
 
@@ -174,7 +174,7 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| Bitrise primary 基线（编译 + 9 个旧测试） | **待定** | 主 agent 并行跑（浏览器任务进行中），跑完由主 agent 填：构建号、通过/失败数、失败项 |
+| Bitrise primary 基线（编译 + 9 个旧测试） | DONE | primary **#50**，分支 `hao-music-0.2.0-deep`，2026-12-01 21:58 触发，2 分 00 秒，Xcode 26.2，**SUCCESS**；xcodebuild 汇总：`Executed 117 tests, with 0 failures`，`** TEST SUCCEEDED **`。注：Bitrise 的 Tests 标签页显示 “All tests (0)”（本次未导出测试报告），以日志为准，不影响基线结论 |
 | 本地 `swiftc -parse` 抽查 | DONE | 主 agent 亲自跑：`Sources` 下 40 个文件抽查，0 失败（抽查非全树；全量门是 Bitrise） |
 | 磁盘 vs 工程审计 | DONE | 主 agent 亲自跑：267 个 Swift 文件，2 个 NO_FILEREF——`CachingAudioResourceLoader+Delegates.swift`、`SyncRecord+Presentation.swift`，两个都是 `+` 文件名，按已知规则属误报，实际 0 缺失 |
 | 工作区干净（主 agent `git status`） | DONE | 分支 `hao-music-0.2.0-deep` @ `246f5ba`；仅 `docs/0.2.0/` 未追踪（即本报告两文件），其余干净 |
@@ -184,7 +184,7 @@
 
 ## 10. 尚未完成的任务与需主 agent 决定的事
 
-1. **Bitrise primary 基线结果**（主 agent 填 §9）：如失败，Phase 1 不开始，先修基线。建议：基线红则先修后开 Phase 1。
+1. **Bitrise primary 基线结果**：已出——primary #50 SUCCESS，117/117 通过，基线绿，Phase 1 可以开（等 chen 看过审计+计划点头）。
 2. **工作区干净确认**：已确认（主 agent 22:05）：仅 `docs/0.2.0/` 未追踪，其余干净。
 3. **本地两项被拦验证**：已由主 agent 亲自跑完并填进 §9（swiftc 抽查 40 文件 0 失败；磁盘审计 267 文件，2 个 NO_FILEREF 均为 `+` 文件名误报）。
 4. **featured row 方向**（§8 P2）：Phase 2 动 Home 前，须 chen 定——保留 build 10 的行还是回退到 build 2 的行。建议：主 agent 把审计+计划发 chen 时顺带问这一句；chen 不点头不开 Phase 2（补充指令已定：Phase 1 等 chen 看过再开始）。

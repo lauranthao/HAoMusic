@@ -22,7 +22,7 @@
 
 ## Phase 0 — 源码基线审计（本计划的前提）
 
-- 状态：**PARTIAL**（审计完成；Bitrise primary 基线结果待定，见审计报告 §9；本地两项验证被执行风险检查拦下，见审计报告 §0）
+- 状态：**DONE**（审计完成；Bitrise primary 基线 #50 SUCCESS，117/117 通过；本地两项验证由主 agent 亲自跑完，见审计报告 §9）
 - 交付物：`docs/0.2.0/phase-0-report.md`（本文件配套）、`docs/0.2.0/implementation-plan.md`（本文件）。
 - 验收标准：基线 commit 核对无误；工程/scheme/版本配置/五平台基线/文件矩阵/设计方向/问题清单齐全；不能验的项写清原因和解拦条件。
 - 风险：基线含 build 10 的 featured row 改法（chen 已叫停，定 build 2 为正式版）——Phase 2 前须定方向（审计报告 §8 P2）。
