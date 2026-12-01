@@ -2,6 +2,7 @@
 
 - 仓库：HAoMusic2（测试线），分支 `hao-music-0.2.0-deep`
 - 基线 commit：`12c9ddb`（Phase 0 审计+计划，含策划书全文对齐）
+- 本阶段 commit：`8435502`（Phase 1 提交；Bitrise primary #51 在其上跑过，SUCCESS）
 - 报告日期：2026-12-01
 - 状态标记：`DONE` 已完成并有证据 · `PARTIAL` 部分完成 · `BLOCKED` 被拦下 · `NOT STARTED` 未开始。本报告不把计划写成已实现。
 - 配套文档：`docs/0.2.0/design-system.md`（统一设计规范：token 表、使用规则、对齐检查表、后续认领清单）
@@ -62,13 +63,13 @@ Phase 1 前设计系统已高度 token 化（0.1.8 / 2.0 几轮视觉改造的�
 |---|---|---|
 | 本地 `swiftc -parse`（DesignSystem 全部 9 个文件） | DONE，9/9 通过，0 失败 | 主 agent 工具链 swiftc 6.2；注意：`-parse` 只查语法，类型错误查不出 |
 | 磁盘 vs 工程审计 | DONE | 267 个 Swift 文件，2 个 NO_FILEREF——`CachingAudioResourceLoader+Delegates.swift`、`SyncRecord+Presentation.swift`，均为 `+` 文件名误报（已知规则），实际 0 缺失；本次零新增 Swift 文件 |
-| Bitrise primary（编译 + 9 个旧测试） | NOT STARTED | 由主 agent 跑；本报告的测试结论以 Bitrise 为准 |
+| Bitrise primary（编译 + 9 个旧测试） | DONE | primary #51 SUCCESS（2026-12-01 22:19，2 分 00 秒，Xcode 26.2 / M2 Pro Large；xcodebuild 日志 “Executed 117 tests, with 0 failures”；Tests 标签页显示 0 是因为工作流用 script 跑 xcodebuild、未导出测试报告，以日志为准） |
 
 ## 6. 测试结果
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 9 个旧测试（AccountSwitch / AudioCacheKey / DownloadResume / NowPlayingRate / PlaybackSession / SleepTimer / TestHelpers / UnblockFailureMemory / UnblockMatch） | NOT STARTED | Linux 跑不了 XCTest；待主 agent 跑 Bitrise primary。Phase 1 未改任何测试文件、未改任何被测逻辑（只动 DesignSystem token 与注释），预期无影响，但**没看到通过就不写通过** |
+| 9 个旧测试（AccountSwitch / AudioCacheKey / DownloadResume / NowPlayingRate / PlaybackSession / SleepTimer / TestHelpers / UnblockFailureMemory / UnblockMatch） | DONE | primary #51：117 个测试全部通过，0 失败；各套件 15/12/13/5/27/8/12/25，合计 117 |
 | 视觉对齐检查表 | DONE（本地核对，见 §7） | token 值已逐项 grep 核对；真实渲染待真机检查 |
 | grep：零紫色 | DONE | 全仓 `purple` 0 处 |
 | grep：零新增硬编码颜色 | DONE | DesignSystem 内只剩 token 定义与 `ArtworkPalette` 取色数据；全仓 `Color(red:)` 只剩黑胶唱片实物颜色（`VinylRecordView` / `VinylTonearmView`，有意） |
@@ -100,12 +101,12 @@ Phase 1 前设计系统已高度 token 化（0.1.8 / 2.0 几轮视觉改造的�
 
 ## 9. 尚未完成的任务
 
-- Bitrise primary（编译 + 9 个旧测试）— 由主 agent 跑；通过才进 Phase 2。
+- Bitrise primary（编译 + 9 个旧测试）— primary #51 SUCCESS，117/117 通过（2026-12-01 22:19）；Phase 2 已启动。
 - 真机视觉检查：`trackTitle` 改半粗后的实际观感（列表/队列/播放器）、深浅色可读性——Appetize 额度已空，待 chen 手机或 AWS Device Farm。
 - 本地化：本次零新增/改动用户可见字符串，无 `.strings` 改动。
 
 ## 10. 需主 agent 决定的事
 
-1. **跑 Bitrise primary**：Phase 1 改动小（1 个字重 + 3 个命名 token + 注释），但门是 Bitrise；通过后提交本阶段。
+1. **跑 Bitrise primary** — DONE：primary #51 SUCCESS，117/117；本阶段已提交（8435502）。
 2. **macOS `trackTitle` 同步改半粗**：已改（同角色、仅尺寸更密）。如主 agent 认为 macOS 应保持中粗，请在提交前指出——改回只需一行。
 3. **Phase 2 启动条件**：featured row 回退目标已定（build 2，27e519a 树里的行文件）；Phase 2 协调人须先核实 commit 再动手，只回退行相关改动。
