@@ -2,7 +2,7 @@
 
 > 分支 `hao-music-0.2.0-deep`，基准 `246f5ba` → Phase 9 完成点 `e42573a` + 本阶段改动。
 > 本阶段只做验收、版本统一与交付文档：**不做 UI 改动，不动任何业务代码，不合并，不发版**。
-> 状态：本地检查全部通过；**Bitrise primary #66、ipa 工作流、Archive 产物版本号、macOS 目视、全部真机项均待验证**（见 §12），不写成通过。
+> 状态：本地检查全部通过；**Bitrise primary #66 SUCCESS（2026-12-02 02:10，2m42s，194/194，0 失败；主 agent 亲自读了下载的完整日志核实，见 §10）**。ipa 工作流、Archive 产物版本号、macOS 目视、全部真机项均待验证（见 §12），不写成通过。
 
 ## 0. 结论
 
@@ -165,10 +165,10 @@ Phase 0 的四处不一致现状核实：与基线完全一致（version.json 0.
 | 5 | 已修复 Bug 清单 | DONE | §9（产品 bug 5 个 + 构建期编译错 6 轮，均已修并记录教训） |
 | 6 | 新增功能说明 | DONE | §7；chen 版见 chen-test-notes.md §D |
 | 7 | 页面视觉升级说明 | DONE | Phase 1（trackTitle 半粗 + 3 token）→ Phase 2（featured row 回退 build 2 + 首页 token 收尾）→ Phase 3（播放器拆 6 组件 + 标题/歌手 token；macOS homeCardTitle 13→15）→ Phase 4（可视化 4 模式）→ Phase 7（设置重分组 + 可视化位置 + 智能歌单排序）→ Phase 9（macOS coverCardTextHeight 66） |
-| 8 | 测试结果 | PARTIAL | 本地盘点 194 个（§2.1）+ 新文件 parse 通过；**Bitrise primary #66 待跑——主 agent** |
+| 8 | 测试结果 | DONE | 194/194，0 失败——Bitrise primary #66 SUCCESS（2026-12-02 02:10，2m42s；主 agent 读完整日志核实：`Executed 194 tests, with 0 failures (0 unexpected)`；新 `NowPlayingMetadataTests` 7 个全过，见 §10） |
 | 9 | 五个平台兼容性测试结果 | PARTIAL | 代码层面 DONE，见 five-platform-regression.md；**真机部分待 chen 手机验证** |
 | 10 | 性能测试数据 | PARTIAL | 代码级审计 + 契约测试 DONE（§6.2）；**设备级指标全部“未测”（§6.1），不编数** |
-| 11 | 构建结果 | PARTIAL | primary #50–#65：10 次 SUCCESS / 6 次 FAILED 后修复通过（§10）；**#66 待跑；ipa 工作流待跑；Archive 产物版本号待验** |
+| 11 | 构建结果 | PARTIAL | primary #50–#66：11 次 SUCCESS / 6 次 FAILED 后修复通过（§10）；**ipa 工作流待跑；Archive 产物版本号待验** |
 | 12 | 未完成事项和已知问题 | DONE | 已列出，见 §12 |
 
 ## 9. 发现的问题
@@ -194,8 +194,8 @@ Phase 0 的四处不一致现状核实：与基线完全一致（version.json 0.
 
 - **总数**：194 个（§2.1），187 个旧测试未动 + 7 个新测试（`NowPlayingMetadataTests`）。
 - **本地**：新测试文件 `swiftc -parse` 通过；`XCTAssert.*await` 全仓 0（新文件已验）；旧测试文件未碰。
-- **Bitrise**：primary #66 待跑——主 agent。预期 194 个全过；若新测试在 xcodebuild 下失败（类型/隔离/可用性是本地 parse 看不见的），按失败日志修。
-- **历史**：primary #50–#65 共 16 次：10 次 SUCCESS（#50、#51、#52、#55、#56、#59、#60、#62、#63、#65）/ 6 次 FAILED（#53、#54、#57、#58、#61、#64），每次失败后修复提交、下一轮通过。Bitrise Tests 标签页恒显示 "All tests (0)"（工作流不导出到 Tests 插件），以 xcodebuild 日志汇总行为准。
+- **Bitrise**：primary #66 SUCCESS（2026-12-02 02:10，2m42s，194/194，0 失败）。主 agent 亲自读了下载的完整日志（768 KB）核实：`Executed 194 tests, with 0 failures (0 unexpected) in 3.110 (3.349) seconds`；`Test Suite 'All tests' passed at 2026-12-01 18:10:40.282.`；新 `NowPlayingMetadataTests` 7 个全过（`Test Suite 'NowPlayingMetadataTests' passed at 2026-12-01 18:10:38.572.`）。编译错 0 个；唯一诊断是 AccountStore.swift:268:19 的旧警告（`constant 'sublists' inferred to have type '()'`，重复 3 次，Phase 10 未碰的代码）。新测试在 xcodebuild 下的三个本地验不到点全部通过：`publishedInfoCenter` 是会话 center、NSNumber/Double 桥接均正常。
+- **历史**：primary #50–#66 共 17 次：11 次 SUCCESS（#50、#51、#52、#55、#56、#59、#60、#62、#63、#65、#66）/ 6 次 FAILED（#53、#54、#57、#58、#61、#64），每次失败后修复提交、下一轮通过。Bitrise Tests 标签页恒显示 "All tests (0)"（工作流不导出到 Tests 插件），以 xcodebuild 日志汇总行为准。
 
 ## 11. 本地验证证据
 
@@ -213,7 +213,6 @@ Phase 0 的四处不一致现状核实：与基线完全一致（version.json 0.
 
 ## 12. 尚未完成的任务（待验证，勿写成通过）
 
-- **Bitrise primary #66**：编译 + 187 个旧测试 + 7 个新测试（194 个）全过。本地 parse 只是语法筛查——类型 / 隔离 / 可用性错误只有 xcodebuild 能验。新测试特有的本地验不到点：`NowPlayingManager.shared` 在测试 host 下的 `attach` 行为（app 已 attach 会话时 `publishedInfoCenter` 是否为会话 center）、`MPNowPlayingInfoMediaType.audio.rawValue` 的 NSNumber 桥接、`MPMediaItemPropertyPlaybackDuration` 的 Double 桥接。
 - **ipa 工作流 + Archive 产物版本号**：Archive 产物里的 CFBundleShortVersionString / CFBundleVersion 必须实测为 0.2.0 / 11；产物名 `HAoMusic-v0.2.0.zip`；IPA 下载后验大小、md5、包内版本。
 - **真机用例**：Phase 8 的 12 项（chen-test-notes.md §A）+ Phase 9 的 5 项（§B）+ macOS 目视 3 项（§C）+ 五平台回归表（five-platform-regression.md §2）——全部待 chen 手机验证。
 - **设备级性能指标**：FPS、滚动帧率、1 小时内存曲线——无 Instruments、无真机，全部“未测”；有真机 + Instruments 再补数，不编。
