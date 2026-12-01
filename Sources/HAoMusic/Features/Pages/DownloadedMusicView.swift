@@ -66,13 +66,12 @@ struct DownloadedMusicView: View {
         // tint goes on before it, so the opaque color sits behind the tint.
         .detailArtworkBackground(visible.first?.album.picUrl)
         .background(Platform.windowBackgroundColor)
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle(pageTitle)
-        #if os(iOS)
-        // The big title is the in-content PageTitleHeader above (on the
-        // 24pt content edge); the system large title's frame starts at the
-        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
-        // small title in the collapsed bar.
-        .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { await downloads.start(); await downloads.refreshLibrary() }
         .toolbar {
@@ -289,13 +288,12 @@ struct DownloadTasksView: View {
                     .padding(.bottom, Theme.Layout.contentInset - 8)
             }
         }
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("下载任务")
-        // The big title is the in-content PageTitleHeader above (on the
-        // 24pt content edge); the system large title's frame starts at the
-        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
-        // small "下载任务" in the collapsed bar.
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { await downloads.start() }
         .alert("取消未完成的下载？", isPresented: $confirmCancelAll) {

@@ -92,13 +92,12 @@ struct LocalMusicView: View {
             }
         }
         .background(Platform.windowBackgroundColor)
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("本地音乐")
-        #if os(iOS)
-        // The big title is the in-content PageTitleHeader above (on the
-        // 24pt content edge); the system large title's frame starts at the
-        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
-        // small "本地音乐" in the collapsed bar.
-        .navigationBarTitleDisplayMode(.inline)
         #endif
         .filePickerHost(filePicker)
         .onAppear { store.refresh() }
@@ -734,13 +733,12 @@ private struct LocalMusicRecentView: View {
             }
         }
         .background(Platform.windowBackgroundColor)
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("最近播放")
-        #if os(iOS)
-        // The big title is the in-content PageTitleHeader above (on the
-        // 24pt content edge); the system large title's frame starts at the
-        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
-        // small "最近播放" in the collapsed bar.
-        .navigationBarTitleDisplayMode(.inline)
         #endif
         .alert("移除这首本地歌曲？", isPresented: $confirmRemoval) {
             Button("移除", role: .destructive) {
@@ -866,13 +864,12 @@ private struct LocalMusicGroupView: View {
             }
         }
         .background(Platform.windowBackgroundColor)
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle(liveTitle)
-        #if os(iOS)
-        // The big title is the in-content PageTitleHeader above (on the
-        // 24pt content edge); the system large title's frame starts at the
-        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
-        // small title in the collapsed bar.
-        .navigationBarTitleDisplayMode(.inline)
         #endif
         .alert("移除这首本地歌曲？", isPresented: $confirmRemoval) {
             Button("移除", role: .destructive) {
