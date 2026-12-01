@@ -85,12 +85,10 @@ workflows:
               CODE_SIGN_IDENTITY="" \
               CODE_SIGNING_REQUIRED=NO \
               build-for-testing
-            XCTEST=build-test/Build/Products/Debug-iphoneos/HAoMusicTests.xctest
-            test -d "$XCTEST" || { echo "HAoMusicTests.xctest not found"; exit 1; }
+            XCTEST=$(find build-test/Build/Products/Debug-iphoneos -name "HAoMusicTests.xctest" -type d | head -1)
+            test -n "$XCTEST" || { echo "HAoMusicTests.xctest not found"; exit 1; }
             mkdir -p "$BITRISE_DEPLOY_DIR"
-            cd build-test/Build/Products/Debug-iphoneos
-            zip -r -q "$BITRISE_DEPLOY_DIR/HAoMusicTests-device.xctest.zip" HAoMusicTests.xctest
-            cd -
+            cd "$(dirname "$XCTEST")" && zip -r -q "$BITRISE_DEPLOY_DIR/HAoMusicTests-device.xctest.zip" HAoMusicTests.xctest && cd -
             ls -lh "$BITRISE_DEPLOY_DIR/"
     - deploy-to-bitrise-io@2: {}
   ipa:
