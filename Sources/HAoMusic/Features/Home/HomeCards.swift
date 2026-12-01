@@ -192,15 +192,12 @@ struct FeaturedCardsRow: View {
     let onPlay: (Int) -> Void
     let onOpen: (Int) -> Void
 
-    /// Card width for a column of `availableWidth`: 62% of the content
-    /// column (contentInset on each side), so the cards read as separate
-    /// cards with a clear gap and the next card peeks in substantially —
-    /// chen 2026-12-01: the old 86% hero left the next card a sliver and
-    /// the row read as one continuous image. Floored so an SE-width
-    /// column still fits a readable card.
+    /// Card width for a column of `availableWidth`: DIAGNOSTIC build 6 —
+    /// 50% (was 62%) so a live cardWidth shows up as visibly narrower
+    /// cards. Revert to 0.62 once the layout responds.
     static func cardWidth(availableWidth: CGFloat) -> CGFloat {
         let contentWidth = max(0, availableWidth - 2 * Theme.Layout.contentInset)
-        return min(maxCardWidth, max(200, contentWidth * 0.62))
+        return min(maxCardWidth, max(200, contentWidth * 0.50))
     }
 
     /// Row height: the 340pt card plus the shelf's 6pt breathing above
@@ -208,14 +205,12 @@ struct FeaturedCardsRow: View {
     static var rowHeight: CGFloat { FeaturedCard.cardHeight + 2 * Theme.Layout.shelfVerticalBreathing }
 
     /// Resting inset as a real item inside the stack, the `Shelf`
-    /// slide-under trick: `SectionShelfScroll`'s `.padding(.horizontal)`
-    /// on the stack produced no leading inset and no inter-card gap in
-    /// build 3 (Appetize iOS 17.2, verified twice: cards overlapped by
-    /// ~27pt, first title clipped, at every scroll position — while the
-    /// same build's `Shelf` rows rendered their insets and gaps fine).
-    /// Width plus the stack spacing equals the resting inset.
+    /// slide-under trick. DIAGNOSTIC build 6 — red 60pt (was clear 4pt)
+    /// so a laid-out spacer is unmistakable on screen; spacing 40pt
+    /// (was 20pt). If the render still shows 0 inset / 0 gap / 214pt
+    /// cards, the layout does not respond to this row's code at all.
     static var edgeInset: some View {
-        Color.clear.frame(width: max(0, Theme.Layout.contentInset - Theme.Spacing.section), height: 1)
+        Color.red.frame(width: 60, height: 1)
     }
 
     var body: some View {
@@ -223,7 +218,8 @@ struct FeaturedCardsRow: View {
             GeometryReader { geometry in
                 let cardWidth = Self.cardWidth(availableWidth: geometry.size.width)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: Theme.Spacing.section) {
+                    // DIAGNOSTIC build 6: spacing 40pt (was 20pt).
+                    LazyHStack(alignment: .top, spacing: 40) {
                         Self.edgeInset
                         ForEach(Array(playlists.prefix(Self.maxCards)), id: \.id) { playlist in
                             FeaturedCard(
