@@ -171,7 +171,7 @@ struct NowPlayingCircleButton: View {
     var diameter: CGFloat = 44
     var tint: Color? = nil
     var press: TransportPress = .legacy
-    var action: @escaping () -> Void
+    var action: () -> Void
 
     var body: some View {
         Button(action: action) {
@@ -352,17 +352,6 @@ struct CompactSecondaryControls: View {
         .buttonStyle(.pressable)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isActive ? .isSelected : [])
-    }
-}
-
-struct Triangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.midX, y: rect.maxY))
-            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-            path.closeSubpath()
-        }
     }
 }
 

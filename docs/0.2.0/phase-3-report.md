@@ -1,7 +1,7 @@
 # Phase 3 报告 — Player（播放器视觉升级 + 大 UI 拆分）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 2 提交 `2d26ca8`
-- 状态：**代码完成，本地检查通过；待主 agent 提交 + Bitrise primary 验证**
+- 状态：**代码完成；Bitrise primary #53 编译失败（2 个错，均已修，见 §8），待重新验证**
 - 规则复述：开工前已按任务书复述 15 条适用规则；无规则冲突，未就地决定任何冲突项。
 
 ## 0. 结论
@@ -149,6 +149,10 @@ PlaybackEngine、PlayerService / PlayerServiceIOS、全部平台代码（网易/
 
 另记：`NowPlayingView.swift` 的目标工程是纯 iOS（`SDKROOT = iphoneos`，`TARGETED_DEVICE_FAMILY = 1,2`），`#if os(macOS)` 分支在 CI 里从不编译。本阶段搬移时原样保留了全部 `#if os(iOS)` / `#if os(macOS)` 边界（iOS 段进新文件时仍包 `#if os(iOS)`），macOS 侧的改动（§3、§6.1）Bitrise 验不到，只能 Mac 目视。
 
+4. **Bitrise primary #53 编译失败的两个错（主 agent 修，2026-12-01 22:58）。** 本地 `swiftc -parse` 只查语法，两个都是类型错，parse 查不出——再证 Bitrise 才是门：
+   - `NowPlayingControlsView.swift:174`：`var action: @escaping () -> Void`——`@escaping` 只能写在函数参数上，不能写在存储属性上。原 `circleButton(...)` 是函数，`action` 参数的 `@escaping` 合法；改成 `struct NowPlayingCircleButton` 后照抄到了属性上。修法：删 `@escaping`（存储闭包默认就是 escaping），一行。
+   - `NowPlayingControlsView.swift:358`：`struct Triangle` 与 `VinylTonearmView.swift:250` 的 `private struct Triangle` 重声明。原文件里它是 `private struct Triangle`，两份 private 同名各在各的文件里不冲突；搬到新文件时丢了 `private`，变成 internal，与 Vinyl 的那份撞了。核实：全仓 `Triangle()` 的调用只有 VinylTonearmView:208 一处（用它自己的那份），搬过来的这份零引用——是死代码。修法：直接删掉，不改名、不改 private。教训：拆分搬移类型时，`private` 必须跟着走；搬完 grep 全仓确认同名类型与引用点。
+
 ## 9. 本地验证证据
 
 - `swiftc -parse`（Swift 6.2 Linux）：`NowPlayingView.swift`、`NowPlayingBackdropView.swift`、`NowPlayingArtworkView.swift`、`NowPlayingControlsView.swift`、`NowPlayingMetadataView.swift`、`NowPlayingLyricsLayout.swift`、`NowPlayingQueuePresentation.swift`、`DesignSystem/Components.swift` —— **8/8 通过**（仅语法筛查，不是编译证明）。
@@ -161,7 +165,7 @@ PlaybackEngine、PlayerService / PlayerServiceIOS、全部平台代码（网易/
 
 | # | 任务 | 状态 |
 |---|---|---|
-| 1 | 主 agent 提交 + Bitrise primary（编译 + 117 测试） | NOT STARTED（主 agent 做） |
+| 1 | 主 agent 提交 + Bitrise primary（编译 + 117 测试） | PARTIAL：已提交 e7f09b3；primary #53 FAILED（2 个编译错，§8 第 4 条已修）；修复后重新触发 Bitrise，待结果 |
 | 2 | 真机回归（§7 真机列：播放/切歌/歌词/队列/循环/收藏/均衡器） | NOT STARTED（待 chen 手机；Appetize 额度 2027-01-01 才恢复） |
 | 3 | macOS 目视：`trackMetaView` 标题 17→13、歌手 15→12；`homeCardTitle` 13→15（§3、§6.1） | NOT STARTED（Bitrise 验不到，需 Mac） |
 | 4 | `homeCoverCardTextHeight` macOS token | NOT STARTED（留 Phase 9，见 §6.3） |
