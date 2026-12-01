@@ -134,11 +134,9 @@ struct HomeView: View {
     private var loadingBody: some View {
         // Same insets as loadedBody (top pageTopPadding, bottom
         // contentInset − 8) so the page does not jump when content lands.
-        // Skeleton mirrors the loaded page: greeting header + featured
-        // card placeholders (same horizontal inset as the real ones —
-        // the VStack's own contentInset padding), the feature-card row
-        // plus one shelf per loaded section (recommend / radar /
-        // toplists / recents / new albums / artists).
+        // Skeleton mirrors the loaded page: greeting header, the
+        // feature-card row plus one shelf per loaded section (recommend
+        // / radar / toplists / recents / new albums / artists).
         VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
             // Greeting placeholder: avatar circle + two text lines, the
             // same shape as HomeGreetingHeader.
@@ -156,10 +154,6 @@ struct HomeView: View {
                         .frame(width: 100, height: 22)
                 }
             }
-            // Featured row placeholder: the same card width and row
-            // height as FeaturedCardsRow, so loading swaps into content
-            // without a jump.
-            FeaturedCardsRowSkeleton()
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Spacing.component) {
                     ForEach(0..<3, id: \.self) { _ in
@@ -187,14 +181,13 @@ struct HomeView: View {
         LazyVStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
             let isNetease = account.provider == .netease
             greetingHeader
-            featuredSection
 
             // NetEase keeps its own columns (雷达 / 地区热门 / 新碟 / 歌手 /
             // 每日推荐 / 私人漫游 / 心动模式). Other platforms only show
             // what they have; nothing NetEase-only is transplanted.
             if isNetease, account.isLoggedIn {
-                // No top padding of its own: the greeting + featured card
-                // above already separate it by sectionSpacing.
+                // No top padding of its own: the greeting above already
+                // separates it by sectionSpacing.
                 featureCards
             }
 
@@ -324,47 +317,6 @@ struct HomeView: View {
             }
         )
         .padding(.horizontal, Theme.Layout.contentInset)
-    }
-
-    /// Featured row: the Hero plus the next featured cards from the
-    /// same platform's featured list, in one horizontal scroll — never
-    /// a lone full-width card. NetEase takes `recommendPlaylists`;
-    /// QQ / Kugou take the discovery `.playlists` slot; Bodian takes
-    /// `.personalPlaylists` (it has no `.playlists` slot). No list,
-    /// no row — never a placeholder, never another platform's content.
-    /// No horizontal padding of its own: the row's scroll track
-    /// reaches the column edges and carries the content inset inside.
-    private var featuredSection: some View {
-        Group {
-            if !featuredPlaylists.isEmpty {
-                FeaturedCardsRow(playlists: featuredPlaylists,
-                                 onPlay: { playPlaylist($0) },
-                                 onOpen: { openDestination(.playlist($0)) })
-                #if os(iOS)
-                // Hero section gaps are 30pt: the shared sectionSpacing
-                // is 28pt on iOS, so the row carries the extra 2pt
-                // above and below. macOS keeps its 34pt sectionSpacing
-                // token (coordinator call — see W-D report).
-                .padding(.vertical, 30 - Theme.Layout.sectionSpacing)
-                #endif
-            }
-        }
-    }
-
-    private var featuredPlaylists: [PlaylistSummary] {
-        if account.provider == .netease {
-            return model.recommendPlaylists
-        }
-        if account.provider == .bodian {
-            if case .playlists(let lists) = discovery.contents[.personalPlaylists] {
-                return lists
-            }
-            return []
-        }
-        if case .playlists(let lists) = discovery.contents[.playlists] {
-            return lists
-        }
-        return []
     }
 
     /// 最近播放, on the same rules as IOSMainWindow / RecentsView:

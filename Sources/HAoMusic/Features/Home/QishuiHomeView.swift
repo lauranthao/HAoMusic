@@ -43,16 +43,6 @@ struct QishuiHomeView: View {
                 )
                 .padding(.horizontal, Theme.Layout.contentInset)
 
-                // Featured row from Qishui's own featured content: its
-                // radios are playlists, so the top row is the radios as
-                // featured cards. No Hero — Qishui has no `.playlists`
-                // slot. Empty until the radios land: never a placeholder.
-                if case .playlists(let lists) = discovery.contents[.radios] {
-                    FeaturedCardsRow(playlists: lists,
-                                     onPlay: { playPlaylist($0) },
-                                     onOpen: { openDestination(.playlist($0)) })
-                }
-
                 listeningModes
 
                 if !charts.toplists.isEmpty {

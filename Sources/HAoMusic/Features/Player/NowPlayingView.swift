@@ -40,6 +40,15 @@ struct NowPlayingView: View {
     /// not on `currentTrack`, so nothing moves until the new cover is ready.
     @State private var displayedArtworkTrackID: Int?
     #endif
+    /// Backdrop image generation: bumps on every artwork arrival (seeded,
+    /// preview, full). The backdrop crossfades on this, not on the track
+    /// id — the preview and the full image arrive under the same track,
+    /// and without it the preview→full swap is a hard cut on a full-screen
+    /// blurred image (chen 2026-12-02: 切歌闪背景). iOS-only in effect
+    /// (macOS artwork comes from the store and never bumps it), but the
+    /// declaration lives outside the iOS gate because the shared backdrop
+    /// call site reads it.
+    @State private var artworkGeneration = 0
     @State private var activeIndex: Int?
     /// The line the list has already scrolled to. A cursor update for the
     /// line already followed must not restart the scroll animation, and a
@@ -378,11 +387,12 @@ struct NowPlayingView: View {
     private var backdrop: some View {
         // No wallpaper here: chen 2026-11-26 — the player never shows the
         // wallpaper, only the pages do.
-        NowPlayingBackdropView(image: artworkImage, colors: colors, trackID: displayedArtworkTrackID)
+        NowPlayingBackdropView(image: artworkImage, colors: colors, imageID: artworkGeneration)
             .ignoresSafeArea()
             // Reduce Motion: the palette swap is instant, not a dissolve.
             .animation(reduceMotion ? nil : AppAnimation.spring, value: colors)
             .animation(reduceMotion ? nil : AppAnimation.quick, value: displayedArtworkTrackID)
+            .animation(reduceMotion ? nil : AppAnimation.quick, value: artworkGeneration)
     }
 
     #if os(iOS)
@@ -425,6 +435,9 @@ struct NowPlayingView: View {
         // The new cover is in: advance the on-screen identity so the
         // cover + backdrop crossfade to it now (not at tap time).
         displayedArtworkTrackID = player.currentTrack?.id
+        // Every arrival — seeded, preview, full — bumps the backdrop
+        // generation so each swap dissolves instead of cutting.
+        artworkGeneration += 1
     }
     #endif
 

@@ -1409,7 +1409,12 @@ final class PlayerService: ObservableObject {
             persistState()
             return
         }
-        if consecutiveFailures < 5 {
+        // A song the listener picked by hand stays put when it cannot
+        // play: jumping to the next song on a manual tap is the jump
+        // chen reported (2026-12-02: 切换平台点第一首歌乱跳). Only a
+        // track that itself arrived by auto-advance keeps skipping
+        // dead songs, so a playlist flowing on its own never stalls.
+        if currentWasAdvanced, consecutiveFailures < 5 {
             advancingAfterFailure = true
             advanceToNext(userInitiated: false)
         } else {
