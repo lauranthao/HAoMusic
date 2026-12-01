@@ -184,7 +184,7 @@ struct FeaturedCardsRow: View {
     /// How many featured cards the row shows at most: the Hero plus the
     /// next five from the same platform's featured list.
     static let maxCards = 6
-    /// Widest a featured card gets: the 0.62 width below would stretch
+    /// Widest a featured card gets: the 0.50 width below would stretch
     /// the 340pt card past a useful shape on iPad / macOS columns.
     static let maxCardWidth: CGFloat = 480
 
@@ -192,15 +192,18 @@ struct FeaturedCardsRow: View {
     let onPlay: (Int) -> Void
     let onOpen: (Int) -> Void
 
-    /// Card width for a column of `availableWidth`: 62% of the content
+    /// Card width for a column of `availableWidth`: 50% of the content
     /// column (contentInset on each side), so the cards read as separate
     /// cards with a clear gap and the next card peeks in substantially —
     /// chen 2026-12-01: the old 86% hero left the next card a sliver and
-    /// the row read as one continuous image. Floored so an SE-width
-    /// column still fits a readable card.
+    /// the row read as one continuous image; 62% (build 8) still read as
+    /// jammed together on his phone, uglier than 86% — so the cards go
+    /// smaller still, per his "把图标变小，这样不就行了". The floor
+    /// drops to 160 with it: at 0.50 the old 200 floor would have kept
+    /// every iPhone at 200pt and the change would barely show.
     static func cardWidth(availableWidth: CGFloat) -> CGFloat {
         let contentWidth = max(0, availableWidth - 2 * Theme.Layout.contentInset)
-        return min(maxCardWidth, max(200, contentWidth * 0.62))
+        return min(maxCardWidth, max(160, contentWidth * 0.50))
     }
 
     /// Row height: the 340pt card plus the shelf's 6pt breathing above
