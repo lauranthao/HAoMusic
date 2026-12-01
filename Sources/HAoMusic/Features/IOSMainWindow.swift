@@ -70,6 +70,13 @@ public struct IOSMainWindow: View {
 
     @State private var selectedTab: IOSTab = .home
 
+    /// Toasts sit below the page-title zone: the old 12pt top offset put
+    /// the pill over the large title ("下午好" / the player song title).
+    /// The title row is ~56pt under a ~59pt Dynamic Island safe area,
+    /// so 120pt clears it on notched phones and still sits below the
+    /// title on home-button phones (20pt safe area).
+    private static let toastTopOffset: CGFloat = 120
+
     /// Card-morph state (iOS 16/17 phones only): the player page grows
     /// from the mini bar instead of sliding up in a system cover.
     /// `morphVisible` mounts the card; `morphProgress` runs 0 (mini bar)
@@ -229,7 +236,7 @@ public struct IOSMainWindow: View {
                         PlaybackHandoffBanner()
                     }
                 }
-                .padding(.top, Theme.Spacing.control)
+                .padding(.top, Self.toastTopOffset)
             }
             .animation(AppAnimation.spring, value: toasts.current)
             .animation(AppAnimation.spring, value: player.hasCurrentTrack)
@@ -482,7 +489,7 @@ public struct IOSMainWindow: View {
         .overlay(alignment: .top) {
             if let toast = toasts.current {
                 ToastView(toast: toast)
-                    .padding(.top, Theme.Spacing.control)
+                    .padding(.top, Self.toastTopOffset)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }

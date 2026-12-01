@@ -85,6 +85,20 @@ struct GlassTabBar: View {
                          : AnyShapeStyle(Color.primary.opacity(0.8)))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
+        // Taps were dead: the bar's only gesture is a DragGesture with
+        // minimumDistance 8, whose onEnded never fires for a stationary
+        // tap — so on iOS 16–25 (the custom tab bar path) no tab could
+        // be selected by tapping at all, and the touch fell through to
+        // the scroll content underneath. A tap selects the tab (or
+        // re-selects it, popping to root); a drag still goes to the
+        // bar's drag gesture, which fails the tap first.
+        .onTapGesture {
+            if item.tab == selection {
+                onReselect(item.tab)
+            } else {
+                withAnimation(settle) { selection = item.tab }
+            }
+        }
     }
 
     /// The sliding indicator — a bar-height capsule with Telegram's faint tint.
