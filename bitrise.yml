@@ -42,6 +42,57 @@ workflows:
               -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
               CODE_SIGNING_ALLOWED=NO \
               test
+  qa-artifacts:
+    meta:
+      bitrise.io:
+        stack: osx-xcode-26.2.x
+    steps:
+    - activate-ssh-key@4:
+        run_if: '{{getenv "SSH_RSA_PRIVATE_KEY" | ne ""}}'
+    - git-clone@8: {}
+    - script@1:
+        title: Build simulator app + package for Appetize
+        inputs:
+        - content: |-
+            #!/usr/bin/env bash
+            set -e
+            xcodebuild -project HAoMusic.xcodeproj \
+              -scheme HAoMusic \
+              -configuration Debug \
+              -sdk iphonesimulator \
+              -derivedDataPath build-sim \
+              CODE_SIGNING_ALLOWED=NO \
+              build
+            APP_PATH=build-sim/Build/Products/Debug-iphonesimulator/HAoMusic.app
+            test -d "$APP_PATH" || { echo "simulator HAoMusic.app not found"; exit 1; }
+            mkdir -p "$BITRISE_DEPLOY_DIR"
+            cd build-sim/Build/Products/Debug-iphonesimulator
+            zip -r -q "$BITRISE_DEPLOY_DIR/HAoMusic-simulator.app.zip" HAoMusic.app
+            cd -
+            ls -lh "$BITRISE_DEPLOY_DIR/HAoMusic-simulator.app.zip"
+    - script@1:
+        title: Build device test bundle + package for Firebase Test Lab
+        inputs:
+        - content: |-
+            #!/usr/bin/env bash
+            set -e
+            xcodebuild -project HAoMusic.xcodeproj \
+              -scheme HAoMusic \
+              -configuration Debug \
+              -sdk iphoneos \
+              -derivedDataPath build-test \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              build-for-testing
+            XCTEST=build-test/Build/Products/Debug-iphoneos/HAoMusicTests.xctest
+            test -d "$XCTEST" || { echo "HAoMusicTests.xctest not found"; exit 1; }
+            mkdir -p "$BITRISE_DEPLOY_DIR"
+            cd build-test/Build/Products/Debug-iphoneos
+            zip -r -q "$BITRISE_DEPLOY_DIR/HAoMusicTests-device.xctest.zip" HAoMusicTests.xctest
+            cd -
+            ls -lh "$BITRISE_DEPLOY_DIR/"
+    - deploy-to-bitrise-io@2: {}
   ipa:
     meta:
       bitrise.io:
