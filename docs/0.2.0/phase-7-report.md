@@ -1,13 +1,14 @@
 # Phase 7 报告 — Settings（设置分组 + 可视化位置 + 智能歌单排序）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 6 提交 `8ab41c6`
-- 状态：**实现完成，本地检查通过；Bitrise primary #61 FAILED（8 个编译错，见下方），主 agent 已修，待重跑 primary #62。**
+- 状态：**DONE — Bitrise primary #62 SUCCESS（2026-12-02 01:15，2m08s，176/176，0 失败）。**
 
 ## 0.1 Bitrise primary #61 FAILED（2026-12-02 01:06，8 个编译错，0 测试）
 
 - 8 处 `Missing argument for parameter 'id' in call`，全在 `Tests/HAoMusicTests/SettingsTests.swift`：62:41、62:65、63:41、63:65、64:41、64:65、64:89、78:69。
 - 根因：8 次 `HAoTestSupport.track()` 调用都没传参，但 `TestHelpers.swift:13` 的声明是 `static func track(id: Int, name: String = "Song") -> Track`——`id` 没有默认值。协调人写测试时凭记忆当成了无参调用（Phase 3/5 教训同款：新 helper 先 grep 确认签名再调用）。
 - 修复（主 agent）：8 处调用各补一个不同的 `id:`（1–7 与 1），测试逻辑不变；parse 已过。教训已记进 AGENTS.md：调用测试 helper 前先读它的声明，`id` 这类必填参数不能凭记忆省略。
+- **重跑 primary #62 SUCCESS（2026-12-02 01:15，2m08s，176/176，0 失败；结果已记进本报告，提交待补）。Phase 7 正式 DONE。**
 - 规则复述：开工前已按任务书复述 7 条适用规则 + Phase 3/4/5/6 教训；无规则冲突，未就地决定任何冲突项（拿不准的选择全在 §6/§11）。
 
 ## 0. 结论
