@@ -17,7 +17,7 @@ import Foundation
 final class SmartPlaylistStore: ObservableObject {
     static let shared = SmartPlaylistStore()
 
-    static func defaultFileURL() -> URL {
+    static nonisolated func defaultFileURL() -> URL {
         HAoPaths.applicationSupport
             .appendingPathComponent("playlists", isDirectory: true)
             .appendingPathComponent("smart-playlists.json")

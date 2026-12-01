@@ -117,7 +117,7 @@ final class LocalMusicStore: ObservableObject {
     private var importGeneration = 0
 
     private static let metadataRetryLimit = 3
-    private static let metadataRetryBatchSize = 5
+    private static nonisolated let metadataRetryBatchSize = 5
     private static let damagedFilesDefaultsKey = "LocalMusicDamagedFiles"
     private static let pendingDeletionDefaultsKey = "LocalMusicPendingDeletion"
     private static let nextIDDefaultsKey = "LocalMusicNextID"

@@ -198,6 +198,14 @@ PlayerService / PlayerServiceIOS、PlaybackEngine、全部平台代码、缓存/
 5. **`LocalMusicStore.swift:631` main actor 警告**：仍未动（#54 日志遗留），请定放哪个阶段修。
 6. **无其他决定项**：空规则不匹配、边界语义（时长严格/日期含边界）、喜欢列表只读磁盘快照、设置零新增，均已按任务书就地定好、证据在 §6；如主 agent 不同意其中任何一项，改动都在 §1 标明了位置，可单点回退。
 
+## 12. Bitrise #57 失败与修复（主 agent，2026-12-02 00:30）
+
+- **primary #57 FAILED（2026-12-02 00:04，14 秒，0 测试）：1 个编译错**——`SmartPlaylistStore.swift:39:25: error: call to main actor-isolated static method 'defaultFileURL()' in a synchronous nonisolated context`（note 在 :20:17）。根因：Store 是 `@MainActor`，`defaultFileURL()` 因此也被主 actor 隔离；但 `init(fileURL: URL = defaultFileURL())` 的默认值在调用点（同步非隔离上下文）求值，调不了主 actor 隔离的方法。本地 `swiftc -parse` 查不出（隔离错不是语法错）——与 Phase 3 的自由函数隔离错、Phase 3 的 `nonisolated` 工厂同款。
+- **修法（主 agent，提交待补）：`defaultFileURL()` 标 `nonisolated`**——它只是拼路径的纯函数，不碰任何 actor 状态（Phase 3 Kuwo 工厂同款修法）。全仓只有这一处调用（:39 默认参数），测试里全传显式 fileURL，不受影响。
+- **同批顺手修掉 #54 日志遗留的警告**：`LocalMusicStore.swift:645`（Phase 5 加 14 行后行号从 631 移到 645）`warning: main actor-isolated static property 'metadataRetryBatchSize' can not be referenced from a nonisolated context; this is an error in the Swift 6 language mode`——`retryMissingMetadata(maxCount: Int = LocalMusicStore.metadataRetryBatchSize)` 的默认值同样在非隔离上下文求值。修法：`private static let metadataRetryBatchSize = 5` 标 `nonisolated`（纯常量，零行为变化）。该警告原定 Phase 9 修，同一类隔离问题、同一行修复成本，提前到本阶段清掉；Phase 9 不再背这项。
+- 日志里另有 1 条 `ONLY_ACTIVE_ARCH` 警告，是 xcodebuild 配置噪音，与本阶段无关，不动。
+- 修复后待 Bitrise primary #58（预期 155/155）。
+
 ## 附：完整改动文件清单（交回用）
 
 **新增（8 个）：**
