@@ -23,7 +23,15 @@ struct CollectionsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader); the title header carries the page-top
+                // padding now, so the tab picker below drops its own.
+                PageTitleHeader(title: "我的收藏")
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
                 Picker("", selection: $tab) {
                     ForEach(CollectionTab.allCases) { tab in
                         Text(LocalizedStringKey(tab.rawValue)).tag(tab)
@@ -33,11 +41,21 @@ struct CollectionsView: View {
                 .labelsHidden()
                 .frame(width: 180)
                 .padding(.horizontal, Theme.Layout.contentInset)
+                #if os(macOS)
+                // iOS drops this: the in-content "我的收藏" title header
+                // above carries the page-top padding there.
                 .padding(.top, Theme.Spacing.control)
+                #endif
 
                 if isLoading, account.likedAlbums.isEmpty, account.likedArtists.isEmpty {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 300)
+                } else if let sublistsError = account.sublistsErrorMessage,
+                          account.likedAlbums.isEmpty, account.likedArtists.isEmpty {
+                    // 失败但有旧收藏时保留旧内容（与最近播放页一致）：
+                    // 只有两边都空才整页报错 + 重试。
+                    ErrorStateView(message: sublistsError) { Task { await load() } }
+                        .frame(minHeight: 300)
                 } else {
                     switch tab {
                     case .albums:
@@ -74,7 +92,7 @@ struct CollectionsView: View {
                                                 .clipShape(Circle())
                                                 .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                                             Text(artist.name)
-                                                .font(.system(size: 13, weight: .medium))
+                                                .font(Theme.Typography.secondary.weight(.medium))
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(1)
                                         }
@@ -90,12 +108,26 @@ struct CollectionsView: View {
                     }
                 }
                 PlayerClearanceSpacer()
+                    .padding(.bottom, Theme.Layout.contentInset - 8)
             }
         }
         .navigationTitle("我的收藏")
+        // The big title is the in-content PageTitleHeader above (on the
+        // 24pt content edge); the system large title's frame starts at the
+        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
+        // small "我的收藏" in the collapsed bar.
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task {
-            await account.refreshSublists()
-            isLoading = false
+            await load()
         }
+    }
+
+    /// The page's only load path: initial load and error retry share it.
+    private func load() async {
+        isLoading = true
+        await account.refreshSublists()
+        isLoading = false
     }
 }

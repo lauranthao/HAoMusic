@@ -71,7 +71,7 @@ struct ArtistCard: View {
                     .clipShape(Circle())
                     .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                 Text(artist.name)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
                     .lineLimit(1)
                     .foregroundStyle(.primary)
             }
@@ -90,6 +90,9 @@ struct Shelf<Content: View>: View {
     let title: LocalizedStringKey
     var seeAll: (() -> Void)?
     var spacing: CGFloat = Theme.Spacing.component
+    /// Home shelves use the 22pt section title; everywhere else keeps
+    /// the 22pt default. Opt-in only.
+    var largeTitle: Bool = false
     /// Height of one row of cards.
     ///
     /// Supplying it lets the shelf build its cards lazily, which matters more
@@ -106,7 +109,7 @@ struct Shelf<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-            SectionHeader(title: title, action: seeAll)
+            SectionHeader(title: title, action: seeAll, largeTitle: largeTitle)
                 .padding(.horizontal, Theme.Layout.contentInset)
             ScrollView(.horizontal, showsIndicators: false) {
                 cards
@@ -257,5 +260,99 @@ struct EmptyStateView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Featured card
+
+/// Full-width hero card, Apple Music style: the cover fills the whole
+/// card, a bottom gradient carries a large title + subtitle in white,
+/// and a 48pt play button sits bottom-trailing.
+///
+/// Width comes from the parent; height is `cardHeight` (340pt). White
+/// text needs no cover-luminance flip: the gradient runs to black 0.78
+/// at the bottom, so the title stays readable on any cover. No cover
+/// URL falls back to the accent gradient (same fallback as FeatureCard).
+/// The inner play button wins taps inside its 48pt circle; the card
+/// opens elsewhere.
+struct FeaturedCard: View {
+    let coverURL: URL?
+    let title: String
+    let subtitle: String?
+    let onPlay: () -> Void
+    let onOpen: () -> Void
+
+    /// Full-width hero height.
+    static let cardHeight: CGFloat = 340
+    /// 48pt play button, larger than the 44pt app-wide minimum, so the
+    /// hero's play action reads at a glance.
+    private static let playButtonSize: CGFloat = 48
+
+    /// Play glyph proportion from PlayOverlayButton (size × 0.38).
+    private var playIconSize: CGFloat { Self.playButtonSize * 0.38 }
+
+    var body: some View {
+        Button(action: onOpen) {
+            ZStack(alignment: .bottomLeading) {
+                if let coverURL {
+                    // CachedAsyncImage is resizable + fill, so it crops
+                    // to the card frame like a full-bleed photo.
+                    CachedAsyncImage(url: coverURL)
+                        .frame(maxWidth: .infinity, minHeight: Self.cardHeight, maxHeight: Self.cardHeight)
+                } else {
+                    Theme.accentGradient
+                        .frame(maxWidth: .infinity, minHeight: Self.cardHeight, maxHeight: Self.cardHeight)
+                }
+                LinearGradient(
+                    colors: [.black.opacity(0), .black.opacity(0.25), .black.opacity(0.78)],
+                    startPoint: .top, endPoint: .bottom)
+                HStack(alignment: .bottom, spacing: Theme.Spacing.control) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                        Text(title)
+                            .font(Theme.Typography.detailHeroTitle)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(.white)
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(Theme.Typography.secondary)
+                                .lineLimit(2)
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
+                    }
+                    Spacer(minLength: Theme.Spacing.control)
+                    Button(action: onPlay) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: playIconSize, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: Self.playButtonSize, height: Self.playButtonSize)
+                            .compatGlass(in: Circle())
+                            .shadow(color: Theme.Shadow.elevated.color, radius: Theme.Shadow.elevated.radius, x: Theme.Shadow.elevated.x, y: Theme.Shadow.elevated.y)
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel("播放")
+                }
+                .padding(Theme.Spacing.section)
+            }
+            .frame(height: Self.cardHeight)
+            // Local 18pt radius: Radius.detail (16) is shared with the
+            // detail Hero, Explore and 汽水首页, so it must not change.
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.interactiveCard)
+    }
+}
+
+/// Loading placeholder for FeaturedCard: the same 340pt footprint,
+/// width from the parent.
+struct FeaturedCardSkeleton: View {
+    var body: some View {
+        SkeletonView(cornerRadius: 18)
+            .frame(height: FeaturedCard.cardHeight)
     }
 }

@@ -230,6 +230,11 @@ final class PlayerService: ObservableObject {
         return t.isFinite ? t : progress
     }
     private var resolveGeneration = 0
+    /// A seek made while no deck is loaded yet (resolving): the load
+    /// would otherwise start from the `resumeAt` captured when playback
+    /// started (01-F09). Each load site consumes this once; a new
+    /// `startPlaying` voids it.
+    private var pendingSeekPosition: TimeInterval?
     private var sourceTask: Task<Void, Never>?
     private var lyricsTask: Task<Void, Never>?
     private var currentAnalysisTask: Task<Void, Never>?
@@ -495,6 +500,7 @@ final class PlayerService: ObservableObject {
         if let context { recordRecent(context) }
         isFMMode = false
         qishuiFeedState = nil
+        fmUpcoming = []
         queue = tracks
         self.source = source
         playNextList.removeAll()
@@ -583,7 +589,13 @@ final class PlayerService: ObservableObject {
         // `.gapless` plan is not a seam that can be brought forward — it has
         // no overlap — so that one advances the way it always did.
         if transitionArmed, pendingTransitionTrack != nil {
-            if engine.handOverStarted { return }
+            if engine.handOverStarted {
+                // Audible overlap: cutting it off mid-seam is the ugliest
+                // thing this button can do, so it still finishes — but the
+                // press must not vanish silently (01-F08).
+                ToastCenter.shared.show(String(localized: "正在过渡到下一首，请稍候"))
+                return
+            }
             if armedPlan?.plan.outPoint != nil, engine.startHandOverNow() {
                 // Whatever was being rendered was cut for the seam that just
                 // stopped existing; there is no runway left to finish it in
@@ -649,6 +661,11 @@ final class PlayerService: ObservableObject {
         if wasArmed { disarmTransition(keepingPrerender: true) }
         progress = seconds
         updateLyricsCursor(at: seconds)
+        // No deck loaded yet (still resolving): the engine seek below
+        // is a no-op, so remember the target for the load to pick up
+        // (01-F09). A loaded deck takes the seek itself and voids any
+        // stale target.
+        pendingSeekPosition = deckLoaded ? nil : seconds
         engine.seek(deck: activeDeck, to: seconds)
         NowPlayingManager.shared.updateElapsed(seconds, rate: isPlaying ? 1 : 0)
         if !SettingsManager.shared.automixEnabled {
@@ -763,14 +780,13 @@ final class PlayerService: ObservableObject {
             schedulePrefetch()
             return
         }
-        if let idx = queue.firstIndex(where: { $0.id == track.id }),
-           idx != currentIndex || queueOrder != .listed {
+        if let idx = queue.firstIndex(where: { $0.id == track.id }), track.id != currentTrack?.id {
             queue.remove(at: idx)
         }
-        if let idx = shuffledQueue.firstIndex(where: { $0.id == track.id }) {
+        if let idx = shuffledQueue.firstIndex(where: { $0.id == track.id }), track.id != currentTrack?.id {
             shuffledQueue.remove(at: idx)
         }
-        if let idx = autoMixQueue.firstIndex(where: { $0.id == track.id }), idx != currentIndex {
+        if let idx = autoMixQueue.firstIndex(where: { $0.id == track.id }), track.id != currentTrack?.id {
             autoMixQueue.remove(at: idx)
         }
         // The chain may have been planning around the track that just left.
@@ -834,6 +850,7 @@ final class PlayerService: ObservableObject {
         guard !isFMMode || !isPlaying else { return }
         if MusicProviderContext.shared.current == .qq { PlatformMusicAPI.shared.resetQQFM() }
         qishuiFeedState = nil
+        fmUpcoming = []
         recordRecent(.fm)
         isFMMode = true
         queueOrder = .listed
@@ -854,18 +871,26 @@ final class PlayerService: ObservableObject {
         guard MusicProviderContext.shared.current == .qishui else { return }
         pause()
         let state = QishuiMusicAPI.shared.feedState(.scene(scene))
+        // The feed fetch outlives a platform switch: re-check the ticket
+        // after every await, or a scene fetched under Qishui starts
+        // playing after the listener already left for another platform.
+        let ticket = MusicProviderContext.shared.ticket
         Task { [weak self] in
             guard let self else { return }
             do {
                 let page = try await QishuiMusicAPI.shared.feedPage(state)
+                try MusicProviderContext.shared.check(ticket)
                 guard !page.songs.isEmpty else {
                     ToastCenter.shared.show(String(localized: "此场景暂无推荐歌曲"))
                     return
                 }
                 let tracks = try PlatformMusicAPI.shared.tracks(page.songs)
+                try MusicProviderContext.shared.check(ticket)
                 self.play(tracks: tracks, source: .none)
                 self.qishuiFeedState = page.state
                 self.isFMMode = true
+            } catch is CancellationError {
+                return
             } catch {
                 ToastCenter.shared.show(error.localizedDescription)
             }
@@ -881,7 +906,15 @@ final class PlayerService: ObservableObject {
         guard isFMMode, let track = currentTrack else { return }
         Task {
             await fmAdvance(manual: true)
-            try? await MusicAPI.fmTrash(id: track.id)
+            do {
+                try await MusicAPI.fmTrash(id: track.id)
+            } catch {
+                // A silent try? used to leave the listener believing the
+                // song was marked "don't like" while the server never
+                // recorded it (01-F12, iOS pattern): say so, like toggleLike does.
+                Self.resolveLog.error("FM trash failed: \(String(describing: error))")
+                ToastCenter.shared.show(String(localized: "标记“不喜欢”失败，请稍后重试"))
+            }
         }
     }
 
@@ -959,7 +992,11 @@ final class PlayerService: ObservableObject {
             return
         }
         guard !activeQueue.isEmpty else { return }
-        var idx = currentIndex + 1
+        // No position in the queue — e.g. the transitioned track was
+        // removed mid hand-over (01-F15) — so there is no "next after
+        // current": start from the head instead of stepping from a stale
+        // index.
+        var idx = currentIndex < 0 ? 0 : currentIndex + 1
         if idx >= activeQueue.count {
             guard repeatMode == .all else {
                 if userInitiated {
@@ -995,7 +1032,17 @@ final class PlayerService: ObservableObject {
             return
         }
 
-        guard isPlaying else { return }
+        if !isPlaying {
+            // Ended while paused: the deck is spent and no further event
+            // will arrive. Clear the paused flag so the next play press
+            // takes the drained branch (replay the last instant, then
+            // advance) instead of resume() on an empty deck, which is a
+            // silent no-op (01-F10).
+            enginePaused = false
+            NowPlayingManager.shared.updateElapsed(progress, rate: 0)
+            persistState()
+            return
+        }
 
         if repeatMode == .one, !isFMMode {
             if hasLocalFile {
@@ -1015,6 +1062,12 @@ final class PlayerService: ObservableObject {
     }
 
     // MARK: - Source resolution
+
+    /// Takes a seek made while resolving, if any, and clears it.
+    private func takePendingSeek(fallback: TimeInterval) -> TimeInterval {
+        defer { pendingSeekPosition = nil }
+        return pendingSeekPosition ?? fallback
+    }
 
     /// Void an armed hand-over, keeping the prefetched file/analysis around
     /// so the transition can be re-armed (post-seek) without re-downloading.
@@ -1104,8 +1157,11 @@ final class PlayerService: ObservableObject {
         enginePaused = false
 
         finishPlaybackReporting(completed: false)
+        // A new track voids a seek aimed at the previous resolve (01-F09);
+        // a seek made during *this* resolve is stored again by seek().
+        pendingSeekPosition = nil
         currentTrack = track
-        playbackAccountID = AccountStore.shared.profile?.userId
+        playbackAccountID = PlaybackSession.canonicalAccountID(AccountStore.shared.profile?.userId)
         progress = resumeAt
         duration = track.duration
         servedQuality = nil
@@ -1122,7 +1178,10 @@ final class PlayerService: ObservableObject {
         invalidateTrackPreparation()
         let generation = resolveGeneration
 
-        NowPlayingManager.shared.updateMetadata(for: track, duration: track.duration)
+        // Nothing is sounding yet — the URL is still resolving — so the
+        // lock screen must not claim playback until the asset is in
+        // (附加 A, iOS pattern: rate 0 while resolving).
+        NowPlayingManager.shared.updateMetadata(for: track, duration: track.duration, playbackRate: 0)
         persistState()
 
         sourceTask = Task {
@@ -1278,7 +1337,7 @@ final class PlayerService: ObservableObject {
                                 officialFailed: Bool = false) async {
         // A downloaded copy beats the network, and is all there is without one.
         if let lease = await acquireOfflineLease(for: track, generation: generation, reusing: localLease) {
-            playLocalFile(lease.url, lease: lease, for: track, generation: generation, from: resumeAt)
+            playLocalFile(lease.url, lease: lease, for: track, generation: generation, from: takePendingSeek(fallback: resumeAt))
             return
         }
         guard !Task.isCancelled, generation == resolveGeneration else { return }
@@ -1286,7 +1345,7 @@ final class PlayerService: ObservableObject {
             // Without a network, the cache is the last place to look.
             if let cached = await EngineAudioCache.shared.cachedFileURL(trackID: track.id) {
                 guard !Task.isCancelled, generation == resolveGeneration else { return }
-                playLocalFile(cached, lease: nil, for: track, generation: generation, from: resumeAt)
+                playLocalFile(cached, lease: nil, for: track, generation: generation, from: takePendingSeek(fallback: resumeAt))
                 return
             }
             guard !Task.isCancelled, generation == resolveGeneration else { return }
@@ -1348,12 +1407,15 @@ final class PlayerService: ObservableObject {
 
         // Progressive streams cannot seek before their bytes arrive. A received
         // checkpoint therefore loads a complete file through the existing cache.
-        if resumeAt > 0, !resolved.isTrial {
+        // A seek made while resolving wins over the captured resume
+        // position (01-F09): a checkpointed start loads the whole file.
+        let effectiveResumeAt = takePendingSeek(fallback: resumeAt)
+        if effectiveResumeAt > 0, !resolved.isTrial {
             isBuffering = true
             do {
                 let local = try await EngineAudioCache.shared.download(from: resolved.url, key: key)
                 guard !Task.isCancelled, generation == resolveGeneration else { return }
-                playLocalFile(local, lease: nil, for: track, generation: generation, from: resumeAt)
+                playLocalFile(local, lease: nil, for: track, generation: generation, from: effectiveResumeAt)
                 servedQuality = resolved.level
                 return
             } catch {
@@ -1361,7 +1423,7 @@ final class PlayerService: ObservableObject {
                 isBuffering = false
                 // The checkpoint download failed: try another source from
                 // where playback stopped, instead of stopping outright.
-                retryNextSource(track, generation: generation, resumeAt: resumeAt, error: error)
+                retryNextSource(track, generation: generation, resumeAt: effectiveResumeAt, error: error)
                 return
             }
         }
@@ -1399,12 +1461,17 @@ final class PlayerService: ObservableObject {
                 deckFiles[activeDeck] = local
                 currentLocalURL = local
                 persistCurrentLyricsSidecar()
-                engine.play(deck: activeDeck, from: 0)
-                isPlaying = true
-                AudioSpectrum.shared.markTapped()
-                beginPlaybackReporting(for: track)
+                if isPlaying {
+                    engine.play(deck: activeDeck, from: takePendingSeek(fallback: 0))
+                    isPlaying = true
+                    AudioSpectrum.shared.markTapped()
+                    beginPlaybackReporting(for: track)
+                } else {
+                    // Paused while resolving: load only, like playLocalFile.
+                    enginePaused = false
+                }
                 duration = fileDuration
-                NowPlayingManager.shared.updateMetadata(for: track, duration: fileDuration)
+                NowPlayingManager.shared.updateMetadata(for: track, duration: fileDuration, playbackRate: isPlaying ? 1 : 0)
                 ensureCurrentAnalysis(key: key, fileURL: local)
                 schedulePrefetch()
                 return
@@ -1426,14 +1493,19 @@ final class PlayerService: ObservableObject {
         isBuffering = true
         engine.startStreaming(from: resolved.url, formatHint: key.fileExtension,
                               writingTo: partURL, on: activeDeck)
-        engine.play(deck: activeDeck, from: 0)
-        isPlaying = true
-        AudioSpectrum.shared.markTapped()
-        beginPlaybackReporting(for: track)
+        if isPlaying {
+            engine.play(deck: activeDeck, from: takePendingSeek(fallback: 0))
+            isPlaying = true
+            AudioSpectrum.shared.markTapped()
+            beginPlaybackReporting(for: track)
+        } else {
+            // Paused while resolving: buffer only, like playLocalFile.
+            enginePaused = false
+        }
 
         if let time = resolved.durationMS, time > 0 {
             duration = TimeInterval(time) / 1000
-            NowPlayingManager.shared.updateMetadata(for: track, duration: duration)
+            NowPlayingManager.shared.updateMetadata(for: track, duration: duration, playbackRate: isPlaying ? 1 : 0)
         }
         schedulePrefetch()
     }
@@ -1537,7 +1609,7 @@ final class PlayerService: ObservableObject {
                     // button re-issues play() from `progress`.
                     enginePaused = false
                 }
-                NowPlayingManager.shared.updateMetadata(for: track, duration: fileDuration)
+                NowPlayingManager.shared.updateMetadata(for: track, duration: fileDuration, playbackRate: isPlaying ? 1 : 0)
                 ensureCurrentAnalysis(key: key, fileURL: local)
                 schedulePrefetch()
             } catch {
@@ -1577,7 +1649,9 @@ final class PlayerService: ObservableObject {
             if let qqMid = track.qqMid, !qqMid.isEmpty {
                 // The vkey address is dead: forget it before re-resolving,
                 // or the next round hands back the same dead address.
-                QQMusicAPI.shared.discardPlaybackAddresses()
+                // Only this song's entries go: other songs keep their
+                // cached vkey addresses (02-F-06).
+                QQMusicAPI.shared.discardPlaybackAddresses(songmid: qqMid)
             }
         }
         currentUnblockSourceID = nil
@@ -2918,6 +2992,11 @@ final class PlayerService: ObservableObject {
                 currentIndex = idx
             } else if let found = activeQueue.firstIndex(where: { $0.id == next.id }) {
                 currentIndex = found
+            } else {
+                // The next song is no longer in the queue (removed mid
+                // hand-over): leave no stale index behind — advanceToNext
+                // has an explicit branch for -1 (01-F15).
+                currentIndex = -1
             }
         }
 
@@ -3435,7 +3514,7 @@ final class PlayerService: ObservableObject {
         } else {
             enginePaused = false
         }
-        NowPlayingManager.shared.updateMetadata(for: track, duration: fileDuration)
+        NowPlayingManager.shared.updateMetadata(for: track, duration: fileDuration, playbackRate: isPlaying ? 1 : 0)
         schedulePrefetch()
     }
 
@@ -3534,13 +3613,26 @@ final class PlayerService: ObservableObject {
     /// Downloads belong to one account. Audio leased under the previous
     /// account stops, and the offline queue scan starts over.
     func activateAccount(scope: String?) {
+        // A nil scope is transient — the profile is still loading or the
+        // login is refreshing — not a switch: cancel the scan but keep
+        // the current lease playing (03-F07). Only a real switch between
+        // two non-nil scopes stops playback; explicit logout already
+        // stops it through resetForMusicAccountChange before this is
+        // ever called with nil.
+        guard let scope else {
+            offlineScan?.cancel()
+            offlineScan = nil
+            offlineScanID = UUID()
+            return
+        }
         guard offlineActivatedScope != scope else { return }
+        let hadScope = offlineActivatedScope != nil
         offlineActivatedScope = scope
         offlineScan?.cancel()
         offlineScan = nil
         offlineScanID = UUID()
         offlineIssue = nil
-        guard offlinePlaybackLease != nil else { return }
+        guard hadScope, offlinePlaybackLease != nil else { return }
         invalidateTrackPreparation()
         stopForOffline()
         releaseOfflineLease()
@@ -4094,10 +4186,17 @@ final class PlayerService: ObservableObject {
     func play(context: PlayContext) {
         // Personal FM is a stream, not a fixed list — restart it in place.
         guard context.kind != .fm else { return startFM() }
+        // The resolve below awaits network calls: if the platform changed
+        // while it ran, its tracks belong to the old platform and must
+        // not start playing under the new one (01-F04).
+        let ticket = MusicProviderContext.shared.ticket
         Task {
             do {
                 guard let resolved = try await resolve(context) else { return }
+                try MusicProviderContext.shared.check(ticket)
                 play(tracks: resolved.tracks, source: resolved.source, context: context)
+            } catch is CancellationError {
+                return
             } catch {
                 ToastCenter.shared.show(error.localizedDescription)
             }
@@ -4105,7 +4204,14 @@ final class PlayerService: ObservableObject {
     }
 
     func resolve(_ context: PlayContext) async throws -> (tracks: [Track], source: PlaySource)? {
-        try await OfflineContextResolver.resolve(context, offline: usesOfflineQueue) { try await resolveOnline(context) }
+        // The online resolve awaits network calls; a platform switch in
+        // the meantime invalidates its result, the same way the offline
+        // path validates its scope. Callers treat CancellationError as a
+        // silent drop (01-F04).
+        let ticket = MusicProviderContext.shared.ticket
+        let resolved = try await OfflineContextResolver.resolve(context, offline: usesOfflineQueue) { try await resolveOnline(context) }
+        try MusicProviderContext.shared.check(ticket)
+        return resolved
     }
 
     private func resolveOnline(_ context: PlayContext) async throws -> (tracks: [Track], source: PlaySource)? {
@@ -4161,7 +4267,7 @@ final class PlayerService: ObservableObject {
     }
 
     func resume(_ session: PlaybackSession) throws {
-        let accountID = AccountStore.shared.authenticatedAccountID
+        let accountID = AccountStore.shared.authenticatedPlaybackAccountID
         try session.validateAccess(accountID: accountID)
         finishPlaybackReporting(completed: false)
         pause()
@@ -4184,7 +4290,7 @@ final class PlayerService: ObservableObject {
         syncQueueOrderSelector()
         currentIndex = session.currentIndex
         currentTrack = session.currentTrack
-        playbackAccountID = session.accountID
+        playbackAccountID = PlaybackSession.canonicalAccountID(session.accountID)
         playNextList = session.playNext
         source = session.source
         if let mode = RepeatMode(rawValue: session.repeatMode) { repeatMode = mode }
@@ -4220,6 +4326,14 @@ final class PlayerService: ObservableObject {
         isPlaying = false; isBuffering = false; isFMMode = false
         showNowPlaying = false
         lyrics = nil
+        // The old account's quality badge must not survive the switch
+        // (01-F07).
+        servedQuality = nil; unblockSource = nil; isTrial = false
+        // The old account's failure streak and per-track failure notes
+        // must not survive the switch (01-F06).
+        consecutiveFailures = 0
+        clearFailureState()
+        lastResolveFailure = nil
         persistState()
         NowPlayingManager.shared.clear()
     }
@@ -4231,8 +4345,16 @@ final class PlayerService: ObservableObject {
     }
 
     private func restoreState() {
-        guard let data = try? Data(contentsOf: Self.stateFileURL),
-              let state = try? JSONDecoder().decode(PlaybackState.self, from: data)
+        guard let data = try? Data(contentsOf: Self.stateFileURL) else { return }
+        // Recents outlive the queue: pull them out of the raw JSON first,
+        // so a state file whose session half no longer decodes does not
+        // take the recently-played list down with it (01-F17).
+        struct RecentsOnly: Decodable { var recentContexts: [PlayContext]? }
+        if let recents = try? JSONDecoder().decode(RecentsOnly.self, from: data),
+           let list = recents.recentContexts {
+            recentContexts = Array(list.prefix(Self.recentContextsLimit))
+        }
+        guard let state = try? JSONDecoder().decode(PlaybackState.self, from: data)
         else { return }
         // Recents outlive the queue: restore them before bailing out on an
         // empty queue, or the next played track persists an empty list over
@@ -4241,8 +4363,26 @@ final class PlayerService: ObservableObject {
         if let session = state.session {
             do {
                 try session.validate()
+                // 03-F02: the same account check resume(_:) runs, but only
+                // when the current account is knowable yet. PlayerService
+                // is created before AccountStore.bootstrap() applies
+                // non-NetEase profiles (HAoMusicMacApp holds the player
+                // first, then MainWindow's .task bootstraps), so a nil id
+                // here means "not loaded yet", not "guest": discarding on
+                // it would drop every non-NetEase user's queue on every
+                // cold start. A definite mismatch is still discarded, and
+                // a guest identity holding an account-stamped session is
+                // too.
+                if let current = AccountStore.shared.authenticatedPlaybackAccountID {
+                    try session.validateAccess(accountID: current)
+                } else if !AccountStore.shared.hasAuthCookie,
+                          PlaybackSession.canonicalAccountID(session.accountID) != nil {
+                    throw SyncError.accountMismatch
+                }
                 applyPlaybackSession(session)
-                NowPlayingManager.shared.updateMetadata(for: session.currentTrack, duration: duration)
+                // Nothing plays until the user resumes: declare paused,
+                // like iOS (附加 A).
+                NowPlayingManager.shared.updateMetadata(for: session.currentTrack, duration: duration, playbackRate: 0)
                 // Nothing plays until the user resumes, so load the lyrics
                 // now or the now-playing page waits on them until then.
                 let generation = resolveGeneration
@@ -4253,6 +4393,12 @@ final class PlayerService: ObservableObject {
             return
         }
         guard let legacy = state.legacy, !legacy.queue.isEmpty else { return }
+        // Legacy records carry no account id: restore them only while no
+        // account is signed in, so a logged-in account never inherits a
+        // pre-account queue (03-F02). A nil id at this point can also mean
+        // the profile is still loading (see above); a guest-era queue is
+        // the only queue there is then, so restoring it is the safe side.
+        guard AccountStore.shared.authenticatedPlaybackAccountID == nil else { return }
         queue = legacy.queue
         queueOrder = PlayerService.restoredQueueOrder(legacy)
         syncQueueOrderSelector()
@@ -4269,7 +4415,16 @@ final class PlayerService: ObservableObject {
             currentIndex = idx
             currentTrack = activeQueue[idx]
             duration = activeQueue[idx].duration
-            NowPlayingManager.shared.updateMetadata(for: activeQueue[idx], duration: duration)
+            NowPlayingManager.shared.updateMetadata(for: activeQueue[idx], duration: duration, playbackRate: 0)
+            // Freeze this one shuffle now: the legacy file never stored
+            // its order, so without this every cold start would wash it
+            // again and the next song would change each launch (01-F18,
+            // iOS pattern). Only here, once the current track is located:
+            // persistState with no current track writes a session-less
+            // state whose legacy is nil, which would drop the legacy
+            // queue outright. For .listed/.autoMix this just migrates the
+            // same order into session form; only .shuffled re-rolls.
+            persistState()
             lyricsTask = Task {
                 await loadLyrics(for: activeQueue[idx], generation: resolveGeneration)
             }

@@ -66,7 +66,7 @@ final class SyncService: ObservableObject {
             try await SyncDeviceIdentity.load()
         },
         playbackContext: @escaping @MainActor () -> (session: PlaybackSession?, accountID: Int?) = {
-            (PlayerService.shared.playbackSession, AccountStore.shared.authenticatedAccountID)
+            (PlayerService.shared.playbackSession, AccountStore.shared.authenticatedPlaybackAccountID)
         },
         periodicRefreshSleep: @escaping @Sendable () async throws -> Void = {
             try await Task.sleep(for: .seconds(20))
@@ -290,8 +290,8 @@ final class SyncService: ObservableObject {
     func resume(_ record: SyncRecord<PlaybackCheckpoint>) async throws {
         guard enabled, connected else { throw SyncError.unavailable }
         guard let checkpoint = record.payload else { throw SyncError.invalidRecord }
-        guard let accountID = AccountStore.shared.authenticatedAccountID,
-            checkpoint.accountID == accountID
+        guard let accountID = AccountStore.shared.authenticatedPlaybackAccountID,
+            PlaybackSession.canonicalAccountID(checkpoint.accountID) == accountID
         else { throw SyncError.accountMismatch }
         guard resumingDeviceID != record.id else { return }
         let connection = connectionID
@@ -308,8 +308,8 @@ final class SyncService: ObservableObject {
         }
         try Task.checkCancellation()
         guard enabled, connected, connection == connectionID, resumeRequestID == request,
-            AccountStore.shared.authenticatedAccountID == accountID,
-            sessions.contains(where: { $0.id == record.id && $0.payload?.accountID == accountID })
+            AccountStore.shared.authenticatedPlaybackAccountID == accountID,
+            sessions.contains(where: { $0.id == record.id && PlaybackSession.canonicalAccountID($0.payload?.accountID) == accountID })
         else { throw CancellationError() }
         try PlayerService.shared.resume(session)
     }
@@ -476,7 +476,8 @@ final class SyncService: ObservableObject {
         if shouldPublishPlayback {
             let currentPlayback = playbackContext()
             if let session = currentPlayback.session,
-                let accountID = currentPlayback.accountID, accountID > 0, session.accountID == accountID
+                let accountID = currentPlayback.accountID, accountID > 0,
+                PlaybackSession.canonicalAccountID(session.accountID) == accountID
             {
                 if !hasPublishedPlayback || session.progress != lastPublishedPlayback?.progress || session != lastPublishedPlayback {
                     let record = try clock.makeRecord(session)
@@ -484,13 +485,38 @@ final class SyncService: ObservableObject {
                     try Task.checkCancellation()
                     lastPublishedPlayback = session
                     hasPublishedPlayback = true
+                    // 03-F19: an account switch that landed while this
+                    // write was in flight leaves a stale record behind
+                    // (the old account's queue, published under the old
+                    // id). The local state was already cleared by then,
+                    // so schedule a correction now instead of waiting
+                    // for the next playback event to notice.
+                    if playbackContext().accountID != accountID {
+                        scheduleSync(SyncRequest(publicationDomains: [.playback]))
+                    }
                 }
             } else if hasPublishedPlayback {
-                let tombstone: SyncRecord<PlaybackSession> = try clock.makeRecord(nil)
-                try await repository.writePlayback(tombstone, connectionID: connectionID)
-                try Task.checkCancellation()
-                lastPublishedPlayback = nil
-                hasPublishedPlayback = false
+                // 03-F19: do not withdraw the published session while
+                // the account is indeterminate. `accountID == nil` with
+                // credentials still present means the profile is
+                // mid-reload or mid-switch (the player was already
+                // reset, the new profile has not landed yet); a
+                // tombstone here would wipe the other device's resume
+                // for an account that is about to come back. A later
+                // event re-publishes or tombstones once the account
+                // settles. A genuine logout has no credentials left, so
+                // it still tombstones as before.
+                let accountIndeterminate = currentPlayback.accountID == nil && AccountStore.shared.hasAuthCookie
+                if !accountIndeterminate {
+                    let tombstone: SyncRecord<PlaybackSession> = try clock.makeRecord(nil)
+                    try await repository.writePlayback(tombstone, connectionID: connectionID)
+                    try Task.checkCancellation()
+                    lastPublishedPlayback = nil
+                    hasPublishedPlayback = false
+                    if playbackContext().accountID != currentPlayback.accountID {
+                        scheduleSync(SyncRequest(publicationDomains: [.playback]))
+                    }
+                }
             }
         }
     }

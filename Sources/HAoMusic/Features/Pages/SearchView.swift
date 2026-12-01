@@ -27,6 +27,26 @@ final class SearchHistory: ObservableObject {
         records = []
         UserDefaults.standard.removeObject(forKey: Self.storageKey)
     }
+
+    /// Delete one record (the × on its chip). "清除" still removes all.
+    func remove(_ record: String) {
+        guard records.contains(record) else { return }
+        records.removeAll { $0 == record }
+        UserDefaults.standard.set(records, forKey: Self.storageKey)
+    }
+}
+
+/// One search-suggestion row: a NetEase entity (song / artist / album)
+/// or a QQ keyword. Tapping one runs a search for its title — suggestions
+/// never navigate or play directly, so there is no dead end.
+struct SearchSuggestion: Identifiable, Hashable {
+    enum Kind { case song, artist, album, keyword }
+
+    let id: String
+    let title: String
+    let subtitle: String?
+    let kind: Kind
+    let coverURL: URL?
 }
 
 @MainActor
@@ -49,6 +69,18 @@ final class SearchViewModel: ObservableObject {
     @Published var playlists: [PlaylistSummary] = []
     @Published var loadedTabs: Set<Tab> = []
     @Published private var loadingTabs: Set<Tab> = []
+    /// Tabs whose last load failed (network / 5s cap): the page shows a
+    /// visible error row with retry instead of painting the failure as
+    /// "no results". Cleared by setQuery and by a successful load.
+    @Published var failedTabs: Set<Tab> = []
+    /// Suggestion rows for the current query (NetEase entities / QQ
+    /// keywords). Only shown while the tab has no results to show.
+    @Published var suggestions: [SearchSuggestion] = []
+    /// QQ hot search words (GetHotkeyForQQMusicMobile). Empty on every
+    /// other platform: no callable hot-search endpoint exists there.
+    @Published var hotWords: [String] = []
+    /// The query suggestions were last fetched for; tab switches reuse them.
+    private var suggestionsQuery = ""
     /// Bumped on every query change so responses to an older query are dropped.
     private var generation = 0
 
@@ -71,16 +103,31 @@ final class SearchViewModel: ObservableObject {
         setQuery(trimmed)
     }
 
-    func setQuery(_ newQuery: String) {
-        guard newQuery != query else { return }
+    func setQuery(_ newQuery: String, force: Bool = false) {
+        guard force || newQuery != query else { return }
         query = newQuery
         generation &+= 1
         loadedTabs.removeAll()
         loadingTabs.removeAll()
+        failedTabs.removeAll()
+        suggestions = []
+        suggestionsQuery = ""
         songs = []
         artists = []
         albums = []
         playlists = []
+    }
+
+    /// Provider switched while the page is open: re-run the same query
+    /// against the new platform instead of leaving the old platform's
+    /// results on screen. The search field text is untouched (the view
+    /// owns it); the tab falls back to .all when the new platform does
+    /// not support the old tab.
+    func reloadForProviderChange() {
+        if !Self.supports(tab, provider: MusicProviderContext.shared.current) {
+            tab = .all
+        }
+        setQuery(query, force: true)
     }
 
     /// 当前平台支不支持这个 tab（SearchViewModel.supports）。
@@ -105,15 +152,23 @@ final class SearchViewModel: ObservableObject {
         return try await MusicAPI.search(keyword, type: type, limit: limit, offset: offset)
     }
 
+    /// Lanes of the 综合 tab, so each publishes the moment it lands
+    /// instead of waiting for the slowest lane.
+    private enum AllSearchLane {
+        case songs, artists, albums, playlists
+    }
+
     /// 非网易的单平台搜索加 5 秒封顶：一个慢源不许拖住界面（原 QQ
     /// 搜索的做法）。网易保持原有行为，不加封顶。
+    /// Both legs are children of one task group, so cancelling the
+    /// enclosing .task (tab switch / page gone) cancels the search work
+    /// with it instead of leaving a detached Task to run to completion.
     private func cappedSearch(_ keyword: String, _ type: MusicAPI.SearchType, _ limit: Int, _ offset: Int) async -> MusicAPI.SearchResult? {
         guard MusicProviderContext.shared.current != .netease else {
             return try? await searchSupported(keyword, type, limit, offset)
         }
-        let work = Task { try? await self.searchSupported(keyword, type, limit, offset) }
-        let first = await withTaskGroup(of: MusicAPI.SearchResult?.self) { group in
-            group.addTask { await work.value }
+        return await withTaskGroup(of: MusicAPI.SearchResult?.self) { group in
+            group.addTask { try? await self.searchSupported(keyword, type, limit, offset) }
             group.addTask {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 return nil
@@ -122,8 +177,62 @@ final class SearchViewModel: ObservableObject {
             group.cancelAll()
             return first
         }
-        if first == nil { work.cancel() }
-        return first
+    }
+
+    /// Suggestion rows for a query, from the current platform's real
+    /// suggestion endpoint. Kugou / Qishui / Bodian have no callable
+    /// suggestion endpoint in Core (their catalog names are unimplemented),
+    /// so they return no rows instead of invented ones.
+    private static func fetchSuggestions(for keyword: String) async -> [SearchSuggestion] {
+        switch MusicProviderContext.shared.current {
+        case .netease:
+            guard let body = try? await MusicAPI.searchSuggest(keyword) else { return [] }
+            var rows: [SearchSuggestion] = []
+            for track in (body.songs ?? []).prefix(4) {
+                rows.append(SearchSuggestion(id: "song:\(track.id)", title: track.name,
+                                             subtitle: track.artistNames.isEmpty ? nil : track.artistNames,
+                                             kind: .song, coverURL: track.album.picUrl?.resizedImageURL(96)))
+            }
+            for artist in (body.artists ?? []).prefix(2) {
+                rows.append(SearchSuggestion(id: "artist:\(artist.id)", title: artist.name,
+                                             subtitle: String(localized: "歌手"), kind: .artist,
+                                             coverURL: artist.picUrl?.resizedImageURL(96)))
+            }
+            for album in (body.albums ?? []).prefix(2) {
+                rows.append(SearchSuggestion(id: "album:\(album.id)", title: album.name,
+                                             subtitle: album.artistName, kind: .album,
+                                             coverURL: album.picUrl?.resizedImageURL(96)))
+            }
+            return rows
+        case .qq:
+            guard let keywords = try? await QQMusicAPI.shared.searchSuggestions(keyword: keyword) else { return [] }
+            return Array(keywords.prefix(8)).map {
+                SearchSuggestion(id: "keyword:\($0)", title: $0, subtitle: nil, kind: .keyword, coverURL: nil)
+            }
+        case .kugou, .qishui, .bodian:
+            return []
+        }
+    }
+
+    /// QQ hot search (GetHotkeyForQQMusicMobile, top 10). Other platforms
+    /// have no callable hot-search endpoint in Core, so the section stays
+    /// hidden there instead of showing invented words. A failed fetch
+    /// leaves the list empty — the section hides, no error row for an
+    /// auxiliary block.
+    func loadHotWordsIfNeeded() async {
+        guard MusicProviderContext.shared.current == .qq else {
+            hotWords = []
+            return
+        }
+        guard hotWords.isEmpty else { return }
+        hotWords = (try? await QQMusicAPI.shared.hotKeys(limit: 10)) ?? []
+    }
+
+    /// Retry a failed tab: clear the failure flag first so the spinner
+    /// shows during the retry, then walk the normal load path.
+    func retry(tab: Tab) async {
+        failedTabs.remove(tab)
+        await load(tab: tab)
     }
 
     func load(tab: Tab) async {
@@ -137,48 +246,89 @@ final class SearchViewModel: ObservableObject {
             if generation == requestGeneration { loadingTabs.remove(tab) }
         }
 
+        // Suggestions are query-scoped, not tab-scoped: fetch once per
+        // query (tab switches reuse them) and show them while this tab
+        // has no results yet — during load, on failure, or settled-empty.
+        if suggestionsQuery != trimmed {
+            suggestionsQuery = trimmed
+            Task {
+                let fetched = await Self.fetchSuggestions(for: trimmed)
+                guard generation == requestGeneration else { return }
+                suggestions = fetched
+            }
+        }
+
         // A failed request leaves the tab unloaded so submitting again retries
         // instead of keeping an empty result for this query.
         switch tab {
         case .all:
-            async let songsTask = cappedSearch(trimmed, .songs, 12, 0)
-            async let artistsTask = cappedSearch(trimmed, .artists, 10, 0)
-            async let albumsTask = cappedSearch(trimmed, .albums, 10, 0)
-            async let playlistsTask = cappedSearch(trimmed, .playlists, 10, 0)
-            let (songResult, artistResult, albumResult, playlistResult) =
-                await (songsTask, artistsTask, albumsTask, playlistsTask)
+            // Each lane publishes the moment it lands: a 300ms songs
+            // result must not wait for the 5s-capped playlists lane.
+            var anyLaneFailed = false
+            await withTaskGroup(of: (AllSearchLane, MusicAPI.SearchResult?).self) { group in
+                group.addTask { (AllSearchLane.songs, await self.cappedSearch(trimmed, .songs, 12, 0)) }
+                group.addTask { (AllSearchLane.artists, await self.cappedSearch(trimmed, .artists, 10, 0)) }
+                group.addTask { (AllSearchLane.albums, await self.cappedSearch(trimmed, .albums, 10, 0)) }
+                group.addTask { (AllSearchLane.playlists, await self.cappedSearch(trimmed, .playlists, 10, 0)) }
+                for await (lane, result) in group {
+                    guard generation == requestGeneration else {
+                        group.cancelAll()
+                        return
+                    }
+                    if result == nil { anyLaneFailed = true }
+                    switch lane {
+                    case .songs: songs = result?.songs ?? []
+                    case .artists: artists = result?.artists ?? []
+                    case .albums: albums = result?.albums ?? []
+                    case .playlists: playlists = result?.playlists ?? []
+                    }
+                }
+            }
             guard generation == requestGeneration else { return }
-            songs = songResult?.songs ?? []
-            artists = artistResult?.artists ?? []
-            albums = albumResult?.albums ?? []
-            playlists = playlistResult?.playlists ?? []
-            if songResult == nil || artistResult == nil || albumResult == nil || playlistResult == nil {
+            if anyLaneFailed {
                 loadedTabs.remove(tab)
+                failedTabs.insert(tab)
+            } else {
+                failedTabs.remove(tab)
             }
         case .songs:
             let result = await cappedSearch(trimmed, .songs, 100, 0)
             guard generation == requestGeneration else { return }
-            if let result { songs = result.songs ?? [] } else { loadedTabs.remove(tab) }
+            if let result { songs = result.songs ?? []; failedTabs.remove(tab) } else { loadedTabs.remove(tab); failedTabs.insert(tab) }
         case .artists:
             let result = await cappedSearch(trimmed, .artists, 50, 0)
             guard generation == requestGeneration else { return }
-            if let result { artists = result.artists ?? [] } else { loadedTabs.remove(tab) }
+            if let result { artists = result.artists ?? []; failedTabs.remove(tab) } else { loadedTabs.remove(tab); failedTabs.insert(tab) }
         case .albums:
             let result = await cappedSearch(trimmed, .albums, 50, 0)
             guard generation == requestGeneration else { return }
-            if let result { albums = result.albums ?? [] } else { loadedTabs.remove(tab) }
+            if let result { albums = result.albums ?? []; failedTabs.remove(tab) } else { loadedTabs.remove(tab); failedTabs.insert(tab) }
         case .playlists:
             let result = await cappedSearch(trimmed, .playlists, 50, 0)
             guard generation == requestGeneration else { return }
-            if let result { playlists = result.playlists ?? [] } else { loadedTabs.remove(tab) }
+            if let result { playlists = result.playlists ?? []; failedTabs.remove(tab) } else { loadedTabs.remove(tab); failedTabs.insert(tab) }
         }
     }
 }
+
+/// Search-only section metrics (W4 visual leg): section gaps come from
+/// the shared `Theme.Layout.sectionSpacing` (28pt iOS / 34pt macOS).
+/// Cover-shelf row for 17pt card titles: the same 218pt home
+/// shelves use (`homeCoverShelfHeight`); the 224pt value was sized for
+/// the old 20pt titles. macOS mirrors home (226).
+#if os(iOS)
+private let searchCoverShelfHeight: CGFloat = 218
+#else
+private let searchCoverShelfHeight: CGFloat = 226
+#endif
 
 struct SearchView: View {
     @StateObject private var model: SearchViewModel
     @StateObject private var history = SearchHistory.shared
     @State private var searchText: String = ""
+    /// Suggestion-row artwork, deliberately larger than the 52pt TrackRow
+    /// artwork (TrackList.swift) so suggestion rows read at a glance.
+    @ScaledMetric(relativeTo: .body) private var suggestionArtworkSize: CGFloat = 56
 
     init(query: String) {
         _model = StateObject(wrappedValue: SearchViewModel(query: query))
@@ -226,8 +376,22 @@ struct SearchView: View {
             }
         }
         #endif
+        // No system title on iOS: the 34pt in-content title above is the
+        // page title (same as home — the small nav title plus the big
+        // in-content title showed the name twice at rest). macOS keeps
+        // the title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("搜索")
+        #endif
         .task(id: model.tab) {
+            await model.load(tab: model.tab)
+        }
+        .task(id: MusicProviderContext.shared.authenticationKey) {
+            // Provider switched: re-run the same query on the new
+            // platform instead of leaving the old platform's results
+            // on screen. (The hot-words task below only lives in the
+            // empty-search tree, so it cannot do this.)
+            model.reloadForProviderChange()
             await model.load(tab: model.tab)
         }
     }
@@ -236,11 +400,19 @@ struct SearchView: View {
     private var searchContent: some View {
         #if os(macOS)
         if model.tab == .songs, !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-            TrackListScrollView(trackIDs: model.songs.map(\.id)) {
+            // Header→rows and rows→footer gaps are section gaps
+            // (34pt macOS), not the 20pt default.
+            TrackListScrollView(trackIDs: model.songs.map(\.id), spacing: Theme.Layout.sectionSpacing) {
                 VStack(spacing: Theme.Layout.sectionSpacing) {
                     tabPicker
+                    suggestionSection
                     if model.isLoading && currentEmpty {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                    } else if model.failedTabs.contains(model.tab) && currentEmpty {
+                        ErrorStateView(message: String(localized: "网络连接失败")) {
+                            Task { await model.retry(tab: model.tab) }
+                        }
+                        .frame(minHeight: 300)
                     } else if model.songs.isEmpty {
                         EmptyStateView(icon: "magnifyingglass", title: "没有找到相关结果")
                             .frame(minHeight: 300)
@@ -250,7 +422,10 @@ struct SearchView: View {
                 TrackListView(tracks: model.songs, layout: layout)
                     .padding(.horizontal, Theme.Layout.contentInset - 10)
             } footer: {
+                // 16pt below the spacer, the bottom breathing every
+                // browsing page uses (rows→spacer gap is `spacing` above).
                 PlayerClearanceSpacer()
+                    .padding(.bottom, Theme.Layout.contentInset - 8)
             }
         } else {
             mixedResults.clipped()
@@ -263,12 +438,26 @@ struct SearchView: View {
     private var mixedResults: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader), under the pinned search field.
+                PageTitleHeader(title: "搜索")
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
                 if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                     tabPicker
+
+                    suggestionSection
 
                     if model.isLoading && currentEmpty {
                         ProgressView()
                             .frame(maxWidth: .infinity, minHeight: 300)
+                    } else if model.failedTabs.contains(model.tab) && currentEmpty {
+                        ErrorStateView(message: String(localized: "网络连接失败")) {
+                            Task { await model.retry(tab: model.tab) }
+                        }
+                        .frame(minHeight: 300)
                     } else {
                         tabContent
                     }
@@ -277,6 +466,9 @@ struct SearchView: View {
                 }
                 PlayerClearanceSpacer()
             }
+            // Same bottom breathing as the home page (contentInset − 8
+            // below the clearance spacer).
+            .padding(.bottom, Theme.Layout.contentInset - 8)
         }
     }
 
@@ -287,36 +479,56 @@ struct SearchView: View {
             }
         }
         .pickerStyle(.segmented)
+        .controlSize(.large)
         .labelsHidden()
         .padding(.horizontal, Theme.Layout.contentInset)
+        #if os(macOS)
+        // iOS drops this: the in-content "搜索" title header above
+        // carries the page-top padding there.
         .padding(.top, Theme.Layout.pageTopPadding)
+        #endif
     }
 
     private var emptySearchPrompt: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+        // History block / hot search / bare empty state are sections of
+        // this page, so they sit 28pt apart like every other section
+        // (was Theme.Spacing.group, 24pt).
+        VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
             if !history.records.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Spacing.control) {
                     HStack {
-                        SectionHeader(title: "搜索记录")
+                        SectionHeader(title: "搜索记录", largeTitle: true)
                         Button("清除") { history.clear() }
-                            .font(Theme.Typography.secondary)
+                            .font(Theme.Typography.body.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, Theme.Layout.contentInset)
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Theme.Spacing.small) {
-                            Spacer().frame(width: Theme.Layout.contentInset - 8)
+                        HStack(spacing: Theme.Spacing.control) {
+                            // The spacer compensates the 12pt HStack spacing
+                            // so the first chip lands on the 24pt line, like
+                            // the Explore chips (12 + 12) and the home
+                            // region chips (16 + 8).
+                            Spacer().frame(width: Theme.Layout.contentInset - Theme.Spacing.control)
                             ForEach(history.records, id: \.self) { record in
-                                Button { runSearch(record) } label: { Text(record) }
-                                    .buttonStyle(.chip(isSelected: false))
+                                HistoryChip(record: record,
+                                            onSearch: { runSearch(record) },
+                                            onDelete: {
+                                                withAnimation(AppAnimation.quick) { history.remove(record) }
+                                            })
                             }
-                            Spacer().frame(width: Theme.Layout.contentInset - 8)
+                            Spacer().frame(width: Theme.Layout.contentInset - Theme.Spacing.control)
                         }
-                        .padding(.vertical, Theme.Spacing.micro)
+                        .padding(.vertical, Theme.Spacing.small)
                     }
                     .shelfEdgeClip()
                 }
-            } else {
+            }
+            if MusicProviderContext.shared.current == .qq, !model.hotWords.isEmpty {
+                hotSearchSection
+            }
+            if history.records.isEmpty
+                && (MusicProviderContext.shared.current != .qq || model.hotWords.isEmpty) {
                 // Bare empty state: no slogan, no hint. The search field
                 // above is the affordance; recents appear here once they exist.
                 EmptyStateView(icon: "magnifyingglass", title: "搜索")
@@ -324,7 +536,121 @@ struct SearchView: View {
                     .padding(.horizontal, Theme.Layout.emptyStateInset)
             }
         }
+        #if os(macOS)
+        // iOS drops this: the in-content "搜索" title header above
+        // carries the page-top padding there.
         .padding(.top, Theme.Layout.pageTopPadding)
+        #endif
+        .task(id: MusicProviderContext.shared.authenticationKey) {
+            await model.loadHotWordsIfNeeded()
+        }
+    }
+
+    /// QQ hot search: a numbered list (Apple Music trending style), one
+    /// row per word. Only rendered for QQ with a loaded list — every other
+    /// platform has no real hot-search endpoint, so no block at all.
+    private var hotSearchSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+            SectionHeader(title: "热门搜索", largeTitle: true)
+                .padding(.horizontal, Theme.Layout.contentInset)
+            VStack(spacing: 0) {
+                ForEach(Array(model.hotWords.enumerated()), id: \.offset) { index, word in
+                    Button { runSearch(word) } label: {
+                        HStack(spacing: Theme.Spacing.control) {
+                            Text("\(index + 1)")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, alignment: .leading)
+                            Text(word)
+                                .font(Theme.Typography.body.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                        .padding(.vertical, Theme.Spacing.control)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if index < model.hotWords.count - 1 {
+                        Divider()
+                            .padding(.leading, Theme.Layout.contentInset + 28 + Theme.Spacing.control)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Suggestion rows for the current query, shown only while this tab
+    /// has no results (loading, failed, or settled-empty). Tapping a row
+    /// searches for its title. NetEase rows carry the entity's cover;
+    /// QQ rows are plain keywords.
+    private var suggestionSection: some View {
+        Group {
+            if !model.suggestions.isEmpty, currentEmpty {
+                VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+                    SectionHeader(title: "搜索建议", largeTitle: true)
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                    VStack(spacing: 0) {
+                        ForEach(Array(model.suggestions.enumerated()), id: \.element.id) { index, suggestion in
+                            Button { runSearch(suggestion.title) } label: {
+                                HStack(spacing: Theme.Spacing.control) {
+                                    suggestionIcon(for: suggestion)
+                                    VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
+                                        Text(suggestion.title)
+                                            .font(Theme.Typography.body.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        if let subtitle = suggestion.subtitle, !subtitle.isEmpty {
+                                            Text(subtitle)
+                                                .font(Theme.Typography.secondary)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, Theme.Layout.contentInset)
+                                .padding(.vertical, Theme.Spacing.control)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if index < model.suggestions.count - 1 {
+                                Divider()
+                                    .padding(.leading, Theme.Layout.contentInset + suggestionArtworkSize + Theme.Spacing.control)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func suggestionIcon(for suggestion: SearchSuggestion) -> some View {
+        switch suggestion.kind {
+        case .keyword:
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 18))
+                .foregroundStyle(.secondary)
+                .frame(width: suggestionArtworkSize, height: suggestionArtworkSize)
+        case .artist:
+            CachedAsyncImage(url: suggestion.coverURL)
+                .frame(width: suggestionArtworkSize, height: suggestionArtworkSize)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+        case .song, .album:
+            CachedAsyncImage(url: suggestion.coverURL)
+                .frame(width: suggestionArtworkSize, height: suggestionArtworkSize)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous)
+                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                )
+        }
     }
 
     private var currentEmpty: Bool {
@@ -343,26 +669,26 @@ struct SearchView: View {
         case .all:
             if !model.songs.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-                    SectionHeader(title: "单曲") {
-                        model.tab = .songs
-                    }
+                    // No trailing closure with largeTitle: the action must
+                    // be explicit (see the W1 memberwise-init lesson).
+                    SectionHeader(title: "单曲", action: { model.tab = .songs }, largeTitle: true)
                     .padding(.horizontal, Theme.Layout.contentInset)
                     TrackListView(tracks: Array(model.songs.prefix(6)))
                         .padding(.horizontal, Theme.Layout.contentInset - 10)
                 }
             }
             if !model.artists.isEmpty {
-                Shelf(title: "歌手", seeAll: { model.tab = .artists }, rowHeight: Theme.Layout.artistShelfHeight) {
+                Shelf(title: "歌手", seeAll: { model.tab = .artists }, largeTitle: true, rowHeight: Theme.Layout.artistShelfHeight) {
                     artistCards(model.artists.prefix(8))
                 }
             }
             if !model.albums.isEmpty {
-                Shelf(title: "专辑", seeAll: { model.tab = .albums }, rowHeight: Theme.Layout.coverShelfHeight) {
+                Shelf(title: "专辑", seeAll: { model.tab = .albums }, largeTitle: true, rowHeight: searchCoverShelfHeight) {
                     albumCards(model.albums.prefix(8))
                 }
             }
             if !model.playlists.isEmpty {
-                Shelf(title: "歌单", seeAll: { model.tab = .playlists }, rowHeight: Theme.Layout.coverShelfHeight) {
+                Shelf(title: "歌单", seeAll: { model.tab = .playlists }, largeTitle: true, rowHeight: searchCoverShelfHeight) {
                     playlistCards(model.playlists.prefix(8))
                 }
             }
@@ -402,7 +728,7 @@ struct SearchView: View {
                         .clipShape(Circle())
                         .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                     Text(artist.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
@@ -418,7 +744,9 @@ struct SearchView: View {
                 CoverCardBody(
                     coverURL: album.picUrl?.resizedImageURL(384),
                     title: album.name,
-                    subtitle: album.artistName
+                    subtitle: album.artistName,
+                    titleLineLimit: Theme.Layout.shelfTitleLineLimit,
+                    titleFont: Theme.Typography.homeCardTitle
                 )
             }
             .buttonStyle(.plain)
@@ -431,10 +759,50 @@ struct SearchView: View {
                 CoverCardBody(
                     coverURL: playlist.coverURL?.resizedImageURL(384),
                     title: playlist.name,
-                    playCount: playlist.playCount
+                    playCount: playlist.playCount,
+                    titleLineLimit: Theme.Layout.shelfTitleLineLimit,
+                    titleFont: Theme.Typography.homeCardTitle
                 )
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+/// One history chip: tap the word to search again, tap × to delete
+/// just that record. Two sibling buttons inside one capsule — never a
+/// button inside a button — so each hit area is unambiguous.
+///
+/// The capsule metrics are HistoryChip's own (15pt semibold label,
+/// 16pt horizontal / 10pt vertical padding, .primary 0.06 fill) — not
+/// copied from ChipButtonStyle, which is smaller (12pt label, 12pt
+/// horizontal / 6pt vertical padding): the chip is one capsule holding
+/// two buttons, so the style itself cannot be applied to either button
+/// alone. Known deviation: no 0.95 press scale (that feedback belongs
+/// to a single Button).
+private struct HistoryChip: View {
+    let record: String
+    let onSearch: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.tight) {
+            Button(action: onSearch) { Text(record) }
+                .buttonStyle(.plain)
+            Button(action: onDelete) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("删除搜索记录 \(record)")
+        }
+        .font(.system(size: 15, weight: .semibold))
+        .padding(.horizontal, Theme.Spacing.component)
+        .padding(.vertical, 10)
+        .background(Capsule().fill(.primary.opacity(0.06)))
+        .foregroundStyle(.primary)
     }
 }

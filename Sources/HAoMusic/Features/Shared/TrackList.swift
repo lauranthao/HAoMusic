@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 enum TrackRowStyle {
@@ -9,14 +10,76 @@ enum TrackRowStyle {
     case compact
 
     /// One row height for every style:
-    /// 64pt compact, 52pt desktop. Album rows used to be shorter (50 / 46)
+    /// 68pt compact, 56pt desktop. Album rows used to be shorter (50 / 46)
     /// for the same two-line content.
-    var desktopRowHeight: CGFloat { 52 }
+    /// Mirrored by HomeToplistsSection.chartRowHeight and SongRowsSkeleton:
+    /// change those in the same commit, or the home chart cards (reserved
+    /// height) and the song-row skeletons drift from real rows.
+    var desktopRowHeight: CGFloat { 56 }
 }
 
 enum RecommendationContext {
     case daily
     case radar
+}
+
+/// One row's slice of playback / like state.
+///
+/// TrackRow used to observe the whole PlayerService + AccountStore, so
+/// every queue edit, pause, like or library load re-evaluated every
+/// visible row. This subscribes only to the three values a row reads —
+/// whether this track is current, whether the playing indicator should
+/// animate, whether this track is liked — each deduplicated, so unrelated
+/// changes never reach the row. Actions (play next, toggle like) go
+/// through the shared stores directly and need no observation.
+/// Rebound rows (macOS native-table cell reuse rebinds the row graph to
+/// a new song without recreating it) re-point the subscriptions via
+/// `retarget(to:)`; see the `onChange(of: track.id)` in TrackRow.
+@MainActor
+private final class TrackRowPlaybackState: ObservableObject {
+    @Published private(set) var isCurrent = false
+    @Published private(set) var indicatorAnimating = false
+    @Published private(set) var isLiked = false
+
+    private var cancellables: Set<AnyCancellable> = []
+
+    init(trackID: Int) {
+        retarget(to: trackID)
+    }
+
+    func retarget(to trackID: Int) {
+        cancellables.removeAll()
+        let player = PlayerService.shared
+        // NOTE: `assign(to: &$isCurrent)` returns Void, not an
+        // AnyCancellable — it cannot be stored or cancelled, so a
+        // retarget could never drop the old subscriptions. sink +
+        // [weak self] keeps the subscription cancellable (and avoids
+        // the self -> cancellables -> subscriber -> self retain cycle
+        // that `assign(to:on:)` would build); the Task hop keeps the
+        // write on the main actor.
+        player.$currentTrack
+            .map { $0?.id == trackID }
+            .removeDuplicates()
+            .sink { [weak self] value in
+                Task { @MainActor in self?.isCurrent = value }
+            }
+            .store(in: &cancellables)
+        player.$isPlaying
+            .combineLatest(player.$showNowPlaying)
+            .map { isPlaying, showNowPlaying in isPlaying && !showNowPlaying }
+            .removeDuplicates()
+            .sink { [weak self] value in
+                Task { @MainActor in self?.indicatorAnimating = value }
+            }
+            .store(in: &cancellables)
+        AccountStore.shared.$likedTrackIDs
+            .map { $0.contains(trackID) }
+            .removeDuplicates()
+            .sink { [weak self] value in
+                Task { @MainActor in self?.isLiked = value }
+            }
+            .store(in: &cancellables)
+    }
 }
 
 // MARK: - Row
@@ -45,13 +108,14 @@ struct TrackRow: View {
     var previousChartRank: Int?
     let onPlay: () -> Void
 
-    @EnvironmentObject private var player: PlayerService
-    @EnvironmentObject private var account: AccountStore
+    /// Narrow playback/like state (see TrackRowPlaybackState): the row
+    /// no longer observes the whole PlayerService + AccountStore.
+    @StateObject private var rowState: TrackRowPlaybackState
     @Environment(\.openDestination) private var openDestination
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @ScaledMetric(relativeTo: .body) private var trackArtworkSize: CGFloat = 48
-    @ScaledMetric(relativeTo: .body) private var compactRowHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .body) private var trackArtworkSize: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var compactRowHeight: CGFloat = 68
     // Native cells retain this view graph when rebound to another song. Scope
     // transient state and asynchronous completions to the song they belong to.
     @State private var hoveredTrackID: Int?
@@ -82,9 +146,10 @@ struct TrackRow: View {
         self.chartGrowthRatio = chartGrowthRatio
         self.onPlay = onPlay
         _downloadState = ObservedObject(wrappedValue: DownloadManager.shared.trackState(for: track.id))
+        _rowState = StateObject(wrappedValue: TrackRowPlaybackState(trackID: track.id))
     }
 
-    private var isCurrent: Bool { player.currentTrack?.id == track.id }
+    private var isCurrent: Bool { rowState.isCurrent }
     /// A song imported on this device: no download, like, playlist or
     /// share affordances apply to it (see likeAndDuration, contextMenuItems).
     private var isLocal: Bool { LocalMusicStore.shared.isLocal(track.id) }
@@ -183,7 +248,7 @@ struct TrackRow: View {
                 Text(reason)
                     .font(Theme.Typography.badge)
                     .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 5)
+                    .padding(.horizontal, Theme.Spacing.tight)
                     .padding(.vertical, Theme.Spacing.micro)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.Radius.badge))
             }
@@ -232,6 +297,7 @@ struct TrackRow: View {
             hoveredTrackID = nil
             addToPlaylistTrack = nil
             commentsTrack = nil
+            rowState.retarget(to: track.id)
         }
     }
 
@@ -271,8 +337,8 @@ struct TrackRow: View {
                 .frame(width: trackArtworkSize, height: trackArtworkSize)
                 .overlay(alignment: .bottomTrailing) {
                     if hidesLeadingIndex, isCurrent {
-                        PlayingIndicator(animating: player.isPlaying && !player.showNowPlaying)
-                            .padding(5)
+                        PlayingIndicator(animating: rowState.indicatorAnimating)
+                            .padding(Theme.Spacing.tight)
                             .background(
                                 .ultraThinMaterial,
                                 in: RoundedRectangle(cornerRadius: Theme.Spacing.tight, style: .continuous)
@@ -345,7 +411,7 @@ struct TrackRow: View {
     private var leadingIndicator: some View {
         ZStack {
             if isCurrent {
-                PlayingIndicator(animating: player.isPlaying && !player.showNowPlaying)
+                PlayingIndicator(animating: rowState.indicatorAnimating)
             } else if isHovering, isPlayable {
                 Button(action: onPlay) {
                     Image(systemName: "play.fill")
@@ -385,9 +451,9 @@ struct TrackRow: View {
             } else {
                 // Local songs have no platform identity to like.
                 if !isLocal {
-                    let liked = account.isLiked(track.id)
+                    let liked = rowState.isLiked
                     Button {
-                        Task { await account.toggleLike(trackID: track.id) }
+                        Task { await AccountStore.shared.toggleLike(trackID: track.id) }
                     } label: {
                         Image(systemName: liked ? "heart.fill" : "heart")
                             .font(.system(size: 12))
@@ -417,7 +483,7 @@ struct TrackRow: View {
     private func chartRankColumn(rank: Int) -> some View {
         ZStack(alignment: .center) {
             if isCurrent {
-                PlayingIndicator(animating: player.isPlaying && !player.showNowPlaying)
+                PlayingIndicator(animating: rowState.indicatorAnimating)
             } else {
                 VStack(alignment: .center, spacing: Theme.Spacing.micro) {
                     Text(String(rank))
@@ -480,7 +546,7 @@ struct TrackRow: View {
             // artist id 0), so they are not listed here either.
             Button("播放") { onPlay() }
             Button("下一首播放") {
-                player.addToPlayNext(track)
+                PlayerService.shared.addToPlayNext(track)
             }
             if let onRemove {
                 Button("移除", role: .destructive) { onRemove() }
@@ -489,12 +555,12 @@ struct TrackRow: View {
         Button("播放") { onPlay() }
         TrackDownloadActions(track: track)
         Button("下一首播放") {
-            player.addToPlayNext(track)
+            PlayerService.shared.addToPlayNext(track)
         }
         Divider()
-        let liked = account.isLiked(track.id)
+        let liked = rowState.isLiked
         Button(liked ? String(localized: "从「我喜欢」中移除") : String(localized: "添加到「我喜欢」")) {
-            Task { await account.toggleLike(trackID: track.id) }
+            Task { await AccountStore.shared.toggleLike(trackID: track.id) }
         }
         Button("收藏到歌单…") {
             addToPlaylistTrack = track
@@ -512,7 +578,7 @@ struct TrackRow: View {
                 }
             }
         }
-        if !account.isLiked(track.id), let onRecommendationReplaced {
+        if !rowState.isLiked, let onRecommendationReplaced {
             Button(String(localized: "不感兴趣")) {
                 guard !isReplacingRecommendation else { return }
                 let trackID = track.id
@@ -871,6 +937,7 @@ struct AddToPlaylistSheet: View {
     @State private var creating = false
     @State private var busyPlaylistID: Int?
     @State private var statusMessage: String?
+    @State private var showRefreshPlaylists = false
 
     private var isBusy: Bool { creating || busyPlaylistID != nil }
 
@@ -888,10 +955,39 @@ struct AddToPlaylistSheet: View {
                     .padding(.bottom, Theme.Spacing.control)
                     .accessibilityIdentifier("addToPlaylistStatus")
             }
+            if showRefreshPlaylists {
+                Button("刷新歌单列表") {
+                    showRefreshPlaylists = false
+                    Task { await account.refreshLibrary() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .padding(.horizontal, Theme.Spacing.component)
+                .padding(.bottom, Theme.Spacing.control)
+            }
             Divider().opacity(0.4)
             if account.createdPlaylists.isEmpty {
-                EmptyStateView(icon: "music.note.list", title: "还没有创建歌单")
+                // 空列表分两种：真没歌单，还是曲库没加载出来。后者显示
+                // 错误文案 + 重试，而不是一句“还没有创建歌单”。
+                if let libraryError = account.libraryErrorMessage {
+                    VStack(spacing: Theme.Spacing.control) {
+                        Text(libraryError)
+                            .font(Theme.Typography.secondary)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, Theme.Spacing.component)
+                        Button("刷新歌单列表") {
+                            Task { await account.refreshLibrary() }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    .frame(maxWidth: .infinity)
                     .frame(height: 200)
+                } else {
+                    EmptyStateView(icon: "music.note.list", title: "还没有创建歌单")
+                        .frame(height: 200)
+                }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 1) {
@@ -951,6 +1047,7 @@ struct AddToPlaylistSheet: View {
     private func add(to playlist: PlaylistSummary) {
         guard !isBusy else { return }
         statusMessage = nil
+        showRefreshPlaylists = false
         busyPlaylistID = playlist.id
         Task {
             defer { busyPlaylistID = nil }
@@ -967,6 +1064,7 @@ struct AddToPlaylistSheet: View {
         let name = newName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, !isBusy else { return }
         statusMessage = nil
+        showRefreshPlaylists = false
         creating = true
         Task {
             defer { creating = false }
@@ -976,7 +1074,9 @@ struct AddToPlaylistSheet: View {
                     await finishSuccess(playlistName: name)
                 }
             } catch {
-                await finishFailure(error)
+                // 歌单可能其实已建（服务端已确认、只是回读慢）：给一个
+                // “刷新歌单列表”按钮，别让用户直接再建一个重名的。
+                await finishFailure(error, offersRefresh: true)
             }
         }
     }
@@ -992,7 +1092,7 @@ struct AddToPlaylistSheet: View {
     }
 
     @MainActor
-    private func finishFailure(_ error: Error) async {
+    private func finishFailure(_ error: Error, offersRefresh: Bool = false) async {
         if PlaylistAddError.isAlreadyInPlaylist(error) {
             let message = String(localized: "歌单中已有此歌曲")
             dismiss()
@@ -1001,6 +1101,7 @@ struct AddToPlaylistSheet: View {
         }
         let message = error.localizedDescription
         statusMessage = message
+        showRefreshPlaylists = offersRefresh
         ToastCenter.shared.show(message)
     }
 }

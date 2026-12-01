@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// Toplist card cover, enlarged from 110pt (W2).
+private let exploreToplistCoverSize: CGFloat = 140
+
 /// QQ 动态分类的 900 秒刷新门：照 Coda PanelRefreshGate 的语义内联
 /// （上游 Features/Shared/PanelRefresh.swift），因本腿不许新建文件。
 /// 成功一次即 900 秒内不再请求；进行中的请求不重复发；被取代或取消的
@@ -225,8 +228,18 @@ struct ExploreView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
-                categoryChips
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader): the system large title's frame starts
+                // at the nav bar's 16pt margin, ~4pt left of the content.
+                PageTitleHeader(title: "精选")
+                    .padding(.horizontal, Theme.Layout.contentInset)
                     .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
+                categoryChips
+                #if os(macOS)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
 
                 if model.errorMessage != nil {
                     HStack(spacing: Theme.Spacing.small) {
@@ -237,81 +250,117 @@ struct ExploreView: View {
                             Task { await model.refresh(force: true) }
                         }
                         .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .controlSize(.regular)
+                        .frame(minHeight: 44)
                     }
                     .padding(.horizontal, Theme.Layout.contentInset)
                 }
 
-                if model.selectedCategory == "排行榜" {
-                    if model.isLoading && model.toplists.isEmpty {
-                        HStack {
-                            Spacer()
-                            ProgressView().controlSize(.small)
-                            Spacer()
+                VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+                    SectionHeader(title: LocalizedStringKey(selectedCategoryTitle), largeTitle: true)
+                        .padding(.horizontal, Theme.Layout.contentInset)
+
+                    if model.selectedCategory == "排行榜" {
+                        if model.isLoading && model.toplists.isEmpty {
+                            ExploreToplistSkeleton()
+                                .padding(.horizontal, Theme.Layout.contentInset)
+                        } else {
+                            ToplistGrid(toplists: model.toplists)
+                                .padding(.horizontal, Theme.Layout.contentInset)
                         }
-                        .padding(.vertical, Theme.Spacing.section)
                     } else {
-                        ToplistGrid(toplists: model.toplists)
-                            .padding(.horizontal, Theme.Layout.contentInset)
-                    }
-                } else {
-                    CardGrid {
-                        ForEach(Array(model.playlists.enumerated()), id: \.element.id) { index, playlist in
-                            NavigationLink(value: Destination.playlist(playlist.id)) {
-                                CoverCardBody(
-                                    coverURL: playlist.coverURL?.resizedImageURL(384),
-                                    title: playlist.name,
-                                    playCount: playlist.playCount
-                                ) {
-                                    playPlaylist(playlist.id)
+                        if model.isLoading && model.playlists.isEmpty {
+                            CardGrid(minWidth: 200) {
+                                ForEach(0..<6, id: \.self) { _ in
+                                    ExploreCardSkeleton()
                                 }
                             }
-                            .buttonStyle(.plain)
-                            .staggeredAppearance(index: index, id: "explore-\(playlist.id)")
-                        }
-                    }
-                    .padding(.horizontal, Theme.Layout.contentInset)
-
-                    if model.isLoading {
-                        HStack {
-                            Spacer()
-                            ProgressView().controlSize(.small)
-                            Spacer()
-                        }
-                        .padding(.vertical, Theme.Spacing.section)
-                    } else if model.hasMore, model.errorMessage == nil {
-                        Color.clear
-                            .frame(height: 1)
-                            .onAppear {
-                                Task { await model.loadMore() }
+                            .padding(.horizontal, Theme.Layout.contentInset)
+                        } else {
+                            CardGrid(minWidth: 200) {
+                                ForEach(Array(model.playlists.enumerated()), id: \.element.id) { index, playlist in
+                                    NavigationLink(value: Destination.playlist(playlist.id)) {
+                                        CoverCardBody(
+                                            coverURL: playlist.coverURL?.resizedImageURL(384),
+                                            title: playlist.name,
+                                            playCount: playlist.playCount,
+                                            size: 200,
+                                            titleLineLimit: Theme.Layout.shelfTitleLineLimit,
+                                            titleFont: Theme.Typography.homeCardTitle
+                                        ) {
+                                            playPlaylist(playlist.id)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .staggeredAppearance(index: index, id: "explore-\(playlist.id)")
+                                }
                             }
-                    } else if model.playlists.isEmpty, model.errorMessage == nil {
-                        EmptyStateView(icon: "music.note", title: "暂无歌单")
-                            .padding(.vertical, Theme.Layout.emptyStateInset)
+                            .padding(.horizontal, Theme.Layout.contentInset)
+                        }
+
+                        if model.isLoading {
+                            if !model.playlists.isEmpty {
+                                HStack {
+                                    Spacer()
+                                    ProgressView().controlSize(.regular)
+                                    Spacer()
+                                }
+                                .padding(.vertical, Theme.Layout.sectionSpacing)
+                            }
+                        } else if model.hasMore, model.errorMessage == nil {
+                            Color.clear
+                                .frame(height: 1)
+                                .onAppear {
+                                    Task { await model.loadMore() }
+                                }
+                        } else if model.playlists.isEmpty, model.errorMessage == nil {
+                            EmptyStateView(icon: "music.note", title: "暂无歌单")
+                                // Enlarged empty state (W2): the shared
+                                // EmptyStateView icon is 40pt, so the extra
+                                // vertical room carries the enlargement.
+                                .padding(.vertical, 56)
+                        }
                     }
                 }
 
                 PlayerClearanceSpacer()
             }
+            // Same bottom breathing as the home page (contentInset − 8
+            // below the clearance spacer).
+            .padding(.bottom, Theme.Layout.contentInset - 8)
         }
+        // No system title on iOS: the 34pt in-content title above is the
+        // page title (same as home — the small nav title plus the big
+        // in-content title showed the name twice at rest). macOS keeps
+        // the title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("精选")
+        #endif
         .task(id: account.provider) {
             await model.refreshQQCategories()
             await model.loadIfNeeded()
         }
     }
 
+    /// Display name of the selected category (QQ dynamic categories carry
+    /// their name on the chip; the id alone would read "qq-category-12").
+    private var selectedCategoryTitle: String {
+        model.categoryChips(for: account.provider)
+            .first { $0.id == model.selectedCategory }?.title
+            ?? model.selectedCategory
+    }
+
     private var categoryChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.small) {
-                Spacer().frame(width: Theme.Layout.contentInset - 8)
+            HStack(spacing: Theme.Spacing.control) {
+                Spacer().frame(width: Theme.Layout.contentInset - Theme.Spacing.control)
                 ForEach(model.categoryChips(for: account.provider)) { chip in
                     Button {
                         model.select(chip.id)
                     } label: {
                         Text(LocalizedStringKey(chip.title))
                     }
-                    .buttonStyle(.chip(isSelected: model.selectedCategory == chip.id))
+                    .buttonStyle(.largeChip(isSelected: model.selectedCategory == chip.id))
                 }
                 if account.provider == .qq, model.qqCategoriesFailed {
                     Button {
@@ -319,11 +368,13 @@ struct ExploreView: View {
                     } label: {
                         Text("重试")
                     }
-                    .buttonStyle(.chip(isSelected: false))
+                    .buttonStyle(.largeChip(isSelected: false))
                 }
-                Spacer().frame(width: Theme.Layout.contentInset - 8)
+                Spacer().frame(width: Theme.Layout.contentInset - Theme.Spacing.control)
             }
-            .padding(.vertical, Theme.Spacing.micro)
+            // The chips use the opt-in `.largeChip` style (15pt label);
+            // the wider gaps + taller row carry the enlargement here.
+            .padding(.vertical, Theme.Spacing.small)
         }
         .shelfEdgeClip()
     }
@@ -362,23 +413,23 @@ struct ToplistGrid: View {
             ForEach(toplists) { toplist in
                 NavigationLink(value: Destination.playlist(toplist.id)) {
                     HStack(spacing: Theme.Spacing.component) {
-                        CachedAsyncImage(url: toplist.coverImgUrl?.resizedImageURL(256))
-                            .frame(width: 110, height: 110)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
-                        VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
+                        CachedAsyncImage(url: toplist.coverImgUrl?.resizedImageURL(384))
+                            .frame(width: exploreToplistCoverSize, height: exploreToplistCoverSize)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                             Text(toplist.name)
-                                .font(Theme.Typography.cardTitle)
+                                .font(Theme.Typography.homeCardTitle)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             if let frequency = toplist.updateFrequency, !frequency.isEmpty {
                                 Text(frequency)
-                                    .font(Theme.Typography.caption)
+                                    .font(Theme.Typography.secondary)
                                     .foregroundStyle(.tertiary)
                             }
-                            VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                                 ForEach(Array(toplist.tracks.prefix(3).enumerated()).filter { !$0.element.first.isEmpty || !$0.element.second.isEmpty }, id: \.offset) { i, preview in
                                     Text(previewLine(index: i, preview: preview))
-                                        .font(Theme.Typography.caption)
+                                        .font(Theme.Typography.secondary)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
@@ -386,12 +437,13 @@ struct ToplistGrid: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    // Radius 12 with 8pt of padding: inner radius 4, on the
-                    // nested rule (12 − 8 = 4). Same quiet .primary 0.04
-                    // fill as the Home chart cards.
-                    .padding(Theme.Spacing.small)
+                    // Radius 16 with 10pt of padding: the same card
+                    // treatment as the home chart cards (see
+                    // HomeToplistPreview) — the 6pt cover radius sits
+                    // exactly on the nested rule (16 − 10 = 6).
+                    .padding(10)
                     .background(.primary.opacity(0.04),
-                                in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+                                in: RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -400,21 +452,105 @@ struct ToplistGrid: View {
     }
 }
 
+// MARK: - Skeletons (W2)
+
+/// Playlist-grid placeholder mirroring the enlarged CoverCardBody:
+/// a square cover at the cell width + one 17pt title line.
+private struct ExploreCardSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+            SkeletonView()
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+            SkeletonView(cornerRadius: Theme.Radius.badge)
+                .frame(width: 120, height: 22)
+        }
+    }
+}
+
+/// Toplist placeholder mirroring the enlarged ToplistGrid card:
+/// a 140pt cover + title / frequency / three preview lines.
+private struct ExploreToplistSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: Theme.Spacing.component) {
+                    SkeletonView(cornerRadius: Theme.Radius.small)
+                        .frame(width: exploreToplistCoverSize, height: exploreToplistCoverSize)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                        SkeletonView(cornerRadius: Theme.Radius.badge)
+                            .frame(maxWidth: 160, alignment: .leading)
+                            .frame(height: 22)
+                        SkeletonView(cornerRadius: Theme.Radius.badge)
+                            .frame(maxWidth: 110, alignment: .leading)
+                            .frame(height: 14)
+                        SkeletonView(cornerRadius: Theme.Radius.badge)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: 14)
+                        SkeletonView(cornerRadius: Theme.Radius.badge)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: 14)
+                        SkeletonView(cornerRadius: Theme.Radius.badge)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(height: 14)
+                    }
+                    Spacer(minLength: 0)
+                }
+                // Same 10pt card padding as the loaded ToplistGrid card,
+                // so the skeleton and the card are the same height.
+                .padding(10)
+                .background(.primary.opacity(0.04),
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
+            }
+        }
+    }
+}
+
 struct ToplistsView: View {
     @State private var toplists: [ToplistItem] = []
+    /// Set once the first load finishes (success or failure), so the
+    /// skeleton shows only while loading — a loaded-empty list stays an
+    /// empty grid, exactly as before.
+    @State private var didLoad = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                ToplistGrid(toplists: toplists)
-                    .padding(Theme.Layout.contentInset)
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader). Bottom 24pt + the grid/skeleton's 4pt
+                // top padding = the 28pt section gap.
+                PageTitleHeader(title: "排行榜")
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                    .padding(.bottom, Theme.Layout.sectionSpacing - Theme.Layout.pageTopPadding)
+                #endif
+                if !didLoad {
+                    ExploreToplistSkeleton()
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                        .padding(.top, Theme.Layout.pageTopPadding)
+                        .padding(.bottom, Theme.Layout.contentInset - 8)
+                } else {
+                    ToplistGrid(toplists: toplists)
+                        .padding(.horizontal, Theme.Layout.contentInset)
+                        .padding(.top, Theme.Layout.pageTopPadding)
+                        .padding(.bottom, Theme.Layout.contentInset - 8)
+                }
                 PlayerClearanceSpacer()
             }
         }
         .navigationTitle("排行榜")
+        // The big title is the in-content PageTitleHeader above (on the
+        // 24pt content edge); the system large title's frame starts at the
+        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
+        // small "排行榜" in the collapsed bar.
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task {
             if toplists.isEmpty {
                 toplists = (try? await MusicAPI.toplists()) ?? []
+                didLoad = true
             }
         }
     }

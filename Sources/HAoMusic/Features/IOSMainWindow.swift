@@ -4,6 +4,51 @@ import UIKit
 #endif
 
 #if os(iOS)
+/// Full-screen cover anchor, published by the player page's classic and
+/// immersive covers: the morph card draws the shared-element cover at
+/// this frame while the card is still growing.
+struct PlayerCoverAnchorKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+/// Morph progress (0 = mini bar, 1 = full-screen page) handed down to
+/// the mini bar so it fades out as the card grows from it.
+private struct MiniPlayerMorphProgressKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    var miniPlayerMorphProgress: CGFloat {
+        get { self[MiniPlayerMorphProgressKey.self] }
+        set { self[MiniPlayerMorphProgressKey.self] = newValue }
+    }
+}
+
+/// Whether the player card morph is in progress (0 < progress < 1):
+/// while true, the in-place cover hides and only the overlay cover
+/// shows, so a paused cover never visibly scales from the overlay's
+/// 0.8 rest to the in-place cover's 0.95 during the crossfade.
+private struct IsPlayerMorphingKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+extension EnvironmentValues {
+    var isPlayerMorphing: Bool {
+        get { self[IsPlayerMorphingKey.self] }
+        set { self[IsPlayerMorphingKey.self] = newValue }
+    }
+}
+
+/// Smoothstep used by the morph fades: eases a 0…1 progress into a
+/// 0…1 opacity with zero slope at both ends.
+private func morphSmoothstep(_ x: CGFloat) -> CGFloat {
+    let t = min(max(x, 0), 1)
+    return t * t * (3 - 2 * t)
+}
+
 public struct IOSMainWindow: View {
     @StateObject private var player = PlayerService.shared
     @StateObject private var account = AccountStore.shared
@@ -15,6 +60,7 @@ public struct IOSMainWindow: View {
     @Namespace private var nowPlayingTransition
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The app's intended scheme, read on this ancestor so the search-active
     /// tab environment can't invert it (#31).
@@ -23,6 +69,21 @@ public struct IOSMainWindow: View {
     }
 
     @State private var selectedTab: IOSTab = .home
+
+    /// Card-morph state (iOS 16/17 phones only): the player page grows
+    /// from the mini bar instead of sliding up in a system cover.
+    /// `morphVisible` mounts the card; `morphProgress` runs 0 (mini bar)
+    /// to 1 (full-screen page).
+    @State private var morphVisible = false
+    @State private var morphProgress: CGFloat = 0
+
+    /// Tabs that have been mounted at least once. On iOS 26 and below the
+    /// custom tab interface used to mount all five pages at launch, so
+    /// every page's `.task` fired its network loads at once. A tab is
+    /// only built the first time it is selected; after that it stays
+    /// mounted, so its state (scroll position, loaded content) survives
+    /// tab switches exactly as before.
+    @State private var mountedTabs: Set<IOSTab> = [.home]
 
     /// Returning from the lock screen every few minutes must not rescan
 
@@ -65,9 +126,25 @@ public struct IOSMainWindow: View {
             .modifier(PlaybackLifecycle())
             .modifier(ScreenAwake(enabled: settings.keepNowPlayingAwake && player.showNowPlaying))
             .task {
+                // The launch load counts as a refresh: start() restores the
+                // download catalog and bootstrap() ends in a full library
+                // refresh, so stamp the throttle here — otherwise the first
+                // .active change after launch rescans downloads and
+                // playlists a second time within seconds.
+                lastForegroundRefresh = Date()
                 wallpaperLoader.refresh()
-                await DownloadManager.shared.start()
-                await account.bootstrap()
+                // start() and bootstrap() run in parallel: neither depends
+                // on the other (bootstrap never touches the download
+                // restore; start() is re-entrant through its restoration
+                // guard), and the old serial order only lengthened the
+                // time until 首页 / 我的 data was ready — the first frame
+                // was never blocked by either. Both are @MainActor, so
+                // the overlap happens at their I/O suspension points
+                // (disk restore vs cookie / profile / library fetches).
+                async let downloadStart: Void = DownloadManager.shared.start()
+                async let accountBootstrap: Void = account.bootstrap()
+                await downloadStart
+                await accountBootstrap
                 if acceptedDisclaimer < Disclaimer.version {
                     showDisclaimerGate = true
                 }
@@ -76,14 +153,36 @@ public struct IOSMainWindow: View {
                 }
             }
             .onChange(of: scenePhase) { phase in
+                if phase == .background {
+                    // PlaybackStateStorage.save() only schedules a write
+                    // 150ms out, so a kill inside that window loses the
+                    // newest state. Checkpoint first — PlaybackLifecycle
+                    // already does this on every phase change, but modifier
+                    // order does not guarantee it runs before this handler —
+                    // then flush the pending write synchronously. This is a
+                    // background/termination path only, never the persist hot
+                    // path, so the 150ms coalescing window stays intact.
+                    player.checkpointPlayback()
+                    PlaybackStateStorage.flush()
+                    return
+                }
                 guard phase == .active else { return }
                 if let last = lastForegroundRefresh, Date().timeIntervalSince(last) < 300 { return }
                 lastForegroundRefresh = Date()
                 Task {
                     await DownloadManager.shared.refreshLibrary()
+                    // Second LocalMusicStore refresh point (the first is
+                    // LocalMusicView.onAppear): files dropped into
+                    // Documents/LocalMusic while the app was in the
+                    // background appear without a restart. refresh() reuses
+                    // loadIndex's reconcile logic — an in-progress import is
+                    // never dropped and a half-copied file is skipped — so
+                    // the call site just calls it, no second reconcile here.
+                    LocalMusicStore.shared.refresh()
                     if DownloadManager.shared.network.connected { await account.refreshLibrary() }
                 }
             }
+            .onOpenURL { url in handleOpenURL(url) }
             .task(id: settings.showMainWindowAmbientBackground) {
                 artworkStore.setArtworkNeeded(settings.showMainWindowAmbientBackground)
             }
@@ -104,9 +203,7 @@ public struct IOSMainWindow: View {
             .sheet(isPresented: $showSettings) {
                 // Outside the modifiers above, so hand the sheet the same
                 // environment the rest of the app gets.
-                SettingsSheet(
-                    titleDisplayMode: UIDevice.current.userInterfaceIdiom == .pad ? .inline : .automatic
-                )
+                SettingsSheet()
                 .environmentObject(player)
                 .environmentObject(account)
                 .environmentObject(settings)
@@ -144,17 +241,164 @@ public struct IOSMainWindow: View {
             if #available(iOS 18.0, *) {
                 zoomNowPlayingRoot
             } else {
-                // iOS 16/17 used to slide the page up in place, inside a
-                // ZStack over the tabs. On iOS 17 that transition could stop
-                // part way, leaving the page stuck short of the top (#213), so
-                // these systems use the system cover too. Without the zoom
-                // there is no system swipe to close it, so the page keeps its
-                // own pull-down; what it uncovers is the cover's backdrop.
-                systemNowPlayingRoot(usesSystemInteractiveDismissal: false)
+                // iOS 16/17 has no zoom transition, so the page grows
+                // from the mini bar as a card instead of sliding up in a
+                // system cover: a system cover's own slide used to stop
+                // part way on iOS 17, leaving the page stuck short of the
+                // top (#213), and its opaque background hides the tabs
+                // the card grows out of. Without the zoom there is no
+                // system swipe to close it, so the page keeps its own
+                // pull-down.
+                legacyMorphNowPlayingRoot
             }
         } else {
             systemNowPlayingRoot(usesSystemInteractiveDismissal: true)
         }
+    }
+
+    /// iOS 16/17 phone player: a card that grows from the mini player bar
+    /// into the full-screen page. The background tabs dim (0.32), shrink
+    /// to 0.935 and round to 40; the card itself rounds 15 → 44 (18 on
+    /// wide screens) as it rises from the bar's rect.
+    private var legacyMorphNowPlayingRoot: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                appContent
+                    .environment(\.miniPlayerMorphProgress, morphPhase)
+                    .overlay {
+                        Color.black
+                            .opacity(reduceMotion ? 0 : 0.32 * morphPhase)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
+                    .mask {
+                        RoundedRectangle(
+                            cornerRadius: reduceMotion ? 0 : 40 * min(morphPhase * 4, 1),
+                            style: .continuous
+                        )
+                        .ignoresSafeArea()
+                    }
+                    .scaleEffect(reduceMotion ? 1 : 1 - 0.065 * morphPhase)
+                    .background(Color.black.ignoresSafeArea())
+                    .allowsHitTesting(!morphVisible)
+                    .accessibilityHidden(morphVisible)
+            }
+            .overlayPreferenceValue(MiniPlayerSurfaceAnchorKey.self) { surfaceAnchor in
+                if morphVisible {
+                    morphCard(proxy: proxy, surfaceAnchor: surfaceAnchor)
+                }
+            }
+            .onChange(of: player.showNowPlaying) { presented in
+                handleMorphPresentationChange(presented)
+            }
+        }
+    }
+
+    /// The morphing card itself: full-screen page content inside a
+    /// rounded rect that rises from the mini bar's rect. The page content
+    /// fades in over the first stretch of the morph; the card itself
+    /// fades in over the first tenth so it never pops.
+    private func morphCard(proxy: GeometryProxy, surfaceAnchor: Anchor<CGRect>?) -> some View {
+        let full = CGRect(origin: .zero, size: proxy.size)
+        let mini = surfaceAnchor.map { proxy[$0] }
+            ?? CGRect(
+                x: 12,
+                y: full.height - proxy.safeAreaInsets.bottom - 62,
+                width: max(0, full.width - 24),
+                height: 56
+            )
+        let phase = morphPhase
+        let cardY = reduceMotion ? 0 : (1 - phase) * mini.minY
+        let endRadius: CGFloat = full.width >= 700 ? 18 : 44
+        let radius = reduceMotion ? 0 : 15 + (endRadius - 15) * min(phase / 0.3, 1)
+        return ZStack {
+            Color.black
+            nowPlayingPresentation(usesSystemInteractiveDismissal: false)
+                .opacity(morphContentOpacity(phase: phase))
+                .overlayPreferenceValue(PlayerCoverAnchorKey.self) { coverAnchor in
+                    morphCoverOverlay(anchor: coverAnchor, phase: phase)
+                }
+        }
+        .environment(\.isPlayerMorphing, morphVisible && morphPhase < 1 && !reduceMotion)
+        .frame(width: full.width, height: full.height)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .shadow(color: .black.opacity(reduceMotion ? 0 : 0.28 * phase), radius: 18, y: -2)
+        .offset(y: cardY)
+        .opacity(morphCardOpacity(phase: phase))
+        .allowsHitTesting(phase > 0)
+    }
+
+    /// Shared-element cover: drawn at the full-screen cover's anchor
+    /// frame while the card is still growing, so the cover flies up from
+    /// the mini bar instead of materialising with the page. Paused it
+    /// rests at 0.8 and springs back to full size on play. It crossfades
+    /// to the in-place cover as the page finishes fading in.
+    @ViewBuilder
+    private func morphCoverOverlay(anchor: Anchor<CGRect>?, phase: CGFloat) -> some View {
+        if !reduceMotion, let anchor {
+            GeometryReader { geo in
+                let frame = geo[anchor]
+                let radius: CGFloat = frame.width <= 64 ? 8 : 19
+                let resting = player.isPlaying
+                let scale: CGFloat = resting ? 1 : 0.8
+                ZStack {
+                    CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(768))
+                        .id(player.currentTrack?.id)
+                        .transition(.opacity)
+                }
+                .frame(width: frame.width, height: frame.height)
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .shadow(color: .black.opacity(resting ? 0.36 : 0.22), radius: resting ? 24 : 12, y: resting ? 14 : 6)
+                .scaleEffect(scale)
+                .animation(player.isPlaying ? .spring(duration: 0.62, bounce: 0.34) : .spring(duration: 0.55, bounce: 0), value: player.isPlaying)
+                .position(x: frame.midX, y: frame.midY)
+                .animation(.easeInOut(duration: 0.28), value: player.currentTrack?.id)
+                .opacity(1 - morphSmoothstep((phase - 0.30) / 0.12))
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Drives the morph from `showNowPlaying`: opening mounts the card
+    /// and springs progress to 1; closing springs it back to 0 and
+    /// unmounts the card once the spring has settled, so an invisible
+    /// card never sits on top of the mini bar. Reopening mid-close
+    /// continues from the current progress instead of snapping back.
+    private func handleMorphPresentationChange(_ presented: Bool) {
+        if presented {
+            morphVisible = true
+            withAnimation(morphSettleAnimation) {
+                morphProgress = 1
+            }
+        } else {
+            withAnimation(morphSettleAnimation) {
+                morphProgress = 0
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                if morphProgress == 0 {
+                    morphVisible = false
+                }
+            }
+        }
+    }
+
+    private var morphPhase: CGFloat {
+        min(max(morphProgress, 0), 1)
+    }
+
+    /// Settle spring for the card morph; a plain fade under Reduce Motion.
+    private var morphSettleAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.16) : .spring(duration: 0.48, bounce: 0.06)
+    }
+
+    private func morphCardOpacity(phase: CGFloat) -> CGFloat {
+        reduceMotion ? morphSmoothstep(phase) : morphSmoothstep(phase / 0.1)
+    }
+
+    private func morphContentOpacity(phase: CGFloat) -> CGFloat {
+        reduceMotion ? morphSmoothstep(phase) : morphSmoothstep((phase - 0.06) / 0.36)
     }
 
     private func systemNowPlayingRoot(usesSystemInteractiveDismissal: Bool) -> some View {
@@ -307,11 +551,30 @@ public struct IOSMainWindow: View {
     private var customTabInterface: some View {
         ZStack(alignment: .bottom) {
             ZStack {
-                page(.home) { tabStack(.home) { HomeView() } }
-                page(.explore) { tabStack(.explore) { ExploreView() } }
-                page(.fm) { tabStack(.fm) { FMView() } }
-                page(.search) { tabStack(.search) { SearchView(query: "") } }
-                page(.library) { tabStack(.library) { IOSLibraryView(showLogin: $showLogin) } }
+                // Lazy mount: only the selected tab, plus any tab visited
+                // before, is in the hierarchy. A tab's `.task` modifiers
+                // therefore only fire once the user actually opens it —
+                // launch no longer fires Home + Explore + FM + Search +
+                // 我的 loads simultaneously. iOS 26 uses the system
+                // TabView's own lazy loading and is untouched.
+                if mountedTabs.contains(.home) {
+                    page(.home) { tabStack(.home) { HomeView() } }
+                }
+                if mountedTabs.contains(.explore) {
+                    page(.explore) { tabStack(.explore) { ExploreView() } }
+                }
+                if mountedTabs.contains(.fm) {
+                    page(.fm) { tabStack(.fm) { FMView() } }
+                }
+                if mountedTabs.contains(.search) {
+                    page(.search) { tabStack(.search) { SearchView(query: "") } }
+                }
+                if mountedTabs.contains(.library) {
+                    page(.library) { tabStack(.library) { IOSLibraryView(showLogin: $showLogin) } }
+                }
+            }
+            .onChange(of: selectedTab) { tab in
+                mountedTabs.insert(tab)
             }
 
             VStack(spacing: Theme.Layout.FloatingChrome.barSpacing) {
@@ -354,6 +617,43 @@ public struct IOSMainWindow: View {
         path.wrappedValue = destinations
     }
 
+    /// Open-In (Files / Mail / WeChat "Open in HAo Music"): the incoming
+    /// URL is security-scoped and its access only lasts for this launch,
+    /// so it must be copied into the sandboxed LocalMusic library — never
+    /// played straight from the scoped URL. `importFiles` does the scoped
+    /// access and the copy itself; the outer start/stop here keeps the
+    /// permission alive for the whole batch. This is the app's only
+    /// `.onOpenURL` (Info.plist already declares the audio document types).
+    private func handleOpenURL(_ url: URL) {
+        selectedTab = .library
+        openDestination(.localMusic)
+        Task {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let report = await LocalMusicStore.shared.importFiles([url])
+            reportOpenURLImport(report)
+        }
+    }
+
+    /// Same wording as LocalMusicView.reportImport, kept in sync by hand:
+    /// that function is private to the local-music page.
+    private func reportOpenURLImport(_ report: ImportResult) {
+        var parts: [String] = []
+        if report.imported > 0 {
+            parts.append("已导入 \(report.imported) 首")
+        }
+        if report.duplicates > 0 {
+            parts.append("\(report.duplicates) 首已存在")
+        }
+        if !report.unsupported.isEmpty {
+            parts.append("不支持：\(report.unsupported.joined(separator: "、"))")
+        }
+        if !report.unreadable.isEmpty {
+            parts.append("无法读取：\(report.unreadable.joined(separator: "、"))")
+        }
+        ToastCenter.shared.show(parts.isEmpty ? String(localized: "没有导入任何歌曲") : parts.joined(separator: "；"))
+    }
+
     @ViewBuilder
     private func tabStack<Content: View>(
         _ tab: IOSTab,
@@ -384,6 +684,11 @@ public struct IOSMainWindow: View {
         @ViewBuilder _ content: () -> Content
     ) -> some View {
         content()
+            // Tells the page whether its tab is selected: opacity-0 pages
+            // stay mounted, so onAppear/onDisappear cannot tell HomeView
+            // the tab is hidden — it uses this to skip the 最近播放
+            // network refresh while behind another tab.
+            .environment(\.isSelectedTab, selectedTab == tab)
             .opacity(selectedTab == tab ? 1 : 0)
             .allowsHitTesting(selectedTab == tab)
             .zIndex(selectedTab == tab ? 1 : 0)
@@ -414,781 +719,6 @@ extension IOSMainWindow {
         .init(tab: .search, title: "搜索", icon: "magnifyingglass"),
         .init(tab: .library, title: "我的", icon: "person.crop.circle"),
     ]
-}
-
-private enum NowPlayingTransitionID {
-    static let surface = "now-playing-surface"
-}
-
-/// Keeps the screen awake while the now-playing page is open, when the
-/// switch is on. The idle-timer flag is app-wide, so it is applied on
-/// appear, cleared on disappear, and re-applied whenever the switch, the
-/// page, or the foreground state changes — returning to the foreground
-/// re-asserts it in case anything else moved the flag meanwhile.
-private struct ScreenAwake: ViewModifier {
-    let enabled: Bool
-    @Environment(\.scenePhase) private var scenePhase
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear { apply(enabled) }
-            .onDisappear { apply(false) }
-            .onChange(of: enabled) { apply($0) }
-            .onChange(of: scenePhase) { phase in
-                if phase == .active { apply(enabled) }
-            }
-    }
-
-    private func apply(_ awake: Bool) {
-        UIApplication.shared.isIdleTimerDisabled = awake
-    }
-}
-
-/// Login requested from the player must be presented by the player itself:
-/// the main window is already presenting its full-screen cover on iOS 18+.
-/// Keeping this state here also makes cancellation return to the same player.
-private struct NowPlayingLoginPresenter: ViewModifier {
-    @EnvironmentObject private var account: AccountStore
-    @State private var showLogin = false
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.openLogin, { showLogin = true })
-            .sheet(isPresented: $showLogin) {
-                AccountLoginSheet(provider: account.provider)
-                    .environmentObject(account)
-            }
-    }
-}
-
-// MARK: - Mini player bar for iOS
-
-@available(iOS 26.0, *)
-private struct MiniPlayerAccessoryModifier: ViewModifier {
-    let isActive: Bool
-    let transitionNamespace: Namespace.ID
-    let colorScheme: ColorScheme
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isActive {
-            content.tabViewBottomAccessory {
-                IOSMiniPlayerAccessory(transitionNamespace: transitionNamespace)
-                    // Pin the scheme so the search-active tab environment
-                    // doesn't flip the bar's text to white (#31).
-                    .environment(\.colorScheme, colorScheme)
-            }
-        } else {
-            content
-        }
-    }
-}
-
-@available(iOS 26.0, *)
-private struct IOSMiniPlayerAccessory: View {
-    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
-    @State private var lastKnownPlacementIsInline: Bool?
-    let transitionNamespace: Namespace.ID
-
-    var body: some View {
-        IOSMiniPlayerBar(presentation: presentation)
-            // Match the complete system accessory, never only its artwork.
-            .nowPlayingTransitionSource(in: transitionNamespace)
-            .onChange(of: placementIsInline, initial: true) { _, isInline in
-                if let isInline { lastKnownPlacementIsInline = isInline }
-            }
-    }
-
-    private var placementIsInline: Bool? {
-        placement.map { $0 == .inline }
-    }
-
-    private var presentation: IOSMiniPlayerBar.Presentation {
-        NowPlayingPresentationMetrics.shouldUseInlineMiniPlayerLayout(
-            placementIsInline: placementIsInline,
-            lastKnownPlacementIsInline: lastKnownPlacementIsInline
-        ) ? .inlineAccessory : .bottomAccessory
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func nowPlayingTransitionSource(in namespace: Namespace.ID) -> some View {
-        if #available(iOS 18.0, *) {
-            matchedTransitionSource(
-                id: NowPlayingTransitionID.surface,
-                in: namespace
-            )
-        } else {
-            // Pre-18 slides the full-screen cover up; there is no zoom to
-            // pair with.
-            self
-        }
-    }
-}
-
-/// Renders mini-player content inside either a system-owned tab accessory or
-/// the material-backed compatibility overlay used before iOS 26.
-///
-/// Do not add a background for `bottomAccessory` or `inlineAccessory`: the
-/// tab view owns their Liquid Glass surface and adding another material creates
-/// a visibly nested card.
-struct IOSMiniPlayerBar: View {
-    enum Presentation {
-        case bottomAccessory
-        case inlineAccessory
-        case legacyOverlay
-
-        var isInline: Bool { self == .inlineAccessory }
-        var drawsBackground: Bool { self == .legacyOverlay }
-    }
-
-    @EnvironmentObject private var player: PlayerService
-    let presentation: Presentation
-
-    var body: some View {
-        playerBarSurface
-            .simultaneousGesture(expandGesture)
-    }
-
-    @ViewBuilder
-    private var playerBarSurface: some View {
-        if presentation.drawsBackground {
-            content
-                .background(.regularMaterial, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
-                }
-                .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
-        } else {
-            content
-        }
-    }
-
-    private var content: some View {
-        HStack(spacing: 4) {
-            Button(action: showNowPlaying) {
-                trackSummary
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(nowPlayingAccessibilityLabel)
-            .accessibilityHint("打开正在播放")
-            .accessibilityIdentifier("mini-player-now-playing")
-
-            if !presentation.isInline {
-                Button(action: player.previous) {
-                    Image(systemName: "backward.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .disabled(player.isFMMode)
-                .opacity(player.isFMMode ? 0.35 : 1)
-                .accessibilityLabel("上一首")
-            }
-
-            Button(action: player.togglePlayPause) {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
-
-            if !presentation.isInline {
-                Button(action: player.next) {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("下一首")
-            }
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity)
-    }
-
-    private var trackSummary: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.small) {
-            CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(128))
-                .frame(
-                    width: artworkSize,
-                    height: artworkSize
-                )
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
-                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
-                .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
-
-            VStack(alignment: .leading, spacing: metadataSpacing) {
-                Text(player.currentTrack?.name ?? "")
-                    .font(titleFont)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                if let artistNames = player.currentTrack?.artistNames, !artistNames.isEmpty {
-                    Text(artistNames)
-                        .font(artistFont)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .contentShape(Rectangle())
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Artwork sizes: 40pt non-inline, 30pt inline.
-    private var artworkSize: CGFloat {
-        presentation.isInline ? 30 : 40
-    }
-
-    private var titleFont: Font {
-        presentation.isInline ? Theme.Typography.badge.weight(.semibold) : Theme.Typography.caption.weight(.semibold)
-    }
-
-    private var artistFont: Font {
-        Theme.Typography.badge
-    }
-
-    private var metadataSpacing: CGFloat {
-        presentation.isInline ? Theme.Spacing.micro : Theme.Spacing.tight
-    }
-
-    private var nowPlayingAccessibilityLabel: String {
-        let title = player.currentTrack?.name ?? String(localized: "正在播放")
-        guard let artist = player.currentTrack?.artistNames, !artist.isEmpty else {
-            return title
-        }
-        return "\(title)，\(artist)"
-    }
-
-    private var expandGesture: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onEnded { value in
-                guard NowPlayingPresentationMetrics.shouldExpandFromMiniPlayer(
-                    translation: value.translation.height,
-                    predictedTranslation: value.predictedEndTranslation.height
-                ) else { return }
-                showNowPlaying()
-            }
-    }
-
-    private func showNowPlaying() {
-        player.showNowPlaying = true
-    }
-}
-
-// MARK: - iOS Library View
-
-/// 我的 page: a compact glass profile card on top, then quick-access
-/// tiles, a recent-plays shelf and list-style created playlists.
-struct IOSLibraryView: View {
-    @Binding var showLogin: Bool
-    @EnvironmentObject private var account: AccountStore
-    @Environment(\.presentSettingsSheet) private var presentSettingsSheet
-    @Environment(\.openDestination) private var openDestination
-    @State private var showNewPlaylist = false
-    @State private var newPlaylistName = ""
-    @State private var recentPlays: [RecentPlay] = []
-    @ObservedObject private var downloads = DownloadManager.shared
-    @ObservedObject private var localMusic = LocalMusicStore.shared
-    private let player = PlayerService.shared
-
-    /// The liked list first, then the user's own playlists (the
-    /// phoneCreatedPlaylists).
-    private var phoneCreatedPlaylists: [PlaylistSummary] {
-        guard let liked = account.likedSongsPlaylist else { return account.createdPlaylists }
-        return [liked] + account.createdPlaylists.filter { $0.id != liked.id }
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                if let profile = account.profile {
-                    profileCard(profile: profile)
-                        .padding(.horizontal, Theme.Layout.contentInset)
-                } else {
-                    loginCard
-                        .padding(.horizontal, Theme.Layout.contentInset)
-                }
-
-                SyncedLoginButtons()
-                    .padding(.horizontal, Theme.Spacing.component)
-
-                statsRow
-                    .padding(.horizontal, Theme.Layout.contentInset)
-
-                quickGrid
-                    .padding(.horizontal, Theme.Layout.contentInset)
-
-                if account.hasAuthCookie {
-                    if !recentPlays.isEmpty {
-                        SectionHeader(title: "最近播放") {
-                            openDestination(.recents)
-                        }
-                        .padding(.horizontal, Theme.Layout.contentInset)
-
-                        recentShelf
-                    }
-
-                    HStack {
-                        SectionHeader(title: "创建的歌单") {
-                            openDestination(.librarySection(.createdPlaylists))
-                        }
-                        Spacer()
-                        Button {
-                            showNewPlaylist = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 17, weight: .semibold))
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("新建歌单")
-                    }
-                    .padding(.horizontal, Theme.Layout.contentInset)
-
-                    createdPlaylistList(phoneCreatedPlaylists)
-
-                    SectionHeader(title: "收藏的歌单") {
-                        openDestination(.librarySection(.subscribedPlaylists))
-                    }
-                    .padding(.horizontal, Theme.Layout.contentInset)
-                    if account.subscribedPlaylists.isEmpty {
-                        Text("暂无收藏歌单")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, Theme.Layout.contentInset)
-                    } else {
-                        playlistShelf(account.subscribedPlaylists)
-                    }
-
-                    SectionHeader(title: "收藏的专辑") {
-                        openDestination(.collections(.albums))
-                    }
-                    .padding(.horizontal, Theme.Layout.contentInset)
-                    if account.likedAlbums.isEmpty {
-                        Text("还没有收藏专辑")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, Theme.Layout.contentInset)
-                    } else {
-                        albumShelf(account.likedAlbums)
-                    }
-
-                    SectionHeader(title: "收藏的歌手") {
-                        openDestination(.collections(.artists))
-                    }
-                    .padding(.horizontal, Theme.Layout.contentInset)
-                    if account.likedArtists.isEmpty {
-                        Text("还没有收藏歌手")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, Theme.Layout.contentInset)
-                    } else {
-                        artistShelf(account.likedArtists)
-                    }
-                }
-
-                if account.isLoggedIn {
-                    Button(role: .destructive) { logout() } label: {
-                        Text("退出登录")
-                            .font(Theme.Typography.secondary.weight(.medium))
-                            .foregroundStyle(Theme.destructive)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, Theme.Layout.contentInset)
-                }
-
-                PlayerClearanceSpacer()
-            }
-        }
-        .task(id: account.provider.rawValue) {
-            await loadRecents()
-        }
-        .navigationTitle("我的")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    presentSettingsSheet()
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel("设置")
-            }
-        }
-        .alert("新建歌单", isPresented: $showNewPlaylist) {
-            TextField("歌单名称", text: $newPlaylistName)
-            Button("创建") {
-                let name = newPlaylistName.trimmingCharacters(in: .whitespaces)
-                newPlaylistName = ""
-                guard !name.isEmpty else { return }
-                Task {
-                    do {
-                        try await MusicAPI.createPlaylist(name: name, isPrivate: false)
-                        await account.refreshLibrary()
-                        ToastCenter.shared.show(String(localized: "歌单已创建"))
-                    } catch {
-                        ToastCenter.shared.show(error.localizedDescription)
-                    }
-                }
-            }
-            Button("取消", role: .cancel) { newPlaylistName = "" }
-        }
-    }
-
-    private func profileCard(profile: UserProfile) -> some View {
-        HStack(spacing: Theme.Spacing.small) {
-            Button { presentSettingsSheet() } label: {
-                HStack(spacing: Theme.Spacing.component) {
-                    if let avatarURL = profile.avatarUrl {
-                        CachedAsyncImage(url: avatarURL.resizedImageURL(256))
-                            .frame(width: 56, height: 56)
-                            .clipShape(Circle())
-                    } else {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.system(size: 56))
-                            .foregroundStyle(.tertiary)
-                    }
-                    VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
-                        Text(profile.nickname)
-                            .font(Theme.Typography.cardTitle)
-                            .lineLimit(1)
-                        Text("\(account.provider.name) · \(account.userPlaylists.count) 个歌单")
-                            .font(Theme.Typography.secondary)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            Menu {
-                Button { presentSettingsSheet() } label: {
-                    Label("账号管理", systemImage: "person.crop.circle")
-                }
-                if account.isLoggedIn {
-                    Button(role: .destructive) { logout() } label: {
-                        Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right")
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("更多操作")
-        }
-        .padding(Theme.Spacing.component)
-        .compatGlass(in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
-    }
-
-    private var loginCard: some View {
-        HStack(spacing: Theme.Spacing.component) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
-                Text("登录\(account.provider.name)")
-                    .font(Theme.Typography.cardTitle)
-                Text("同步我喜欢的音乐、歌单与收藏")
-                    .font(Theme.Typography.secondary)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button { showLogin = true } label: {
-                Text("登录\(account.provider.name)")
-                    .font(Theme.Typography.secondary.weight(.semibold))
-                    .frame(minWidth: 116)
-                    .frame(height: 44)
-                    .foregroundStyle(.background)
-                    .background(.primary, in: Capsule())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(Theme.Spacing.component)
-        .compatGlass(in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
-    }
-
-    private func logout() {
-        Task {
-            do { try await account.logout() }
-            catch { ToastCenter.shared.show(error.localizedDescription) }
-        }
-    }
-
-    private var statsRow: some View {
-        HStack(spacing: 0) {
-            statCell(icon: "heart", title: "喜欢", count: account.likedSongsPlaylist?.trackCount ?? 0) {
-                openDestination(.likedSongs)
-            }
-            statCell(icon: "arrow.down", title: "下载", count: downloads.offlineTracks.filter(\.isDownloaded).count) {
-                openDestination(.downloaded)
-            }
-            statCell(icon: "music.note", title: "本地", count: localMusic.tracks.count) {
-                openDestination(.localMusic)
-            }
-        }
-    }
-
-    private func statCell(icon: String, title: String, count: Int, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Theme.Spacing.tight) {
-                Image(systemName: icon)
-                Text(title)
-                Text("\(count)").monospacedDigit()
-            }
-            .font(Theme.Typography.secondary.weight(.medium))
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var quickGrid: some View {
-        LazyVGrid(
-            columns: [
-                GridItem(.flexible(), spacing: Theme.Spacing.component),
-                GridItem(.flexible(), spacing: Theme.Spacing.component),
-                GridItem(.flexible(), spacing: Theme.Spacing.component),
-            ],
-            spacing: Theme.Spacing.component
-        ) {
-            quickCell(icon: "music.note", title: "本地音乐") { openDestination(.localMusic) }
-            quickCell(icon: "arrow.down.circle.fill", title: "我的下载") { openDestination(.downloaded) }
-            quickCell(icon: "icloud.fill", title: "云盘") { openDestination(.cloud) }
-            quickCell(icon: "calendar", title: "每日推荐") { openDestination(.daily) }
-            quickCell(icon: "star", title: "我的收藏") { openDestination(.collections(.albums)) }
-            quickCell(icon: "clock.fill", title: "最近播放") { openDestination(.recents) }
-        }
-    }
-
-    private func quickCell(icon: String, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: Theme.Spacing.small) {
-                Image(systemName: icon)
-                    .font(.system(size: 28))
-                    .foregroundStyle(.primary)
-                Text(title)
-                    .font(Theme.Typography.secondary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: 92)
-            .compatGlass(interactive: true, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var recentShelf: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: Theme.Spacing.component) {
-                ForEach(Array(recentPlays.enumerated()), id: \.offset) { _, play in
-                    Button {
-                        player.play(tracks: recentPlays.map(\.song), source: .none, startAt: play.song, context: .recents)
-                    } label: {
-                        recentCard(track: play.song)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, Theme.Layout.contentInset)
-        }
-    }
-
-    private func recentCard(track: Track) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.small) {
-            CachedAsyncImage(url: track.album.picUrl?.resizedImageURL(256))
-                .frame(width: 104, height: 104)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.standard, style: .continuous)
-                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
-                )
-            Text(track.name)
-                .font(Theme.Typography.cardTitle)
-                .lineLimit(1)
-            Text(track.artistNames)
-                .font(Theme.Typography.secondary)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(width: 104, alignment: .leading)
-    }
-
-    private func loadRecents() async {
-        guard account.hasAuthCookie else { recentPlays = []; return }
-        // QQ has no recent-plays endpoint, same as RecentsView: leave the
-        // shelf hidden instead of showing an empty one.
-        guard MusicProviderContext.shared.current != .qq else { recentPlays = []; return }
-        let plays = (try? await MusicAPI.recentSongs()) ?? []
-        guard !Task.isCancelled else { return }
-        recentPlays = Array(plays.prefix(10))
-    }
-
-    private func createdPlaylistList(_ playlists: [PlaylistSummary]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(playlists) { playlist in
-                NavigationLink(value: Destination.playlist(playlist.id)) {
-                    HStack(spacing: Theme.Spacing.small) {
-                        CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(80), animated: false)
-                            .frame(width: 48, height: 48)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
-                                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
-                            )
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(playlist.name)
-                                .font(Theme.Typography.secondary)
-                                .lineLimit(1)
-                            Text("\(playlist.trackCount) 首")
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
-                    .padding(.vertical, Theme.Spacing.small)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, Theme.Layout.contentInset)
-    }
-
-    private func playlistShelf(_ playlists: [PlaylistSummary]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(playlists) { playlist in
-                    NavigationLink(value: Destination.playlist(playlist.id)) {
-                        CoverCardBody(
-                            coverURL: playlist.coverURL?.resizedImageURL(384),
-                            title: playlist.name,
-                            playCount: playlist.playCount
-                        )
-                    }
-                    .buttonStyle(.interactiveCard)
-                }
-            }
-            .padding(.horizontal, Theme.Layout.contentInset)
-        }
-    }
-
-    private func albumShelf(_ albums: [AlbumSummary]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(albums) { album in
-                    NavigationLink(value: Destination.album(album.id)) {
-                        CoverCardBody(
-                            coverURL: album.picUrl?.resizedImageURL(384),
-                            title: album.name,
-                            subtitle: album.artistName
-                        )
-                    }
-                    .buttonStyle(.interactiveCard)
-                }
-            }
-            .padding(.horizontal, Theme.Layout.contentInset)
-        }
-    }
-
-    private func artistShelf(_ artists: [ArtistSummary]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(artists) { artist in
-                    NavigationLink(value: Destination.artist(artist.id)) {
-                        VStack(spacing: Theme.Spacing.small) {
-                            CachedAsyncImage(url: artist.picUrl?.resizedImageURL(256))
-                                .frame(width: 100, height: 100)
-                                .clipShape(Circle())
-                                .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
-                            Text(artist.name)
-                                .font(Theme.Typography.caption.weight(.medium))
-                                .lineLimit(1)
-                        }
-                        .frame(width: 100)
-                    }
-                    .buttonStyle(.interactiveCard)
-                }
-            }
-            .padding(.horizontal, Theme.Layout.contentInset)
-        }
-    }
-}
-
-/// One library section as a full list page (created / subscribed playlists).
-struct LibrarySectionView: View {
-    let section: LibrarySection
-
-    @EnvironmentObject private var account: AccountStore
-
-    private var playlists: [PlaylistSummary] {
-        switch section {
-        case .createdPlaylists: return account.createdPlaylists
-        case .subscribedPlaylists: return account.subscribedPlaylists
-        }
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
-                if playlists.isEmpty {
-                    Text(section == .createdPlaylists ? String(localized: "还没有创建歌单") : String(localized: "暂无收藏歌单"))
-                        .font(Theme.Typography.secondary)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, Theme.Layout.emptyStateInset)
-                } else {
-                    ForEach(playlists) { playlist in
-                        NavigationLink(value: Destination.playlist(playlist.id)) {
-                            HStack(spacing: Theme.Spacing.small) {
-                                CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(80), animated: false)
-                                    .frame(width: 32, height: 32)
-                                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
-                                        .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(playlist.name)
-                                        .font(Theme.Typography.secondary)
-                                        .lineLimit(1)
-                                    Text("\(playlist.trackCount) 首")
-                                        .font(Theme.Typography.caption)
-                                        .foregroundStyle(.secondary)
-                                        .monospacedDigit()
-                                }
-                            }
-                            .padding(.vertical, Theme.Spacing.small)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                PlayerClearanceSpacer()
-            }
-            .padding(.horizontal, Theme.Spacing.component)
-        }
-        .navigationTitle(section == .createdPlaylists ? String(localized: "创建的歌单") : String(localized: "收藏的歌单"))
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-    }
 }
 
 #endif

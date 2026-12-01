@@ -20,13 +20,26 @@ struct RecentsView: View {
     /// Which tab `records` holds, so a revisit refreshes in place.
     @State private var loadedMode: Mode?
     @State private var isLoading = true
+    @State private var loadError: String?
+    /// When the current tab's last network load succeeded. Track changes
+    /// only prepend locally (see notePlayedLocally); the network load
+    /// runs at most once every 60 seconds per tab.
+    @State private var lastLoadedAt: Date?
 
     @EnvironmentObject private var account: AccountStore
     private let player = PlayerService.shared
 
     var body: some View {
-        TrackListScrollView(trackIDs: records.map { $0.song.id }, style: .compact, spacing: Theme.Spacing.section) {
+        TrackListScrollView(trackIDs: records.map { $0.song.id }, style: .compact, spacing: Theme.Layout.sectionSpacing) {
             VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader). The 16pt stack spacing + the picker
+                // row's 12pt top padding = the 28pt section gap below it.
+                PageTitleHeader(title: "最近播放")
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
                 HStack {
                     Picker("", selection: $mode) {
                         Text("最近播放").tag(Mode.recent)
@@ -50,6 +63,9 @@ struct RecentsView: View {
                 if isLoading {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 300)
+                } else if let loadError, records.isEmpty {
+                    ErrorStateView(message: loadError) { Task { await load(force: true) } }
+                        .frame(minHeight: 300)
                 } else if records.isEmpty {
                     EmptyStateView(icon: "clock", title: "暂无播放记录")
                         .frame(minHeight: 300)
@@ -60,18 +76,38 @@ struct RecentsView: View {
                 .padding(.horizontal, Theme.Layout.trackListInset)
         } footer: {
             PlayerClearanceSpacer()
+                .padding(.bottom, Theme.Layout.contentInset - 8)
         }
         .navigationTitle("最近播放")
+        // The big title is the in-content PageTitleHeader above (on the
+        // 24pt content edge); the system large title's frame starts at the
+        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
+        // small "最近播放" in the collapsed bar.
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task(id: "\(account.provider.rawValue)-\(mode)") {
             await load()
         }
-        // A play or a cut refreshes the list in place: the page stays
-        // current while the user is on it, not only on reopen. load()
-        // only shows the spinner when there are no rows yet, so a refresh
-        // with rows on screen never flashes.
-        .onReceive(player.$currentTrack) { _ in
+        // A play or a cut refreshes the list in place: the new track goes
+        // to the head of the list from local data at once, and the network
+        // load only runs at most once every 60 seconds (load()'s throttle)
+        // — an auto-advance no longer costs one round-trip per song.
+        .onReceive(player.$currentTrack) { track in
+            if let track { notePlayedLocally(track) }
             Task { await load() }
         }
+    }
+
+    /// A track just started playing: put it at the head of the 最近播放
+    /// list from local data, no network. Ranking tabs are untouched —
+    /// play counts only move on the next throttled load. QQ has no
+    /// 最近播放 endpoint, so nothing is prepended there.
+    private func notePlayedLocally(_ track: Track) {
+        guard mode == .recent, MusicProviderContext.shared.current != .qq else { return }
+        records.removeAll { $0.song.id == track.id }
+        records.insert(Record(song: track, detail: Self.relativeTime(Date())), at: 0)
+        loadedMode = .recent
     }
 
     @ViewBuilder
@@ -101,10 +137,11 @@ struct RecentsView: View {
         }
     }
 
-    private func load() async {
+    private func load(force: Bool = false) async {
         // Switching tabs shows the spinner instead of the other tab's rows.
         let requested = mode
         let provider = MusicProviderContext.shared.current
+        loadError = nil
         // Which provider × tab combinations have a read endpoint
         // (MusicServiceCatalog .recentPlays / .playRanking): 最近播放 has
         // no QQ endpoint, and the ranking tabs have no qishui / bodian
@@ -118,6 +155,16 @@ struct RecentsView: View {
             isLoading = false
             return
         }
+        // Throttle: the same tab's network load runs at most once every
+        // 60 seconds — track changes already prepend locally, so the
+        // throttle never leaves the list stale. A tab switch
+        // (loadedMode != requested) always loads, and the explicit retry
+        // passes force: true.
+        if !force, loadedMode == requested, let last = lastLoadedAt,
+           Date().timeIntervalSince(last) < 60 {
+            isLoading = false
+            return
+        }
         if provider == .qq && requested != .recent {
             if loadedMode != requested {
                 records = []
@@ -125,12 +172,19 @@ struct RecentsView: View {
             }
             isLoading = records.isEmpty
             // 本周 period 2，总排行 period 4（Coda NeteaseAPI.playRecords）。
-            let ranking = (try? await PlatformMusicAPI.shared.qqListeningRank(period: requested == .week ? 2 : 4)) ?? []
-            let loaded = ranking.map { Record(song: $0.song, detail: String(localized: "\($0.playCount) 次")) }
-            guard !Task.isCancelled, requested == mode else { return }
-            records = loaded
-            loadedMode = requested
-            isLoading = false
+            do {
+                let ranking = try await PlatformMusicAPI.shared.qqListeningRank(period: requested == .week ? 2 : 4)
+                let loaded = ranking.map { Record(song: $0.song, detail: String(localized: "\($0.playCount) 次")) }
+                guard !Task.isCancelled, requested == mode else { return }
+                records = loaded
+                loadedMode = requested
+                lastLoadedAt = Date()
+                isLoading = false
+            } catch {
+                guard !Task.isCancelled, requested == mode else { return }
+                loadError = error.localizedDescription
+                isLoading = false
+            }
             return
         }
         // Only the NetEase ranking path needs a NetEase uid. 最近播放 and
@@ -149,19 +203,26 @@ struct RecentsView: View {
             loadedMode = nil
         }
         isLoading = records.isEmpty
-        let loaded: [Record]
-        switch requested {
-        case .recent:
-            let plays = (try? await MusicAPI.recentSongs()) ?? []
-            loaded = plays.map { Record(song: $0.song, detail: Self.relativeTime($0.playedAt)) }
-        case .week, .allTime:
-            let ranking = (try? await MusicAPI.playRecords(uid: rankingUID ?? 0, week: requested == .week)) ?? []
-            loaded = ranking.map { Record(song: $0.song, detail: String(localized: "\($0.playCount) 次")) }
+        do {
+            let loaded: [Record]
+            switch requested {
+            case .recent:
+                let plays = try await MusicAPI.recentSongs()
+                loaded = plays.map { Record(song: $0.song, detail: Self.relativeTime($0.playedAt)) }
+            case .week, .allTime:
+                let ranking = try await MusicAPI.playRecords(uid: rankingUID ?? 0, week: requested == .week)
+                loaded = ranking.map { Record(song: $0.song, detail: String(localized: "\($0.playCount) 次")) }
+            }
+            guard !Task.isCancelled, requested == mode else { return }
+            records = loaded
+            loadedMode = requested
+            lastLoadedAt = Date()
+            isLoading = false
+        } catch {
+            guard !Task.isCancelled, requested == mode else { return }
+            loadError = error.localizedDescription
+            isLoading = false
         }
-        guard !Task.isCancelled, requested == mode else { return }
-        records = loaded
-        loadedMode = requested
-        isLoading = false
     }
 
     private static func relativeTime(_ date: Date?) -> String? {
@@ -197,12 +258,26 @@ struct CloudView: View {
         #endif
     }
 
+    /// The page title, shared by the navigation title and the in-content
+    /// PageTitleHeader below: "搜索云盘歌曲" while the in-list search is
+    /// open, "音乐云盘" otherwise.
+    private var pageTitle: String {
+        isSearchActive ? String(localized: "搜索云盘歌曲") : String(localized: "音乐云盘")
+    }
+
     private var isFiltering: Bool { TrackSearch.query(model.filter) != nil }
 
     var body: some View {
         ScrollViewReader { proxy in
             list
-                .navigationTitle(isSearchActive ? String(localized: "搜索云盘歌曲") : String(localized: "音乐云盘"))
+                .navigationTitle(pageTitle)
+                // The big title is the in-content PageTitleHeader in list
+                // (on the 24pt content edge); the system large title's frame
+                // starts at the nav bar's 16pt margin, ~4pt left of the
+                // content. Inline keeps the small title in the collapsed bar.
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
                 #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)
                 .toolbar {
@@ -232,8 +307,17 @@ struct CloudView: View {
 
     private var list: some View {
         let displayed = model.filteredTracks
-        return TrackListScrollView(trackIDs: displayed.map(\.id), style: .compact, spacing: Theme.Spacing.section) {
+        return TrackListScrollView(trackIDs: displayed.map(\.id), style: .compact, spacing: Theme.Layout.sectionSpacing) {
             VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader). The 16pt stack spacing + the action
+                // row's 12pt top padding = the 28pt section gap below it
+                // (24pt while the search bar is open: its top padding is 8).
+                PageTitleHeader(title: pageTitle)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
                 header(matchCount: displayed.count)
             }
             .id("cloudTop")
@@ -259,6 +343,7 @@ struct CloudView: View {
             VStack(spacing: Theme.Spacing.control) {
                 status
                 PlayerClearanceSpacer()
+                    .padding(.bottom, Theme.Layout.contentInset - 8)
             }
         }
     }

@@ -1,8 +1,10 @@
 #if os(iOS)
+import CarPlay
 import Combine
 import AVFoundation
 import Foundation
 import OSLog
+import UIKit
 
 enum RepeatMode: String, CaseIterable {
     case off, all, one
@@ -151,6 +153,13 @@ final class PlayerService: ObservableObject {
     }
 
     @Published private(set) var isFMMode = false
+
+    /// 05-F11: the latest FM fetch / advance failure, for the CarPlay
+    /// Roaming tab to render as its error state (its empty view / retry
+    /// row read this — the tab cannot see a phone toast). Set by
+    /// `fmAdvance` / `handleUnplayable` in FM mode, cleared by the next
+    /// FM advance attempt. Only meaningful while `isFMMode` is true.
+    @Published private(set) var fmErrorMessage: String?
     @Published private(set) var fmUpcoming: [Track] = []
     /// The Qishui scene feed being walked by FM; nil when FM is NetEase
     /// 私人漫游 or not running. Cleared by any explicit play() / startFM().
@@ -196,6 +205,11 @@ final class PlayerService: ObservableObject {
     private var statusObservation: NSKeyValueObservation?
     private var itemStatusObservation: NSKeyValueObservation?
     private var resolveGeneration = 0
+    /// A seek made while no item is installed yet (resolving): the time
+    /// observer would otherwise pull `progress` back to 0, and the load
+    /// would start from the captured `resumeAt` (01-F09). The install
+    /// consumes this once; a new `startPlaying` voids it.
+    private var pendingSeekPosition: TimeInterval?
     private var consecutiveFailures = 0
     private static let resolveLog = Logger(subsystem: "sb.moe.kumone", category: "playback")
     private var attemptedUnblockSources: Set<AudioSourceID> = []
@@ -302,6 +316,27 @@ final class PlayerService: ObservableObject {
                 self.pause()
             }
         }
+        // The media server can die and restart under us (long background
+        // sessions, repeated plug/unplug): the player then goes silently
+        // dead while still claiming to play (05-F12). Rebuild the
+        // session on either notice, and resume from the breakpoint once
+        // the server is back.
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereLostNotification,
+            object: AVAudioSession.sharedInstance(), queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.rebuildAudioSession()
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: AVAudioSession.sharedInstance(), queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleMediaServicesReset()
+            }
+        }
         #endif
 
         timeObserver = engine.addPeriodicTimeObserver(
@@ -321,7 +356,10 @@ final class PlayerService: ObservableObject {
                 // re-renders it — and SwiftUI rebuilds the display list for the
                 // whole tree each time — to move the thumb a fraction of a
                 // pixel. Half a second is still smoother than the eye needs.
-                if abs(seconds - self.progress) > 0.45 {
+                // With no item installed the clock reads 0: never let that
+                // overwrite a position the listener just sought to while
+                // the next song was still resolving (01-F09).
+                if self.engine.currentItem != nil, abs(seconds - self.progress) > 0.45 {
                     self.progress = seconds
                     NowPlayingManager.shared.updateElapsed(seconds, rate: self.isPlaying ? 1 : 0)
                 }
@@ -409,7 +447,13 @@ final class PlayerService: ObservableObject {
         case .ended:
             let optionsValue = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
-            guard wasPlayingBeforeInterruption, options.contains(.shouldResume) else { return }
+            guard wasPlayingBeforeInterruption, options.contains(.shouldResume) else {
+                // Not resuming: clear the flag here, or a later interruption
+                // that *does* carry .shouldResume would revive a song the
+                // listener already paused by hand (05-F09).
+                wasPlayingBeforeInterruption = false
+                return
+            }
             wasPlayingBeforeInterruption = false
             try? AVAudioSession.sharedInstance().setActive(true)
             engine.play()
@@ -417,6 +461,31 @@ final class PlayerService: ObservableObject {
             NowPlayingManager.shared.updateElapsed(progress, rate: 1)
         @unknown default:
             break
+        }
+    }
+    #endif
+
+    #if os(iOS)
+    /// Rebuilds the audio session after the media server died (05-F12).
+    /// Best effort only: while the server is still lost the calls fail,
+    /// and the reset notice below retries them once it is back.
+    private func rebuildAudioSession() {
+        try? setSessionCategory(mixing: sessionMixesWithOthers)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    /// Media services reset: the old player item is dead, so resume from
+    /// the breakpoint the same way an interruption resumes — re-resolve
+    /// and play from `progress`. Paused with a dead item, drop the item
+    /// so the next play press re-resolves instead of no-op playing it.
+    private func handleMediaServicesReset() {
+        rebuildAudioSession()
+        guard let track = currentTrack else { return }
+        if isPlaying {
+            startPlaying(track, resumeAt: progress, manual: false)
+        } else if engine.currentItem != nil {
+            engine.replaceCurrentItem(with: nil)
+            releaseCurrentPlaybackResources()
         }
     }
     #endif
@@ -432,6 +501,7 @@ final class PlayerService: ObservableObject {
         if let context { recordRecent(context) }
         isFMMode = false
         qishuiFeedState = nil
+        fmUpcoming = []
         queue = tracks
         self.source = source
         playNextList.removeAll()
@@ -462,6 +532,7 @@ final class PlayerService: ObservableObject {
         } else {
             ToastCenter.shared.show(String(localized: "已添加到下一首播放"))
         }
+        persistState()
     }
 
     func togglePlayPause() {
@@ -470,8 +541,12 @@ final class PlayerService: ObservableObject {
             pause()
             return
         } else if engine.currentItem == nil {
-            // Restored session: re-resolve the source.
-            startPlaying(track, resumeAt: progress, manual: true)
+            // Restored session: re-resolve the source. A track already at
+            // its end (queue tail drained, or restored at the end) restarts
+            // from the top instead of seeking to its last instant and
+            // ending again at once.
+            let resumeAt = progress >= duration - 0.5 ? 0 : progress
+            startPlaying(track, resumeAt: resumeAt, manual: true)
             return
         } else {
             engine.play()
@@ -539,6 +614,10 @@ final class PlayerService: ObservableObject {
         kugouReporter.willSeek(position: livePlaybackTime)
         progress = seconds
         updateLyricsCursor(at: seconds)
+        // No item yet (still resolving): the engine seek below is a no-op,
+        // so remember the target for the install to pick up (01-F09).
+        // A live item takes the seek itself and voids any stale target.
+        pendingSeekPosition = engine.currentItem == nil ? seconds : nil
         engine.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { _ in
             guard let completion else { return }
@@ -551,6 +630,7 @@ final class PlayerService: ObservableObject {
     func toggleShuffle() {
         guard !isFMMode else { return }
         shuffleEnabled.toggle()
+        persistState()
         guard let current = currentTrack else { return }
         if shuffleEnabled {
             reshuffle(keeping: current)
@@ -563,6 +643,7 @@ final class PlayerService: ObservableObject {
     func cycleRepeatMode() {
         guard !isFMMode else { return }
         repeatMode = repeatMode.next
+        persistState()
     }
 
     /// Single-button mode cycle for the iOS minimal transport row:
@@ -583,6 +664,7 @@ final class PlayerService: ObservableObject {
                 toggleShuffle()
             }
         }
+        persistState()
     }
 
     /// Jump to a track in the upcoming list (queue panel click).
@@ -601,14 +683,16 @@ final class PlayerService: ObservableObject {
     func removeFromUpcoming(_ track: Track) {
         if let idx = playNextList.firstIndex(where: { $0.id == track.id }) {
             playNextList.remove(at: idx)
+            persistState()
             return
         }
-        if let idx = queue.firstIndex(where: { $0.id == track.id }), idx != currentIndex || shuffleEnabled {
+        if let idx = queue.firstIndex(where: { $0.id == track.id }), track.id != currentTrack?.id {
             queue.remove(at: idx)
         }
-        if let idx = shuffledQueue.firstIndex(where: { $0.id == track.id }) {
+        if let idx = shuffledQueue.firstIndex(where: { $0.id == track.id }), track.id != currentTrack?.id {
             shuffledQueue.remove(at: idx)
         }
+        persistState()
     }
 
     /// Queue rows carry their occurrence, so a repeated song selects the row
@@ -635,6 +719,7 @@ final class PlayerService: ObservableObject {
         case .queue(let offset): removeQueueRow(at: offset, trackID: selected.track.id)
         case .fm: return
         }
+        persistState()
     }
 
     /// The row sits after the current index in the active order; the other
@@ -647,6 +732,7 @@ final class PlayerService: ObservableObject {
             queue.remove(at: offset)
             if let idx = shuffledQueue.firstIndex(where: { $0.id == trackID }) { shuffledQueue.remove(at: idx) }
         }
+        persistState()
     }
 
     /// The row at `index` of `upcomingTracks`, if it still shows `trackID`.
@@ -663,6 +749,7 @@ final class PlayerService: ObservableObject {
         guard !isFMMode || !isPlaying else { return }
         if MusicProviderContext.shared.current == .qq { PlatformMusicAPI.shared.resetQQFM() }
         qishuiFeedState = nil
+        fmUpcoming = []
         recordRecent(.fm)
         isFMMode = true
         shuffleEnabled = false
@@ -673,6 +760,7 @@ final class PlayerService: ObservableObject {
         currentIndex = -1
         source = .none
         Task { await fmAdvance(manual: true) }
+        persistState()
     }
 
     /// Starts a Qishui listening scene: the first feed page plays as a
@@ -681,18 +769,26 @@ final class PlayerService: ObservableObject {
         guard MusicProviderContext.shared.current == .qishui else { return }
         pause()
         let state = QishuiMusicAPI.shared.feedState(.scene(scene))
+        // The feed fetch outlives a platform switch: re-check the ticket
+        // after every await, or a scene fetched under Qishui starts
+        // playing after the listener already left for another platform.
+        let ticket = MusicProviderContext.shared.ticket
         Task { [weak self] in
             guard let self else { return }
             do {
                 let page = try await QishuiMusicAPI.shared.feedPage(state)
+                try MusicProviderContext.shared.check(ticket)
                 guard !page.songs.isEmpty else {
                     ToastCenter.shared.show(String(localized: "此场景暂无推荐歌曲"))
                     return
                 }
                 let tracks = try PlatformMusicAPI.shared.tracks(page.songs)
+                try MusicProviderContext.shared.check(ticket)
                 self.play(tracks: tracks, source: .none)
                 self.qishuiFeedState = page.state
                 self.isFMMode = true
+            } catch is CancellationError {
+                return
             } catch {
                 ToastCenter.shared.show(error.localizedDescription)
             }
@@ -708,8 +804,33 @@ final class PlayerService: ObservableObject {
         guard isFMMode, let track = currentTrack else { return }
         Task {
             await fmAdvance(manual: true)
-            try? await MusicAPI.fmTrash(id: track.id)
+            do {
+                try await MusicAPI.fmTrash(id: track.id)
+            } catch {
+                // A silent try? used to leave the listener believing the
+                // song was marked "don't like" while the server never
+                // recorded it (01-F12): say so, like toggleLike does.
+                Self.resolveLog.error("FM trash failed: \(String(describing: error))")
+                ToastCenter.shared.show(String(localized: "标记“不喜欢”失败，请稍后重试"))
+            }
         }
+    }
+
+    /// 05-F11: report an FM failure where the listener can see it. The
+    /// message is published for the CarPlay FM tab (which renders it as
+    /// the tab's error state) and a phone toast is only the fallback when
+    /// CarPlay is not connected — never both, so the driver never gets a
+    /// toast in their pocket instead of a message on the car screen, and
+    /// the phone never shows a toast duplicating the tab.
+    private func reportFMFailure(_ message: String) {
+        fmErrorMessage = message
+        guard !isCarPlayConnected else { return }
+        ToastCenter.shared.show(message)
+    }
+
+    /// Whether a CarPlay session is live right now.
+    private var isCarPlayConnected: Bool {
+        UIApplication.shared.connectedScenes.contains { $0 is CPTemplateApplicationScene }
     }
 
     private func fmAdvance(manual: Bool = false) async {
@@ -717,6 +838,8 @@ final class PlayerService: ObservableObject {
             advanceOffline()
             return
         }
+        // A new advance starts clean; a failure below re-sets it.
+        fmErrorMessage = nil
         if fmUpcoming.isEmpty {
             if qishuiFeedState != nil {
                 // Qishui scene feed continues page by page.
@@ -726,7 +849,7 @@ final class PlayerService: ObservableObject {
                 }
                 if fmUpcoming.isEmpty {
                     qishuiFeedState = nil
-                    ToastCenter.shared.show(String(localized: "此场景暂无更多推荐"))
+                    reportFMFailure(String(localized: "此场景暂无更多推荐"))
                     return
                 }
             } else {
@@ -736,7 +859,7 @@ final class PlayerService: ObservableObject {
                         break
                     }
                     if attempt == 2 {
-                        ToastCenter.shared.show(String(localized: "获取私人漫游数据失败"))
+                        reportFMFailure(String(localized: "获取私人漫游数据失败"))
                         return
                     }
                     try? await Task.sleep(for: .seconds(1))
@@ -792,8 +915,17 @@ final class PlayerService: ObservableObject {
                 if userInitiated {
                     ToastCenter.shared.show(String(localized: "已经是最后一首了"))
                 } else {
+                    // Queue tail, natural end: drain the finished item so
+                    // a later tap on play re-resolves instead of no-op
+                    // playing a spent item (and opening a fresh reporting
+                    // session for a song already heard whole), and reset
+                    // the clock so it restarts from the top.
                     isPlaying = false
+                    progress = 0
+                    engine.replaceCurrentItem(with: nil)
+                    releaseCurrentPlaybackResources()
                     NowPlayingManager.shared.updateElapsed(progress, rate: 0)
+                    persistState()
                 }
                 return
             }
@@ -816,7 +948,18 @@ final class PlayerService: ObservableObject {
             return
         }
 
-        guard isPlaying else { return }
+        if !isPlaying {
+            // Ended while paused: the item is spent and no further end
+            // event will arrive, so converge to the tail stopped state
+            // instead of leaving a dead item behind (01-F10). Draining
+            // it sends the next play press down the re-resolve branch,
+            // which restarts from the top (see togglePlayPause).
+            engine.replaceCurrentItem(with: nil)
+            releaseCurrentPlaybackResources()
+            NowPlayingManager.shared.updateElapsed(progress, rate: 0)
+            persistState()
+            return
+        }
 
         if repeatMode == .one, !isFMMode {
             seek(to: 0)
@@ -857,6 +1000,9 @@ final class PlayerService: ObservableObject {
         pendingAudioResourceLoader?.cancel()
         pendingAudioResourceLoader = nil
         finishPlaybackReporting(completed: false)
+        // A new track voids a seek aimed at the previous resolve (01-F09);
+        // a seek made during *this* resolve is stored again by seek().
+        pendingSeekPosition = nil
         // Silence the outgoing song now rather than when the next one is
         // ready: resolving its URL can take seconds, and meanwhile the old
         // item would keep playing under the new song's title and lyrics.
@@ -865,7 +1011,7 @@ final class PlayerService: ObservableObject {
             releaseCurrentPlaybackResources()
         }
         currentTrack = track
-        playbackAccountID = AccountStore.shared.profile?.userId
+        playbackAccountID = PlaybackSession.canonicalAccountID(AccountStore.shared.profile?.userId)
         progress = resumeAt
         duration = track.duration
         servedQuality = nil
@@ -891,7 +1037,14 @@ final class PlayerService: ObservableObject {
             consecutiveFailures = 0
         }
 
-        NowPlayingManager.shared.updateMetadata(for: track, duration: track.duration)
+        // The cache writes this track starts belong to the account playing
+        // now: register it before the resolve task exists, so the loader
+        // and prefetcher stamp their writes with this scope (03-F01).
+        AudioCache.shared.setCurrentScope(accountScope: offlineAccountScope,
+                                          provider: MusicProviderContext.shared.current.rawValue)
+        // Nothing is sounding yet — the URL is still resolving — so the
+        // lock screen must not claim playback until the asset is in.
+        NowPlayingManager.shared.updateMetadata(for: track, duration: track.duration, playbackRate: 0)
         persistState()
 
         Task {
@@ -929,7 +1082,7 @@ final class PlayerService: ObservableObject {
         // ahead of the download lease so a local song never waits on it.
         if !skipsLocalCopies, let localURL = LocalMusicStore.shared.fileURL(for: track.id) {
             _ = await installResolvedAsset(AVURLAsset(url: localURL), for: track, generation: generation,
-                                           durationMS: track.durationMS, resumeAt: resumeAt)
+                                           durationMS: track.durationMS, resumeAt: resumeAt, isLocalFile: true)
             return
         }
 
@@ -950,7 +1103,9 @@ final class PlayerService: ObservableObject {
                 if let cached = try await AudioCache.shared.entry(
                     for: track.id,
                     requestedQuality: quality,
-                    allowsUnblock: false
+                    allowsUnblock: false,
+                    accountScope: offlineAccountScope,
+                    provider: MusicProviderContext.shared.current.rawValue
                 ) {
                     guard generation == resolveGeneration else { return }
                     let lease = await AudioCache.shared.retain(cached)
@@ -1210,6 +1365,14 @@ final class PlayerService: ObservableObject {
     private func openAnotherSource(track: Track, generation: Int, error: Error?,
                                    requiresActivePlayback: Bool, resumeAt: TimeInterval) {
         guard generation == resolveGeneration, currentTrack?.id == track.id else { return }
+        // Defensive twin of the handleItemFailure intercept: a local file
+        // must never re-enter the platform resolve chain, whichever caller
+        // routes it here.
+        if LocalMusicStore.shared.isLocal(track.id) {
+            playbackFailure = PlaybackFailure(platform: "", official: String(localized: "本地文件无法播放或已被删除"))
+            handleUnplayable()
+            return
+        }
         if let error, ConnectivityFailure.matches(error) {
             noteFailure(for: track, official: PlaybackFailure.describe(error))
             handleConnectivityItemFailure(track: track, generation: generation)
@@ -1224,16 +1387,26 @@ final class PlayerService: ObservableObject {
 
     private func handleUnplayable() {
         consecutiveFailures += 1
+        // 05-F11: in FM mode the failure belongs on the car screen, not
+        // in the driver's pocket — publish it for the CarPlay FM tab
+        // (phone toast only when CarPlay is not connected). Outside FM
+        // mode the toast is unchanged.
+        let message: String
         if let track = currentTrack, let failure = playbackFailure, !failure.lines.isEmpty {
-            ToastCenter.shared.show(failure.message(for: track))
+            message = failure.message(for: track)
         } else if let track = currentTrack {
-            ToastCenter.shared.show(String(localized: "《\(track.name)》无法播放：没有返回播放地址"))
+            message = String(localized: "《\(track.name)》无法播放：没有返回播放地址")
         } else {
-            ToastCenter.shared.show(String(localized: "没有返回播放地址"))
+            message = String(localized: "没有返回播放地址")
         }
+        if isFMMode { reportFMFailure(message) } else { ToastCenter.shared.show(message) }
         guard isPlaying else {
             engine.replaceCurrentItem(with: nil)
             releaseCurrentPlaybackResources()
+            // Stopped: the lock screen and the disk must agree that
+            // nothing is playing (05-F3).
+            NowPlayingManager.shared.updateElapsed(progress, rate: 0)
+            persistState()
             return
         }
         if consecutiveFailures < 5 {
@@ -1241,6 +1414,8 @@ final class PlayerService: ObservableObject {
             advanceToNext(userInitiated: false)
         } else {
             isPlaying = false
+            NowPlayingManager.shared.updateElapsed(progress, rate: 0)
+            persistState()
         }
     }
 
@@ -1252,6 +1427,11 @@ final class PlayerService: ObservableObject {
         resumeAt: TimeInterval = 0,
         awaitsOpenOutcome: Bool = false
     ) async -> ResolvedURLLoadResult {
+        // The loader built below stamps its write with the current scope;
+        // re-assert it here so the write lands under the account that is
+        // playing now, even if the resolve ran long (03-F01).
+        AudioCache.shared.setCurrentScope(accountScope: offlineAccountScope,
+                                          provider: MusicProviderContext.shared.current.rawValue)
         // Skip a CDN host that just failed to connect (see CDNHost).
         let remote = CDNHost.preferred(for: url)
 
@@ -1305,7 +1485,9 @@ final class PlayerService: ObservableObject {
         do {
             guard let cached = try await AudioCache.shared.fallbackEntry(
                 for: track.id,
-                allowsUnblock: allowsUnblock
+                allowsUnblock: allowsUnblock,
+                accountScope: offlineAccountScope,
+                provider: MusicProviderContext.shared.current.rawValue
             ) else { return false }
             guard generation == resolveGeneration else { return true }
             let lease = await AudioCache.shared.retain(cached)
@@ -1342,7 +1524,8 @@ final class PlayerService: ObservableObject {
         cacheLease: UUID? = nil,
         offlineLease: OfflinePlaybackLease? = nil,
         resumeAt: TimeInterval = 0,
-        awaitsOpenOutcome: Bool = false
+        awaitsOpenOutcome: Bool = false,
+        isLocalFile: Bool = false
     ) async -> ResolvedURLLoadResult {
         // Resolve the audio track before the item goes live: an audio mix attached
         // after playback starts is silently ignored. The one tap now drives both
@@ -1386,7 +1569,8 @@ final class PlayerService: ObservableObject {
                             generation: generation,
                             remoteURL: remoteURL,
                             durationMS: durationMS,
-                            error: error
+                            error: error,
+                            isLocalFile: isLocalFile
                         )
                     }
                 }
@@ -1420,22 +1604,32 @@ final class PlayerService: ObservableObject {
             releaseAudioCacheLease(previousCacheLease)
         }
         if let previousOfflineLease { Task { try? await OfflineStore.shared.release(previousOfflineLease) } }
-        if resumeAt > 0 {
+        // A seek made while this track was still resolving wins over the
+        // resume position captured when playback started (01-F09).
+        let effectiveResumeAt = pendingSeekPosition ?? resumeAt
+        pendingSeekPosition = nil
+        if effectiveResumeAt > 0 {
             // The item's own length when known; the published duration may
             // still belong to the previous song or be unknown.
             let length = durationMS.map { TimeInterval($0) / 1000 } ?? duration
-            let time = CMTime(seconds: length > 0.1 ? min(resumeAt, length - 0.1) : resumeAt, preferredTimescale: 600)
+            let time = CMTime(seconds: length > 0.1 ? min(effectiveResumeAt, length - 0.1) : effectiveResumeAt, preferredTimescale: 600)
             _ = await engine.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
             guard generation == resolveGeneration else { return .superseded }
         }
         if isPlaying {
             engine.play()
             beginPlaybackReporting()
+            // The stream is in: only now may the lock screen claim
+            // playback (05-F10). startPlaying reported rate 0 while
+            // resolving; this lifts it once the asset is sounding.
+            NowPlayingManager.shared.updateElapsed(progress, rate: 1)
         }
 
         if let durationMS, durationMS > 0 {
             duration = TimeInterval(durationMS) / 1000
-            NowPlayingManager.shared.updateMetadata(for: track, duration: duration)
+            // Paused while resolving: the re-published metadata must not
+            // claim playback either — startPlaying already reported rate 0.
+            NowPlayingManager.shared.updateMetadata(for: track, duration: duration, playbackRate: isPlaying ? 1 : 0)
         }
         if awaitsOpenOutcome {
             // The caller is looping over third-party sources: it needs to
@@ -1449,9 +1643,12 @@ final class PlayerService: ObservableObject {
 
     /// Waits for an installed item to become ready or fail, so the
     /// third-party loop knows whether the stream actually opened. A stream
-    /// still undecided after 12 s reports success — the item's own failure
-    /// callback still owns the retry if it dies later. A superseded
-    /// generation ends the wait at once.
+    /// still undecided after 12 s reports failure: the old "success"
+    /// made the caller toast "已使用第三方音源" for a stream that may
+    /// never have opened. The loop then tries the next source, and the
+    /// toast is only shown once a stream really opens (see
+    /// resolveAndLoadUnblocked). A superseded generation ends the wait
+    /// at once.
     private func waitForItemOutcome(_ item: AVPlayerItem, generation: Int) async -> ResolvedURLLoadResult {
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
@@ -1463,7 +1660,7 @@ final class PlayerService: ObservableObject {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return .loaded
+        return .failed
     }
 
     private func handleUnblockItemFailure(
@@ -1526,7 +1723,8 @@ final class PlayerService: ObservableObject {
         generation: Int,
         remoteURL: URL?,
         durationMS: Int?,
-        error: Error?
+        error: Error?,
+        isLocalFile: Bool = false
     ) {
         guard generation == resolveGeneration,
               currentTrack?.id == track.id,
@@ -1537,6 +1735,17 @@ final class PlayerService: ObservableObject {
         itemStatusObservation = nil
         engine.replaceCurrentItem(with: nil)
         releaseCurrentPlaybackResources()
+
+        // A local file that fails to play has no platform chain to fall
+        // back to: report it and stop instead of re-resolving it through
+        // the network sources (04-P1-7). The empty platform keeps the
+        // toast to exactly the reason line (see PlaybackFailure.line).
+        if isLocalFile {
+            playbackFailure = PlaybackFailure(platform: "", official: String(localized: "本地文件无法播放或已被删除"))
+            handleUnplayable()
+            return
+        }
+
         let connectivity = error.map(ConnectivityFailure.matches) ?? false
 
         guard itemRetryGeneration != generation else {
@@ -1554,7 +1763,9 @@ final class PlayerService: ObservableObject {
         // it before re-resolving, or the next round hands back the same
         // dead address.
         if let qqMid = track.qqMid, !qqMid.isEmpty {
-            QQMusicAPI.shared.discardPlaybackAddresses()
+            // Only this song's entries go: other songs keep their
+            // cached vkey addresses (02-F-06).
+            QQMusicAPI.shared.discardPlaybackAddresses(songmid: qqMid)
         }
         let twin = remoteURL.flatMap { url in
             error.flatMap { CDNHost.failover(from: url, after: $0) }
@@ -1868,7 +2079,9 @@ final class PlayerService: ObservableObject {
     private func isCachedForOffline(_ trackID: Int) async -> Bool {
         guard SettingsManager.shared.enableAudioCache else { return false }
         let allowsUnblock = SettingsManager.shared.canResolveUnblockedTracks
-        return (try? await AudioCache.shared.fallbackEntry(for: trackID, allowsUnblock: allowsUnblock)) != nil
+        return (try? await AudioCache.shared.fallbackEntry(for: trackID, allowsUnblock: allowsUnblock,
+                                                            accountScope: offlineAccountScope,
+                                                            provider: MusicProviderContext.shared.current.rawValue)) != nil
     }
 
     private func stillHolds(_ candidate: PlaybackQueueCandidate) -> Bool {
@@ -1882,14 +2095,27 @@ final class PlayerService: ObservableObject {
     /// Downloads belong to one account. Audio leased under the previous
     /// account stops, and the offline queue scan starts over.
     func activateAccount(scope: String?) {
+        // A nil scope is transient — the profile is still loading or the
+        // login is refreshing — not a switch: pause new offline work but
+        // keep the current lease playing and the in-memory list intact
+        // (03-F07). Only a real switch between two non-nil scopes stops
+        // playback; explicit logout already stops it through
+        // resetForMusicAccountChange before this is ever called with nil.
+        guard let scope else {
+            offlineScan?.cancel()
+            offlineScan = nil
+            offlineScanID = UUID()
+            return
+        }
         guard offlineActivatedScope != scope else { return }
+        let hadScope = offlineActivatedScope != nil
         offlineActivatedScope = scope
         offlineScan?.cancel()
         offlineScan = nil
         offlineScanID = UUID()
         offlineIssue = nil
         scheduleUpdatePrefetch()
-        guard offlinePlaybackLease != nil else { return }
+        guard hadScope, offlinePlaybackLease != nil else { return }
         resolveGeneration += 1
         engine.replaceCurrentItem(with: nil)
         releaseCurrentPlaybackResources()
@@ -1971,10 +2197,17 @@ final class PlayerService: ObservableObject {
     func play(context: PlayContext) {
         // Personal FM is a stream, not a fixed list — restart it in place.
         guard context.kind != .fm else { return startFM() }
+        // The resolve below awaits network calls: if the platform changed
+        // while it ran, its tracks belong to the old platform and must
+        // not start playing under the new one (01-F04).
+        let ticket = MusicProviderContext.shared.ticket
         Task {
             do {
                 guard let resolved = try await resolve(context) else { return }
+                try MusicProviderContext.shared.check(ticket)
                 play(tracks: resolved.tracks, source: resolved.source, context: context)
+            } catch is CancellationError {
+                return
             } catch {
                 ToastCenter.shared.show(error.localizedDescription)
             }
@@ -1982,7 +2215,14 @@ final class PlayerService: ObservableObject {
     }
 
     func resolve(_ context: PlayContext) async throws -> (tracks: [Track], source: PlaySource)? {
-        try await OfflineContextResolver.resolve(context, offline: usesOfflineQueue) { try await resolveOnline(context) }
+        // The online resolve awaits network calls; a platform switch in
+        // the meantime invalidates its result, the same way the offline
+        // path validates its scope. Callers treat CancellationError as a
+        // silent drop (01-F04).
+        let ticket = MusicProviderContext.shared.ticket
+        let resolved = try await OfflineContextResolver.resolve(context, offline: usesOfflineQueue) { try await resolveOnline(context) }
+        try MusicProviderContext.shared.check(ticket)
+        return resolved
     }
 
     private func resolveOnline(_ context: PlayContext) async throws -> (tracks: [Track], source: PlaySource)? {
@@ -2029,8 +2269,18 @@ final class PlayerService: ObservableObject {
         }
     }
 
+    /// 03-F19: while an account switch is clearing local state, sync
+    /// publishing must see no session at all. `SyncService` reads this
+    /// property through its `playbackContext` closure, so returning nil
+    /// here is the explicit stop: no publish that reads the context from
+    /// here on can pick up the old account's queue. Set first in
+    /// `resetForMusicAccountChange`, cleared only after the cleared state
+    /// is flushed to disk (see there). Never set on the normal cut-song /
+    /// pause paths, so ordinary publishing is unaffected.
+    private var playbackSyncSuppressed = false
+
     var playbackSession: PlaybackSession? {
-        guard let currentTrack else { return nil }
+        guard !playbackSyncSuppressed, let currentTrack else { return nil }
         return PlaybackSession(accountID: playbackAccountID, queue: queue, orderedQueue: activeQueue,
                                currentIndex: currentIndex, currentTrack: currentTrack, playNext: playNextList,
                                source: source, repeatMode: repeatMode.rawValue, shuffled: shuffleEnabled,
@@ -2038,7 +2288,7 @@ final class PlayerService: ObservableObject {
     }
 
     func resume(_ session: PlaybackSession) throws {
-        let accountID = AccountStore.shared.authenticatedAccountID
+        let accountID = AccountStore.shared.authenticatedPlaybackAccountID
         try session.validateAccess(accountID: accountID)
         finishPlaybackReporting(completed: false)
         pause()
@@ -2053,7 +2303,7 @@ final class PlayerService: ObservableObject {
         shuffleEnabled = session.shuffled
         currentIndex = session.currentIndex
         currentTrack = session.currentTrack
-        playbackAccountID = session.accountID
+        playbackAccountID = PlaybackSession.canonicalAccountID(session.accountID)
         playNextList = session.playNext
         source = session.source
         if let mode = RepeatMode(rawValue: session.repeatMode) { repeatMode = mode }
@@ -2081,6 +2331,10 @@ final class PlayerService: ObservableObject {
     /// Full reset on account switch / logout: the old account's queue,
     /// progress and lyrics must not leak into the new one.
     func resetForMusicAccountChange() {
+        // 03-F19: stop sync publishing before touching any state, so a
+        // publish that reads the context from here on sees no session —
+        // never the old account's queue.
+        playbackSyncSuppressed = true
         suspendForAccountChange()
         qishuiFeedState = nil
         queue = []; shuffledQueue = []; playNextList = []
@@ -2090,7 +2344,27 @@ final class PlayerService: ObservableObject {
         isPlaying = false; isBuffering = false; isFMMode = false
         showNowPlaying = false
         lyrics = nil
+        // The old account's quality badge must not survive the switch:
+        // the bar shows servedQuality whenever it is set, even with no
+        // current track (01-F07).
+        servedQuality = nil; unblockSource = nil; isTrial = false
+        // The old account's failure streak and per-track failure notes
+        // must not survive the switch: a fresh account re-tries its own
+        // sources from a clean slate (01-F06).
+        consecutiveFailures = 0
+        playbackFailure = nil
+        attemptedUnblockSources = []
+        currentUnblockSourceID = nil
+        openingUnblockGeneration = nil
+        itemRetryGeneration = nil
+        advancingAfterFailure = false
         persistState()
+        // 03-F19: `persistState` only enqueues the cleared state
+        // (`PlaybackStateStorage` coalesces writes for 150 ms), so flush
+        // the empty session to disk before publishing is allowed again —
+        // a later publish can only ever read the cleared state.
+        PlaybackStateStorage.flush()
+        playbackSyncSuppressed = false
         NowPlayingManager.shared.clear()
     }
 
@@ -2101,8 +2375,16 @@ final class PlayerService: ObservableObject {
     }
 
     private func restoreState() {
-        guard let data = try? Data(contentsOf: Self.stateFileURL),
-              let state = try? JSONDecoder().decode(PlaybackState.self, from: data)
+        guard let data = try? Data(contentsOf: Self.stateFileURL) else { return }
+        // Recents outlive the queue: pull them out of the raw JSON first,
+        // so a state file whose session half no longer decodes does not
+        // take the recently-played list down with it (01-F17).
+        struct RecentsOnly: Decodable { var recentContexts: [PlayContext]? }
+        if let recents = try? JSONDecoder().decode(RecentsOnly.self, from: data),
+           let list = recents.recentContexts {
+            recentContexts = Array(list.prefix(Self.recentContextsLimit))
+        }
+        guard let state = try? JSONDecoder().decode(PlaybackState.self, from: data)
         else { return }
         // Recents outlive the queue: restore them before bailing out on an
         // empty queue, or the next played track persists an empty list over
@@ -2111,8 +2393,23 @@ final class PlayerService: ObservableObject {
         if let session = state.session {
             do {
                 try session.validate()
+                // 03-F02: the same account check resume(_:) runs, but only
+                // when the current account is knowable yet. PlayerService
+                // is created before AccountStore.bootstrap() applies
+                // non-NetEase profiles (IOSMainWindow holds the player
+                // first, then .task bootstraps), so a nil id here means
+                // "not loaded yet", not "guest": discarding on it would
+                // drop every non-NetEase user's queue on every cold start.
+                // A definite mismatch is still discarded, and a guest
+                // identity holding an account-stamped session is too.
+                if let current = AccountStore.shared.authenticatedPlaybackAccountID {
+                    try session.validateAccess(accountID: current)
+                } else if !AccountStore.shared.hasAuthCookie,
+                          PlaybackSession.canonicalAccountID(session.accountID) != nil {
+                    throw SyncError.accountMismatch
+                }
                 applyPlaybackSession(session)
-                NowPlayingManager.shared.updateMetadata(for: session.currentTrack, duration: duration)
+                NowPlayingManager.shared.updateMetadata(for: session.currentTrack, duration: duration, playbackRate: 0)
                 // Nothing plays until the user resumes, so load the lyrics
                 // now or the now-playing page waits on them until then.
                 let generation = resolveGeneration
@@ -2123,6 +2420,12 @@ final class PlayerService: ObservableObject {
             return
         }
         guard let legacy = state.legacy, !legacy.queue.isEmpty else { return }
+        // Legacy records carry no account id: restore them only while no
+        // account is signed in, so a logged-in account never inherits a
+        // pre-account queue (03-F02). A nil id at this point can also mean
+        // the profile is still loading (see above); a guest-era queue is
+        // the only queue there is then, so restoring it is the safe side.
+        guard AccountStore.shared.authenticatedPlaybackAccountID == nil else { return }
         queue = legacy.queue
         shuffleEnabled = legacy.shuffle
         if shuffleEnabled {
@@ -2133,7 +2436,11 @@ final class PlayerService: ObservableObject {
             currentIndex = idx
             currentTrack = activeQueue[idx]
             duration = activeQueue[idx].duration
-            NowPlayingManager.shared.updateMetadata(for: activeQueue[idx], duration: duration)
+            NowPlayingManager.shared.updateMetadata(for: activeQueue[idx], duration: duration, playbackRate: 0)
+            // Freeze this one shuffle now: the legacy file never stored
+            // its order, so without this every cold start would wash it
+            // again and the next song would change each launch (01-F18).
+            persistState()
             Task {
                 await loadLyrics(for: activeQueue[idx], generation: resolveGeneration)
             }

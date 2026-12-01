@@ -1,6 +1,6 @@
 // QQ music API. Licence attribution: see ThirdPartyNotices.
-import CoreFoundation
 import Foundation
+import os.log
 
 /// QQ 音乐搜索类型（musicu search_type：0 单曲 / 1 歌手 / 2 专辑 / 3 歌单 / 4 MV / 7 歌词 / 8 用户）
 enum QQSearchType: Int {
@@ -16,6 +16,7 @@ enum QQSearchType: Int {
 /// - vkey 播放地址经 musicu.fcg 获取，VIP 歌曲返回空；部分数据中心 IP 会被风控返回空，家庭网络正常。
 final class QQMusicAPI {
     static let shared = QQMusicAPI()
+    private static let log = Logger(subsystem: "sb.moe.kumone", category: "qq-playback")
     /// QQ「我的喜欢」不是“创建歌单”列表中的普通歌单，使用稳定占位 ID 进入专用加载流程。
     static let qqLikedPlaylistID = -201
     private static let qqLikedCoverURL = URL(string: "https://y.gtimg.cn/mediastyle/global/img/cover_like.png")
@@ -683,6 +684,20 @@ final class QQMusicAPI {
         return Array(result.prefix(limit))
     }
 
+    /// like() 的详情核对逻辑单抽出来：只有 mid、没有 songid 的歌
+    /// （song.id == 0），加歌单前先查详情取 remoteID 再写，与点喜欢
+    /// 走同一条核对。
+    func remoteSongID(songmid: String) async throws -> Int {
+        let credential = try collectionCredential()
+        let detail = try await collectionOperation("music.pf_song_detail_svr", "get_song_detail_yqq",
+            ["song_type": 0, "song_mid": songmid], credential: credential)
+        guard let track = detail["track_info"] as? [String: Any], track["mid"] as? String == songmid,
+              let remoteID = Int(Self.text(track["id"])), remoteID > 0 else {
+            throw ProviderRequestError.unknown("QQ 音乐无法确认歌曲编号，请重新打开歌曲")
+        }
+        return remoteID
+    }
+
     func like(songID: Int, songmid: String, liked: Bool) async throws {
         let credential = try collectionCredential()
         let detail = try await collectionOperation("music.pf_song_detail_svr", "get_song_detail_yqq",
@@ -820,17 +835,20 @@ final class QQMusicAPI {
         quality: ProviderAudioQuality
     ) async throws -> (result: SongURLResult?, refusal: QQPlaybackError?, loginIgnored: Bool) {
         let qqAuth = currentAuth
-        // 详情给出 media_mid 和各档文件大小。缺 media_mid 时必须先等详情；
-        // 已有 media_mid 时与第一档 vkey 并行，只用来跳过后面明确没有文件的档位。
+        // 详情给出 media_mid 和各档文件大小。缺 media_mid 时也别先等详情：
+        // 详情一来一回就挡在第一档 vkey 前面（实测约一个往返），而第一档
+        // vkey 不用等它——songmid 本身就能当 media_mid 用（详情为空时的
+        // 老回落就是这么做的）。详情改成与第一档 vkey 并行跑：第一档按
+        // songmid 请求，第二档起再按详情的 media_mid，并仍用详情跳过后面
+        // 明确没有文件的档位。代价只有一个：第一档的跳过检查没了——详情
+        // 会证明没有文件的档，现在要花一次 vkey 调用才知道；vkey 对无文
+        // 件档的拒绝答复很快，和详情一来一回差不多，常见情形（首选档有
+        // 文件）净省一个往返。已有 media_mid 时和原来一样并行。
         let providedMid = mediaMid?.isEmpty == false ? mediaMid : nil
         var detail: QQSongPlaybackDetail?
         var pendingDetail: Task<QQSongPlaybackDetail?, Never>?
-        if providedMid == nil {
-            detail = await songDetail(songmid: songmid, qqAuth: qqAuth)
-        } else {
-            pendingDetail = Task { await self.songDetail(songmid: songmid, qqAuth: qqAuth) }
-        }
-        let resolvedMediaMid = providedMid ?? detail?.mediaMid ?? songmid
+        pendingDetail = Task { await self.songDetail(songmid: songmid, qqAuth: qqAuth) }
+        var resolvedMediaMid = providedMid ?? songmid
         var attemptedBRs: [String] = []
         var best: SongURLResult?
         var refusal: QQPlaybackError?
@@ -841,6 +859,8 @@ final class QQMusicAPI {
             if !attemptedBRs.isEmpty, let task = pendingDetail {
                 detail = await task.value
                 pendingDetail = nil
+                // 详情可能带回与 songmid 不同的 media_mid；后面的档位用真的。
+                resolvedMediaMid = providedMid ?? detail?.mediaMid ?? songmid
             }
             if detail?.definitelyLacks(br: br) == true { continue }
             attemptedBRs.append(br)
@@ -951,10 +971,17 @@ final class QQMusicAPI {
         return answer
     }
 
-    /// 播放器打不开的地址不能再从缓存里拿到；节点偏好一并重置。
-    func discardPlaybackAddresses() {
-        if let host = streamHost.current { streamHost.forget(host) }
-        Task { await vkeyCache.removeAll() }
+    /// 只清失败那首歌的 vkey 条目（缓存 key 是
+    /// `uin|loginKeyHash|songmid|mediaMid|br`，第三段就是 songmid），
+    /// 其他歌的缓存不动。节点偏好是全歌共享的，一首歌失败不能证明
+    /// 节点有问题，所以这里不忘掉它。
+    func discardPlaybackAddresses(songmid: String) {
+        Task {
+            await vkeyCache.remove { key in
+                let parts = key.split(separator: "|", omittingEmptySubsequences: false)
+                return parts.count == 5 && String(parts[2]) == songmid
+            }
+        }
     }
 
     /// 单次 vkey 请求（GET musicu.fcg，data 参数格式与 wp_MusicApi 完全一致）
@@ -1094,7 +1121,15 @@ final class QQMusicAPI {
         guard let fallback = candidates.first(where: { !refused.contains($0.file) }) else {
             return .init(refusal: .fileMissing)
         }
-        // 没有节点能确认（超时、不支持 Range）：不能证明会员地址失效，交给播放器继续验证。
+        // 收紧：只有全部探测都是超时（没有任何节点明确拒绝、且每个有答复的
+        // 探测都是超时）时，才把未经验证的地址交给播放器继续验证，并记
+        // 一条诊断。部分拒绝+部分超时、TLS 失败、Range 不支持等未定论
+        // 不再放行：本档记一次未定论，由降档链继续试下一档。
+        let allTimedOut = !outcomes.isEmpty && outcomes.allSatisfy { $0.kind == .indeterminate && $0.timedOut }
+        guard allTimedOut else {
+            return .init(refusal: .invalidResponse)
+        }
+        Self.log.notice("QQ vkey: all probes timed out for br=\(br, privacy: .public); handing unverified address to player")
         return .init(resource: VkeyResource(url: fallback.address, title: fallback.title, verified: false, verifiedQuality: nil))
     }
 
@@ -1118,6 +1153,9 @@ final class QQMusicAPI {
     private struct ProbeOutcome: Sendable {
         let candidate: ProbeCandidate
         let kind: AudioProbe.Kind
+        /// Whether this indeterminate outcome failed on a timeout (carried
+        /// from AudioProbe.timedOut — the probe itself is not stored).
+        let timedOut: Bool
     }
 
     private struct AudioProbe: Sendable {
@@ -1125,6 +1163,11 @@ final class QQMusicAPI {
         let kind: Kind
         var header = Data()
         var mimeType: String?
+        /// Whether this indeterminate probe failed on a timeout, as opposed
+        /// to a TLS failure, an unsupported Range or a non-200/206 answer:
+        /// only an all-timed-out probe round may hand an unverified address
+        /// to the player (see vkeyResult).
+        var timedOut = false
     }
 
     /// 一旦有节点明确拒绝，其余节点只再等这么久：实测某个备用节点会挂满 6 秒超时，
@@ -1158,7 +1201,7 @@ final class QQMusicAPI {
                         group.cancelAll()
                         return ((candidates[index], probe), outcomes)
                     }
-                    outcomes.append(ProbeOutcome(candidate: candidates[index], kind: probe.kind))
+                    outcomes.append(ProbeOutcome(candidate: candidates[index], kind: probe.kind, timedOut: probe.timedOut))
                     if answered.count == candidates.count {
                         group.cancelAll()
                         return (nil, outcomes)
@@ -1187,10 +1230,20 @@ final class QQMusicAPI {
         request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
         request.setValue("https://y.qq.com", forHTTPHeaderField: "Origin")
         // 播放器本身不带 Cookie，探测也不带，保证探测到的就是播放时的结果。
-        guard let (data, response) = try? await session.data(for: request),
-              let http = response as? HTTPURLResponse else {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
             // 超时、TLS/CDN 节点暂时不支持 Range 等情况不能证明会员地址失效，
             // 交给 AVPlayer 继续尝试，避免把有效地址错误降级到最低音质。
+            // 但只有“超时”才记 timedOut：vkeyResult 只在全部探测都超时
+            // 时才放行未验证地址。
+            return AudioProbe(kind: .indeterminate, timedOut: error.code == .timedOut)
+        } catch {
+            return AudioProbe(kind: .indeterminate)
+        }
+        guard let http = response as? HTTPURLResponse else {
             return AudioProbe(kind: .indeterminate)
         }
         if [403, 404, 410, 451].contains(http.statusCode) {
@@ -2399,30 +2452,44 @@ final class QQMusicAPI {
             try Task.checkCancellation()
             throw unconfirmed
         }
-        guard let retCode = data["retCode"] as? Int else { throw unconfirmed }
+        guard let retCode = Self.collectionCode(data["retCode"]) else { throw unconfirmed }
         guard retCode == 0 else { throw ProviderRequestError.unknown("QQ 音乐创建歌单失败（\(retCode)）") }
         guard let result = data["result"] as? [String: Any],
               let tid = Int(Self.text(result["tid"])), tid > 0,
               let dirID = Int(Self.text(result["dirId"])), (1..<200).contains(dirID) else { throw unconfirmed }
 
-        // Verify by both identifiers and display the canonical name from the owned list.
-        for delay in [0, 250, 750] {
-            if delay > 0 { try await Task.sleep(for: .milliseconds(delay)) }
-            let rows = try? await ownedPlaylistRows(credential: credential)
-            try Task.checkCancellation()
-            guard currentAuth.collectionCredential?.matchesLogin(credential) == true else { throw CancellationError() }
-            let matches = rows?.filter { Self.text($0["tid"]) == String(tid) } ?? []
-            guard matches.count == 1, let row = matches.first,
-                  Self.integerValue(row["dirId"]) == dirID,
-                  row["dirType"] == nil || Self.integerValue(row["dirType"]) == 0,
-                  !isPrivate || Self.integerValue(row["dirShow"]) == 2,
-                  var item = Self.playlist(fromQQDiss: row), item.id == tid else { continue }
-            item.isOwned = true
-            item.isSubscribed = false
-            item.ownerID = currentAuth.uin
-            return item
+        // retCode == 0 且拿到了 tid/dirId，歌单就是建成了：直接返回，不再
+        // 等 750ms 内从服务端列表里找回它才认。回读验证改到后台：列表里
+        // 长时间不见这一行时刷新一次曲库纠正本地状态；建歌单本身不再
+        // 因此报失败、让用户重试建出重复歌单。
+        var created = ProviderPlaylist(id: tid, name: name, coverURL: nil, trackCount: 0, source: .qq)
+        created.isOwned = true
+        created.isSubscribed = false
+        created.ownerID = currentAuth.uin
+        created.qqDirectoryID = dirID
+        reconcileCreatedPlaylistInBackground(tid: tid, dirID: dirID, credential: credential)
+        return created
+    }
+
+    /// 建歌单成功后的回读验证改到后台：750ms 内在服务端列表里找不到
+    /// 这一行也不报失败；只在多次重读都不见时刷新一次曲库，让本地
+    /// 状态自己纠正。
+    private func reconcileCreatedPlaylistInBackground(tid: Int, dirID: Int, credential: QQMusicCollectionCredential) {
+        Task {
+            for delay in [1000, 2500] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard !Task.isCancelled else { return }
+                let rows = try? await ownedPlaylistRows(credential: credential)
+                try Task.checkCancellation()
+                guard currentAuth.collectionCredential?.matchesLogin(credential) == true else { return }
+                let found = rows?.contains {
+                    Self.integerValue($0["tid"]) == tid && Self.integerValue($0["dirId"]) == dirID
+                } ?? false
+                if found { return }
+            }
+            guard await AccountStore.shared.provider == .qq else { return }
+            await AccountStore.shared.refreshLibrary()
         }
-        throw unconfirmed
     }
 
     private static func playlistName(_ name: String) throws -> String {
@@ -2436,8 +2503,22 @@ final class QQMusicAPI {
     }
 
     private func ownedPlaylistDirectory(tid: Int, credential: QQMusicCollectionCredential) async throws -> Int {
-        let matches = try await ownedPlaylistRows(credential: credential).filter { Self.integerValue($0["tid"]) == tid }
-        guard matches.count == 1, let row = matches.first,
+        var matches = try await ownedPlaylistRows(credential: credential).filter { Self.integerValue($0["tid"]) == tid }
+        if matches.isEmpty {
+            // 刚在别处建的歌单可能还没回流到服务端列表：先同步一次本地
+            // 曲库再重读一行，仍没有才报“尚未同步”，而不是“不是你的歌单”。
+            await AccountStore.shared.refreshLibrary()
+            try Task.checkCancellation()
+            guard currentAuth.collectionCredential?.matchesLogin(credential) == true else { throw CancellationError() }
+            matches = try await ownedPlaylistRows(credential: credential).filter { Self.integerValue($0["tid"]) == tid }
+        }
+        guard !matches.isEmpty else {
+            throw ProviderRequestError.unknown("歌单信息尚未同步，请刷新后重试")
+        }
+        guard matches.count == 1 else {
+            throw ProviderRequestError.unknown("歌单信息异常，请刷新后重试")
+        }
+        guard let row = matches.first,
               let dirID = Int(Self.text(row["dirId"])), (1..<200).contains(dirID),
               row["dirType"] == nil || Self.integerValue(row["dirType"]) == 0 else {
             throw ProviderRequestError.unknown("只能修改当前 QQ 音乐账号的自建歌单")
@@ -2525,7 +2606,12 @@ final class QQMusicAPI {
               let library = try await libraryCredential(), library.matchesLogin(credential), !library.encryptedID.isEmpty else {
             throw ProviderRequestError.decoding("QQ Music playlist track update")
         }
-        try await confirmCollection(true) {
+        // The write was already acknowledged (retCode == 0, checked above),
+        // so the mutation is done: reconcile in the background instead of
+        // blocking the tap on a slow server-side read — the same pattern the
+        // like path uses. A slow confirm used to throw "QQ 音乐尚未确认收藏变更"
+        // even though the write had landed.
+        reconcileCollectionInBackground(target: adding) {
             let ids = Set(try await self.ownedSongs(tid: tid, dirID: dirID, limit: .max, credential: library).map(\.id))
             return songIDs.allSatisfy { ids.contains($0) == adding }
         }
@@ -2597,15 +2683,35 @@ final class QQMusicAPI {
     private func fanStatus(_ kind: String, _ method: String, id: String, fields: [String: Any],
                            credential: QQMusicCollectionCredential) async throws -> Bool {
         let data = try await collectionOperation("music.musicasset.\(kind)FavRead", method, fields, credential: credential)
-        guard let fan = (data["m_fan"] as? [String: Any])?[id] as? NSNumber,
-              CFGetTypeID(fan) == CFBooleanGetTypeID() else {
+        // QQ omits the key for never-liked items and may answer with a JSON
+        // number (0/1) instead of a boolean. Only a missing m_fan object means
+        // the response cannot be interpreted at all.
+        guard let fanObject = data["m_fan"] as? [String: Any] else {
             throw ProviderRequestError.decoding("QQ Music \(method) status")
         }
-        return fan.boolValue
+        guard let raw = fanObject[id] else { return false }
+        if let number = raw as? NSNumber { return number.boolValue }
+        if let text = raw as? String {
+            switch text.lowercased() {
+            case "1", "true", "yes": return true
+            case "0", "false", "no": return false
+            default: break
+            }
+        }
+        throw ProviderRequestError.decoding("QQ Music \(method) status")
+    }
+
+    /// QQ 有时会把业务码写成字符串 "0"：Int、NSNumber 与可解析的字符串
+    /// 都认，只有完全读不到才算 decoding 错。
+    private static func collectionCode(_ value: Any?) -> Int? {
+        if let int = value as? Int { return int }
+        if let number = value as? NSNumber { return number.intValue }
+        if let text = value as? String { return Int(text.trimmingCharacters(in: .whitespaces)) }
+        return nil
     }
 
     private func checkCollectionResult(_ data: [String: Any], key: String = "result", failed: [String] = []) throws {
-        guard let code = data[key] as? Int else { throw ProviderRequestError.decoding("QQ Music collection result") }
+        guard let code = Self.collectionCode(data[key]) else { throw ProviderRequestError.decoding("QQ Music collection result") }
         guard code == 0 else { throw ProviderRequestError.unknown("QQ 音乐收藏失败（\(code)）") }
         for name in failed {
             guard let items = data[name] as? [Any] else { throw ProviderRequestError.decoding("QQ Music collection result") }
@@ -2613,7 +2719,7 @@ final class QQMusicAPI {
         }
     }
 
-    private func mutateCollection(_ target: Bool, state: () async throws -> Bool, write: () async throws -> Void) async throws {
+    private func mutateCollection(_ target: Bool, state: @escaping () async throws -> Bool, write: () async throws -> Void) async throws {
         if try await state() == target { return }
         do {
             try await write()
@@ -2629,7 +2735,32 @@ final class QQMusicAPI {
             default: throw error
             }
         }
-        try await confirmCollection(target, state: state)
+        // The write was acknowledged (retCode == 0, checked inside `write`), so the
+        // mutation is done: keep the optimistic state and reconcile in the
+        // background instead of blocking the tap on a slow server-side read.
+        // A genuinely failed write (retCode != 0) throws inside `write` above and
+        // still reaches the caller's rollback.
+        reconcileCollectionInBackground(target: target, state: state)
+    }
+
+    /// Reconciles an acknowledged collection write without blocking the caller:
+    /// polls the server state over a longer window, and only if it still
+    /// disagrees asks AccountStore to reload the library (favorites/playlists),
+    /// which corrects the optimistic state. A read failure here never fails the
+    /// tap; the next library refresh corrects it instead.
+    private func reconcileCollectionInBackground(target: Bool, state: @escaping () async throws -> Bool) {
+        Task {
+            for delay in [1000, 2000, 3000] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard !Task.isCancelled else { return }
+                do {
+                    if try await state() == target { return }
+                } catch is CancellationError { return }
+                catch { return }
+            }
+            guard await AccountStore.shared.provider == .qq else { return }
+            await AccountStore.shared.refreshLibrary()
+        }
     }
 
     private func confirmCollection(_ target: Bool, state: () async throws -> Bool) async throws {

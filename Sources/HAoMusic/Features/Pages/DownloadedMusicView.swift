@@ -16,6 +16,10 @@ struct DownloadedMusicView: View {
 
     private var collection: DownloadCollection? { downloads.collections.first { $0.id == collectionID } }
     private var tracks: [Track] { downloads.downloadedSongs(in: collectionID) }
+
+    /// The page title, shared by the navigation title and the in-content
+    /// PageTitleHeader below: the collection name, or "已下载" at the root.
+    private var pageTitle: String { collection?.name ?? String(localized: "已下载") }
     private var pendingCount: Int { downloads.pendingJobs.count }
     /// One empty/loading-state height for this page and DownloadTasksView:
     /// 300pt, the same value ErrorStateView/EmptyStateView use in Cards.
@@ -24,14 +28,22 @@ struct DownloadedMusicView: View {
     var body: some View {
         let displayed = tracks
         let visible = !downloads.isReady && downloads.errorMessage == nil ? [] : displayed
-        TrackListScrollView(trackIDs: visible.map(\.id), spacing: Theme.Spacing.component) {
+        TrackListScrollView(trackIDs: visible.map(\.id), spacing: Theme.Layout.sectionSpacing) {
             VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader). The 16pt stack spacing + the header
+                // row's 10pt top padding = a 26pt gap below it.
+                PageTitleHeader(title: pageTitle)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
                 if isSelecting { selectionHeader(tracks: displayed) } else { header(tracks: displayed) }
 
                 if !downloads.isReady, downloads.errorMessage == nil {
                     ProgressView().frame(maxWidth: .infinity, minHeight: Self.stateMinHeight)
                 } else if let error = downloads.errorMessage, displayed.isEmpty {
-                    EmptyStateView(icon: "exclamationmark.triangle", title: "无法读取下载", subtitle: LocalizedStringKey(error))
+                    ErrorStateView(message: error) { Task { await downloads.start(); await downloads.refreshLibrary() } }
                         .frame(minHeight: Self.stateMinHeight)
                 } else if displayed.isEmpty {
                     EmptyStateView(icon: "arrow.down.circle", title: "还没有下载歌曲",
@@ -46,6 +58,7 @@ struct DownloadedMusicView: View {
                 .padding(.horizontal, Theme.Layout.contentInset - 10)
         } footer: {
             PlayerClearanceSpacer()
+                .padding(.bottom, Theme.Layout.contentInset - 8)
         }
         // NavigationStack keeps its previous page behind this destination.
         // Give the music page a surface so transparent scroll content cannot
@@ -53,9 +66,13 @@ struct DownloadedMusicView: View {
         // tint goes on before it, so the opaque color sits behind the tint.
         .detailArtworkBackground(visible.first?.album.picUrl)
         .background(Platform.windowBackgroundColor)
-        .navigationTitle(collection?.name ?? String(localized: "已下载"))
+        .navigationTitle(pageTitle)
         #if os(iOS)
-        .navigationBarTitleDisplayMode(collectionID == nil ? .large : .inline)
+        // The big title is the in-content PageTitleHeader above (on the
+        // 24pt content edge); the system large title's frame starts at the
+        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
+        // small title in the collapsed bar.
+        .navigationBarTitleDisplayMode(.inline)
         #endif
         .task { await downloads.start(); await downloads.refreshLibrary() }
         .toolbar {
@@ -207,7 +224,15 @@ struct DownloadTasksView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.component) {
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader); the title header carries the page-top
+                // padding now, so the task row below drops its own.
+                PageTitleHeader(title: "下载任务")
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
                 HStack(spacing: Theme.Spacing.small) {
                     Text("任务：\(downloads.pendingJobs.count)")
                         .font(Theme.Typography.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -243,7 +268,11 @@ struct DownloadTasksView: View {
                     .disabled(downloads.pendingJobs.isEmpty)
                 }
                 .padding(.horizontal, Theme.Layout.contentInset)
+                #if os(macOS)
+                // iOS drops this: the in-content "下载任务" title header
+                // above carries the page-top padding there.
                 .padding(.top, Theme.Layout.sectionHeaderSpacing)
+                #endif
 
                 if downloads.pendingJobs.isEmpty {
                     EmptyStateView(icon: "arrow.down.circle", title: "暂无下载任务")
@@ -257,9 +286,17 @@ struct DownloadTasksView: View {
                     .padding(.horizontal, Theme.Layout.contentInset - 10)
                 }
                 PlayerClearanceSpacer()
+                    .padding(.bottom, Theme.Layout.contentInset - 8)
             }
         }
         .navigationTitle("下载任务")
+        // The big title is the in-content PageTitleHeader above (on the
+        // 24pt content edge); the system large title's frame starts at the
+        // nav bar's 16pt margin, ~4pt left of the content. Inline keeps the
+        // small "下载任务" in the collapsed bar.
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task { await downloads.start() }
         .alert("取消未完成的下载？", isPresented: $confirmCancelAll) {
             Button("取消下载", role: .destructive) {

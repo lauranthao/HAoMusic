@@ -15,14 +15,27 @@ struct FMView: View {
     }
 
     var body: some View {
-        ZStack {
-            if account.hasAuthCookie {
-                content
-            } else {
-                loginPrompt
+        VStack(spacing: 0) {
+            #if os(iOS)
+            // Big title + avatar on the 24pt content edge (see
+            // PageTitleHeader): the system large title's frame starts
+            // at the nav bar's 16pt margin, ~4pt left of the content.
+            PageTitleHeader(title: "漫游")
+                .padding(.horizontal, Theme.Layout.contentInset)
+                .padding(.top, Theme.Layout.pageTopPadding)
+            #endif
+            ZStack {
+                if account.hasAuthCookie {
+                    content
+                } else {
+                    loginPrompt
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        #if os(macOS)
         .navigationTitle("漫游")
+        #endif
         .compatHiddenToolbarBackground()
     }
 
@@ -169,7 +182,7 @@ struct FMView: View {
     private var loginPrompt: some View {
         VStack(spacing: Theme.Spacing.component) {
             Image(systemName: "wave.3.right.circle")
-                .font(.system(size: 52, weight: .light))
+                .font(.system(size: 40, weight: .light))
                 .foregroundStyle(.tertiary)
             Text("登录后开启私人漫游")
                 .font(Theme.Typography.cardTitle)

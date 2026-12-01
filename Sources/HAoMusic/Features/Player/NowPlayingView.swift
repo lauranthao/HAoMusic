@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// Immersive full-window now-playing page: artwork-tinted gradient backdrop,
 /// large artwork on the left, big synced lyrics on the right.
@@ -7,9 +8,16 @@ struct NowPlayingView: View {
 
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var lyricsCursor = PlayerService.shared.lyricsCursor
+    @ObservedObject private var windowVisibility = MainWindowVisibility.shared
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var settings: SettingsManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// True while W-A's mini-player → full-player morph is running
+    /// (key owned by IOSMainWindow; `morphVisible && morphPhase < 1 &&
+    /// !reduceMotion`). While true the in-place covers below stay
+    /// clear so only the morph overlay's cover is visible; the cover
+    /// anchors keep publishing, so the overlay never loses the frame.
+    @Environment(\.isPlayerMorphing) private var isPlayerMorphing
     #if os(macOS)
     @EnvironmentObject private var artworkStore: NowPlayingArtworkStore
     #endif
@@ -21,6 +29,16 @@ struct NowPlayingView: View {
     #if os(iOS)
     @State private var loadedArtwork = CachedImageState()
     @State private var loadedArtworkColors: ArtworkColors = .fallback
+    /// The last cover actually shown. A track change swaps `loadedArtwork`
+    /// to the new URL before its image loads, which used to drop the
+    /// artwork to the grey placeholder + vivid gradient for one flash
+    /// (chen 2026-12-01: tapping next flashes the player). `artworkImage`
+    /// falls back to this until the new cover lands.
+    @State private var lastArtworkImage: PlatformImage?
+    /// The track whose cover is on screen. Only advances when that track's
+    /// image has actually arrived — the cover + backdrop crossfade on this,
+    /// not on `currentTrack`, so nothing moves until the new cover is ready.
+    @State private var displayedArtworkTrackID: Int?
     #endif
     @State private var activeIndex: Int?
     /// The line the list has already scrolled to. A cursor update for the
@@ -30,6 +48,24 @@ struct NowPlayingView: View {
     @State private var followedIndex: Int?
     @State private var isUserScrolling = false
     @State private var showLyricsOnMobile = false
+    /// Counts full-screen lyrics openings on iOS. The lyrics lists are
+    /// pre-mounted behind the artwork, so their `onAppear` runs at
+    /// player-open, not lyrics-open; bumping this when the page opens is
+    /// the re-centre signal the lists listen for.
+    @State private var lyricsRecenterNonce = 0
+    /// The delayed second re-centre attempt after a lyrics opening;
+    /// cancelled when a newer opening (or a track change) supersedes it.
+    @State private var lyricsRecenterTask: Task<Void, Never>?
+    /// While the full-screen lyrics page is up, the playback controls start
+    /// hidden so the lyrics run to the bottom edge; tapping blank lyrics
+    /// calls them back (the tap-to-toggle interface). Reset on every lyrics
+    /// enter/exit so the next entry starts hidden.
+    @State private var lyricsControlsRevealed = false
+    /// The playback controls are hidden only while the lyrics page is up and
+    /// the user has not called them back with a blank tap.
+    private var lyricsControlsHidden: Bool {
+        showLyricsOnMobile && !lyricsControlsRevealed
+    }
     @State private var showQueueOnMobile = false
     /// Lyrics or comments in the regular page's right column (macOS, iPad).
     @State private var regularColumnPage = RegularColumnPage.lyrics
@@ -97,8 +133,13 @@ struct NowPlayingView: View {
                     HStack(spacing: 8) {
                         #if os(iOS)
                         // The EQ button used to sit here; the reference design
-                        // moved it into the "..." menu instead.
-                        soundEffectsMenu()
+                        // moved it into the "..." menu instead. Hidden while
+                        // the full-screen lyrics page is up: its title row
+                        // carries its own "..." menu, and this one would sit
+                        // on top of the title row's buttons.
+                        if !showLyricsOnMobile {
+                            soundEffectsMenu()
+                        }
                         #endif
 
                         // No lyrics matched this song: there is no lyrics
@@ -107,9 +148,11 @@ struct NowPlayingView: View {
                         // page is open it stays so the user can go back.
                         if player.lyrics?.isEmpty != true || showLyricsOnMobile {
                             Button {
-                                withAnimation(AppAnimation.spring) {
-                                    showLyricsOnMobile.toggle()
-                                }
+                                // Plain set: the staged lyrics motion is
+                                // driven by the `showLyricsOnMobile` value,
+                                // and a spring transaction here would
+                                // override its timing.
+                                showLyricsOnMobile.toggle()
                             } label: {
                                 Image(systemName: showLyricsOnMobile ? "music.note" : "quote.bubble")
                                     .font(.system(size: 14, weight: .semibold))
@@ -157,6 +200,9 @@ struct NowPlayingView: View {
         .ignoresSafeArea()
         #endif
         .preferredColorScheme(.dark)
+        .onChange(of: windowVisibility.isVisible) { visible in
+            Task { @MainActor in LyricBlurGate.shared.setWindowActive(visible) }
+        }
         #if os(iOS)
         .soundEffectsPresentation(
             isPresented: $showSoundEffects,
@@ -185,6 +231,21 @@ struct NowPlayingView: View {
             if settings.nowPlayingMode == .minimal || settings.nowPlayingMode == .vinyl {
                 showLyricsOnMobile = false
             }
+        }
+        .onChange(of: showLyricsOnMobile) { isShown in
+            // Entering or leaving lyrics resets the in-lyrics controls
+            // toggle, so the controls always start hidden on entry.
+            lyricsControlsRevealed = false
+            Task { @MainActor in LyricBlurGate.shared.beginTransition() }
+            // The lyrics lists are pre-mounted behind the artwork, so
+            // their onAppear ran at player-open and never re-centres on
+            // the sung line: opening the page is the re-centre signal.
+            if isShown {
+                lyricsRecenterNonce += 1
+            }
+        }
+        .onChange(of: player.showNowPlaying) { _ in
+            Task { @MainActor in LyricBlurGate.shared.beginTransition() }
         }
         #endif
         #if os(macOS)
@@ -273,9 +334,26 @@ struct NowPlayingView: View {
         followedIndex = index
         guard let index else { return }
         DispatchQueue.main.async {
-            withAnimation(AppAnimation.spring) {
-                proxy.scrollTo(index, anchor: .center)
-            }
+            scrollLyricsTo(proxy, index, reduceMotion: reduceMotion)
+        }
+    }
+
+    /// Re-centre the lyrics list on the sung line when the full-screen
+    /// lyrics page opens. The first attempt runs at once (the list is
+    /// already laid out — it was pre-mounted behind the artwork); the
+    /// second lands ~0.5 s later, after the staged open motion settles,
+    /// in case the first fired before layout settled. Both stand down
+    /// while the user is scrolling by hand, so the 3 s hold in
+    /// `LyricsScrollTracking` keeps working untouched.
+    private func recenterToCursor(proxy: ScrollViewProxy) {
+        guard !isUserScrolling else { return }
+        adoptCursor(proxy: proxy)
+        lyricsRecenterTask?.cancel()
+        lyricsRecenterTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            guard !isUserScrolling else { return }
+            adoptCursor(proxy: proxy)
         }
     }
 
@@ -285,7 +363,7 @@ struct NowPlayingView: View {
         #if os(macOS)
         artworkStore.artwork
         #else
-        loadedArtwork.image(for: currentArtworkURL)
+        loadedArtwork.image(for: currentArtworkURL) ?? lastArtworkImage
         #endif
     }
 
@@ -299,89 +377,66 @@ struct NowPlayingView: View {
 
     private var backdrop: some View {
         // No wallpaper here: chen 2026-11-26 — the player never shows the
-        // wallpaper, only the pages do. (The wallpaper photo used to live in
-        // this backdrop; its unframed resizable image inflated the layout
-        // and pushed the bottom button row off-screen in the lyrics state.)
-        ZStack {
-            FluidColorField(colors: colors)
-                .opacity(artworkGradientOpacity)
-            RadialGradient(
-                colors: [.primary.opacity(0.12), .clear],
-                center: .topLeading, startRadius: 0, endRadius: 700
-            )
-            LinearGradient(
-                colors: [.clear, .black.opacity(scrimOpacity)],
-                startPoint: .top, endPoint: .bottom
-            )
-        }
-        .ignoresSafeArea()
-        .animation(AppAnimation.spring, value: colors)
+        // wallpaper, only the pages do.
+        FluidColorField(image: artworkImage, colors: colors, trackID: displayedArtworkTrackID)
+            .ignoresSafeArea()
+            // Reduce Motion: the palette swap is instant, not a dissolve.
+            .animation(reduceMotion ? nil : AppAnimation.spring, value: colors)
+            .animation(reduceMotion ? nil : AppAnimation.quick, value: displayedArtworkTrackID)
     }
 
-    /// Bottom scrim, scaled with the palette's brightness: bright covers
-    /// get a stronger scrim so the white text on top keeps its contrast,
-    /// dark covers keep the approved deep-blue wash.
-    private var scrimOpacity: Double {
-        0.15 + colors.brightness * 0.5
-    }
-
-    /// The artwork gradient is always full-strength: the player never shows
-    /// a wallpaper (chen 2026-11-26), so there is nothing to make room for.
-    private var artworkGradientOpacity: Double {
-        1
-    }
-
-    /// The cover colors as a slow-drifting field instead of a flat gradient:
-    /// the dominant colors wash across the page and flow into each other when
-    /// the track changes. Pure SwiftUI — blurred color orbs drifting on long,
-    /// unsynchronised loops — the visible behaviour of a fluid backdrop,
-    /// without a Metal renderer. Static when Reduce Motion is on.
+    /// The player backdrop, round 3: the cover itself, blown up 1.24x and
+    /// blurred hard (radius 80) at near-flat saturation (0.92), under a
+    /// black gradient that is light at the top (0.34), lightest mid-page
+    /// (0.20) and deep at the bottom (0.79), so the white title,
+    /// transport and time rows keep their contrast on any cover. The page
+    /// is forced dark (`.preferredColorScheme(.dark)` on the body), so
+    /// this reads the same in both system appearances. The old field —
+    /// palette orbs at saturation 1.35 — is gone: the backdrop is the
+    /// cover now, not its palette. (The landscape karaoke page keeps its
+    /// own StaticKaraokeBackdrop — the P2-5 deferred item — untouched.)
     private struct FluidColorField: View {
+        let image: PlatformImage?
         let colors: ArtworkColors
-
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @State private var drift = false
+        let trackID: Int?
 
         var body: some View {
             GeometryReader { geo in
-                let span = min(geo.size.width, geo.size.height)
                 ZStack {
-                    // The flat wash underneath keeps the page tinted even
-                    // while the orbs drift apart.
+                    if let image {
+                        Image(platformImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .scaleEffect(1.24)
+                            .blur(radius: 80)
+                            .saturation(0.92)
+                            // A new track is a new image identity: the old
+                            // cover dissolves out and the new one in
+                            // instead of cutting (driven by the animation
+                            // on `trackID` at the call site).
+                            .id(trackID)
+                            .transition(.opacity)
+                    } else {
+                        // No cover yet: the palette gradient holds the
+                        // tint until the artwork loads.
+                        LinearGradient(
+                            colors: [colors.primary, colors.secondary],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        )
+                    }
                     LinearGradient(
-                        colors: [colors.primary, colors.secondary],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
+                        stops: [
+                            .init(color: .black.opacity(0.34), location: 0),
+                            .init(color: .black.opacity(0.20), location: 0.5),
+                            .init(color: .black.opacity(0.79), location: 1),
+                        ],
+                        startPoint: .top, endPoint: .bottom
                     )
-                    orb(colors.primary, diameter: span * 1.05, opacity: 0.72,
-                        base: CGPoint(x: geo.size.width * 0.22, y: geo.size.height * 0.20),
-                        drift: CGVector(dx: 44, dy: -34), duration: 21)
-                    orb(colors.secondary, diameter: span * 0.9, opacity: 0.66,
-                        base: CGPoint(x: geo.size.width * 0.82, y: geo.size.height * 0.78),
-                        drift: CGVector(dx: -52, dy: 38), duration: 27)
-                    orb(.white, diameter: span * 0.6, opacity: 0.12,
-                        base: CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.42),
-                        drift: CGVector(dx: 30, dy: 26), duration: 17)
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
             }
-            .onAppear {
-                guard !reduceMotion else { return }
-                drift = true
-            }
-        }
-
-        private func orb(_ color: Color, diameter: CGFloat, opacity: Double,
-                         base: CGPoint, drift driftVector: CGVector, duration: Double) -> some View {
-            Circle()
-                .fill(color.opacity(opacity))
-                .frame(width: diameter, height: diameter)
-                .blur(radius: 55)
-                .position(base)
-                .offset(x: drift ? driftVector.dx : -driftVector.dx,
-                        y: drift ? driftVector.dy : -driftVector.dy)
-                .animation(
-                    AppAnimation.spring.repeatForever(autoreverses: true),
-                    value: drift
-                )
+            .accessibilityHidden(true)
         }
     }
 
@@ -411,9 +466,19 @@ struct NowPlayingView: View {
             // clears the palette; a track change keeps the previous
             // palette until the new cover's loads (no flash to fallback).
             loadedArtworkColors = .fallback
+            // No cover coming: drop the held image too, or the old
+            // cover would sit on a track that has none.
+            lastArtworkImage = nil
+            displayedArtworkTrackID = nil
             return
         }
-        loadedArtwork = CachedImageState(url: url)
+        // Seed from the in-memory cache (the CachedAsyncImage trick): a
+        // track change to an already-decoded cover swaps instantly instead
+        // of flashing the placeholder while the new image loads.
+        loadedArtwork = CachedImageState(url: url, image: ImageCache.shared.cachedImage(for: url))
+        if let seeded = loadedArtwork.image(for: url) {
+            applyArtwork(seeded, for: url, cacheKey: urlString)
+        }
         let image = await ImageCache.shared.image(for: url) { preview in
             applyArtwork(preview, for: url, cacheKey: urlString)
         }
@@ -424,6 +489,10 @@ struct NowPlayingView: View {
         guard !Task.isCancelled, currentArtworkURL == url else { return }
         loadedArtwork.finish(image, for: url)
         loadedArtworkColors = ArtworkPalette.extract(from: image, cacheKey: cacheKey)
+        lastArtworkImage = image
+        // The new cover is in: advance the on-screen identity so the
+        // cover + backdrop crossfade to it now (not at tap time).
+        displayedArtworkTrackID = player.currentTrack?.id
     }
     #endif
 
@@ -494,7 +563,7 @@ struct NowPlayingView: View {
     }
 
     private var landscapeUtilityRow: some View {
-        HStack(spacing: Theme.Spacing.small) {
+        HStack(spacing: Theme.Spacing.control) {
             Spacer(minLength: 0)
 
             circleButton(
@@ -507,12 +576,12 @@ struct NowPlayingView: View {
             }
             .accessibilityLabel(showQueueOnMobile ? "关闭播放队列" : "显示播放队列")
 
-            RoutePickerButton(diameter: 40, glyphSize: 16)
+            RoutePickerButton(diameter: 44, glyphSize: 18)
 
             // The EQ button used to sit in this row; the reference design moved
-            // it into the "..." menu instead (chen 2026-11-26). 40pt to
+            // it into the "..." menu instead (chen 2026-11-26). 44pt to
             // match the row's other round buttons.
-            soundEffectsMenu(diameter: 40)
+            soundEffectsMenu(diameter: 44)
         }
     }
 
@@ -523,33 +592,38 @@ struct NowPlayingView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                 HStack(spacing: 6) {
                     Text(player.currentTrack?.name ?? "")
-                        .font(Theme.Typography.trackTitle)
-                        .fontWeight(.bold)
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     if player.currentTrack?.fee == 1 {
                         VIPBadge()
                     }
+                    NowPlayingQualityBadge()
                 }
                 if let track = player.currentTrack {
                     NowPlayingTrackDestinationLinks(
                         track: track,
-                        font: Theme.Typography.caption,
+                        font: .system(size: 15),
                         color: .white.opacity(0.8),
                         onOpenDestination: onOpenDestination
                     )
                     .lineLimit(1)
                 }
             }
+            // The title block fades as one unit on a track change, like the
+            // other title rows.
+            .id(player.currentTrack?.id)
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : AppAnimation.quick, value: player.currentTrack?.id)
         }
         .frame(maxWidth: 360, alignment: .leading)
     }
 
     private var landscapeTransportRow: some View {
-        HStack(spacing: Theme.Spacing.control) {
+        HStack(spacing: Theme.Spacing.component) {
             // The one transport: bare triangles, no circles.
             CompactTransportControls()
-                .frame(width: 180)
+                .frame(width: 200)
 
             if let track = player.currentTrack {
                 let liked = account.isLiked(track.id)
@@ -557,9 +631,9 @@ struct NowPlayingView: View {
                     Task { await account.toggleLike(trackID: track.id) }
                 } label: {
                     Image(systemName: liked ? "heart.fill" : "heart")
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.system(size: 22, weight: .medium))
                         .foregroundStyle(liked ? Theme.accent : .white.opacity(0.85))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 48, height: 48)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
@@ -597,7 +671,7 @@ struct NowPlayingView: View {
                                 height: geo.size.height * 1.5
                             )
                             .blur(radius: 70)
-                            .opacity(0.62)
+                            .opacity(0.72)
                     }
 
                     LinearGradient(
@@ -641,7 +715,11 @@ struct NowPlayingView: View {
     }
 
     private func vinylCompactLayout(size: CGSize) -> some View {
-        let discDimension = min(size.width - 32, size.height * 0.42, 320)
+        // Round 2: the 320 cap bound on every tall phone (390×844 was
+        // 320). Cap 360: 390 → 337.6 (+17.6, height-bound), 402 → 349.6
+        // (+29.6), 430 → 360 (+40); SE 375×667 stays 266.8 (height-bound,
+        // unchanged).
+        let discDimension = min(size.width - 32, size.height * 0.40, 360)
         let showsVinyl = !showLyricsOnMobile && !showQueueOnMobile
 
         return VStack(spacing: 0) {
@@ -664,7 +742,7 @@ struct NowPlayingView: View {
 
             ZStack {
                 if showsVinyl {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 16) {
                         Spacer(minLength: 4)
 
                         VinylTurntableView(
@@ -710,7 +788,7 @@ struct NowPlayingView: View {
                 } else {
                     #if os(iOS)
                     NowPlayingLyricsPager(isShown: true, horizontalInset: 32) {
-                        IOSImmersiveLyricsColumn()
+                        IOSImmersiveLyricsColumn(recenterNonce: lyricsRecenterNonce)
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 withAnimation(AppAnimation.spring) {
@@ -736,50 +814,117 @@ struct NowPlayingView: View {
             #if os(iOS)
             immersiveControls
             #else
-            VStack(spacing: Theme.Spacing.control) {
+            VStack(spacing: Theme.Spacing.component) {
                 NowPlayingScrubber()
                     .padding(.horizontal, Theme.Spacing.group)
                 controls()
             }
-            .padding(.bottom, Theme.Spacing.group)
+            .padding(.bottom, Theme.Spacing.component)
             #endif
         }
         .padding(.horizontal, Theme.Spacing.component)
     }
 
-    /// The lyrics page scales up from 90% as it fades in; a plain fade when
-    /// Reduce Motion is on.
-    private var lyricsEntranceTransition: AnyTransition {
-        reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity)
+    /// The staged-motion curve for the full-screen lyrics page: the
+    /// system's smooth spring where available, the matching timing curve
+    /// below iOS 17 / macOS 14. Nil under Reduce Motion — the page swaps
+    /// instantly instead.
+    private func stagedMotion(duration: Double, delay: Double = 0) -> Animation? {
+        guard !reduceMotion else { return nil }
+        if #available(iOS 17, macOS 14, *) {
+            return .smooth(duration: duration).delay(delay)
+        }
+        return .timingCurve(0.4, 0, 0.2, 1, duration: duration).delay(delay)
+    }
+
+    /// The lyrics panel's entrance spring (stiffness 350 / damping 40).
+    /// The interpolating spring needs iOS 17 / macOS 14; older systems
+    /// fall back to the app spring.
+    private var lyricsPanelSpring: Animation {
+        if #available(iOS 17, macOS 14, *) {
+            return .interpolatingSpring(mass: 1, stiffness: 350, damping: 40)
+        }
+        return AppAnimation.spring
     }
 
     private func classicCompactLayout(size: CGSize) -> some View {
-        let artworkDim = min(size.width - 32, size.height * 0.38, 300)
-        return VStack(spacing: Theme.Spacing.control) {
+        // Cover, round 2: width-driven, not height-capped. The round-1
+        // formula min(width × 0.78, height × 0.42, 340) only grew the
+        // 390pt cover 300 → 304.2pt — the 340 cap and the 0.78 factor
+        // both bound before the width did. Now the cover takes the full
+        // column (width − 32, the 16pt side padding) up to a 380 cap,
+        // and the height term only guards short screens: height − 416
+        // is the ~416pt the rest of the stack needs (44 header spacer +
+        // title/artist + MiniLyrics strip + scrubber + transport +
+        // paddings), while the old height × 0.42 stays as a floor so a
+        // short screen never shrinks below today's cover.
+        // 390×844 → 358 (+53.8); 402×874 → 370 (+56.4);
+        // 430×932 → 380 (+44.6); SE 375×667 → 280.1 (unchanged).
+        let artworkDim = min(size.width - 32, max(size.height * 0.42, size.height - 416), 380)
+        #if os(iOS)
+        // Full-screen lyrics: the classic page is three layers. The lyrics
+        // page stays mounted behind the artwork — its text hosts are never
+        // rebuilt across the transition, so the first frames don't stall.
+        // While the lyrics page is up, the scrubber and transport collapse
+        // (fade + slide down) so the lyrics run to the bottom edge;
+        // tapping blank lyrics calls them back. Tapping the cover, the
+        // mini lyrics or the lyrics button opens the lyrics page with the
+        // staged motion below; the animation lives on the
+        // `showLyricsOnMobile` value, so the toggles set it plainly,
+        // with no `withAnimation` wrapper that would override the staging.
+        // The outer spacing is 0 and the 16pt above the scrubber lives on
+        // the controls block itself, so collapsing it to zero height hands
+        // the whole column to the lyrics instead of leaving a gap.
+        return VStack(spacing: 0) {
+            ZStack {
+                classicLyricsLayer()
+                    .allowsHitTesting(showLyricsOnMobile)
+                    .accessibilityHidden(!showLyricsOnMobile)
+
+                classicArtworkLayer(artworkDim: artworkDim)
+                    .offset(y: showLyricsOnMobile && !reduceMotion ? -300 : 0)
+                    .opacity(showLyricsOnMobile ? 0 : 1)
+                    .animation(
+                        stagedMotion(duration: showLyricsOnMobile ? 0.24 : 0.22,
+                                     delay: showLyricsOnMobile ? 0 : 0.07),
+                        value: showLyricsOnMobile
+                    )
+                    .allowsHitTesting(!showLyricsOnMobile)
+                    .accessibilityHidden(showLyricsOnMobile)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // The scrubber sits on the same 16pt column line as the cover,
+            // the title and the transport — like the immersive mode. The
+            // extra 24pt inset left it narrower than the cover.
+            VStack(spacing: Theme.Spacing.component) {
+                NowPlayingScrubber()
+                controls()
+            }
+            .padding(.top, Theme.Spacing.component)
+            .padding(.bottom, Theme.Spacing.component)
+            .frame(height: lyricsControlsHidden ? 0 : nil, alignment: .bottom)
+            .clipped()
+            .opacity(lyricsControlsHidden ? 0 : 1)
+            .offset(y: lyricsControlsHidden ? 24 : 0)
+            .animation(
+                stagedMotion(duration: lyricsControlsHidden ? 0.24 : 0.22,
+                             delay: lyricsControlsHidden ? 0 : 0.07),
+                value: lyricsControlsHidden
+            )
+            .allowsHitTesting(!lyricsControlsHidden)
+            .accessibilityHidden(lyricsControlsHidden)
+        }
+        .padding(.horizontal, Theme.Spacing.component)
+        #else
+        return VStack(spacing: Theme.Spacing.component) {
             Spacer().frame(height: 44)
             if showLyricsOnMobile {
-                #if os(iOS)
-                NowPlayingLyricsPager(isShown: true, horizontalInset: 32) {
-                    lyricsColumn
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    withAnimation(AppAnimation.spring) {
-                        showLyricsOnMobile = false
-                    }
-                }
-                .transition(.asymmetric(
-                    insertion: lyricsEntranceTransition,
-                    removal: .opacity
-                ))
-                #else
                 lyricsColumn
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.opacity)
-                #endif
             } else {
-                VStack(spacing: Theme.Spacing.control) {
+                VStack(spacing: Theme.Spacing.component) {
                     artworkView(size: artworkDim) {
                         withAnimation(AppAnimation.spring) {
                             showLyricsOnMobile = true
@@ -798,15 +943,121 @@ struct NowPlayingView: View {
                     removal: reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
                 ))
             }
-            VStack(spacing: Theme.Spacing.control) {
+            // The scrubber sits on the same 16pt column line as the cover,
+            // the title and the transport — like the immersive mode. The
+            // extra 24pt inset left it narrower than the cover.
+            VStack(spacing: Theme.Spacing.component) {
                 NowPlayingScrubber()
-                    .padding(.horizontal, Theme.Spacing.group)
                 controls()
             }
-            .padding(.bottom, Theme.Spacing.group)
+            .padding(.bottom, Theme.Spacing.component)
         }
         .padding(.horizontal, Theme.Spacing.component)
+        #endif
     }
+
+    #if os(iOS)
+    /// The full-screen lyrics page: a compact title row up top, the lyrics
+    /// list in the middle. Pre-mounted (its rows sit at opacity 0 while
+    /// closed) so the lyrics viewport is never rebuilt across the
+    /// transition. The scrubber and transport collapse while this page is
+    /// up, so the lyrics run to the bottom edge; tapping blank lyrics
+    /// calls them back, and the title-row cover or the top lyrics button
+    /// leaves the page — the user is never trapped without controls.
+    private func classicLyricsLayer() -> some View {
+        VStack(spacing: Theme.Spacing.component) {
+            // 44pt of header clearance, plus 20pt so the title row's
+            // trailing buttons clear the top-trailing lyrics toggle.
+            Spacer().frame(height: 64)
+            HStack(spacing: Theme.Spacing.control) {
+                artworkView(size: 72, cornerRadius: Theme.Radius.large) {
+                    showLyricsOnMobile = false
+                }
+                MinimalTrackInfoRow(
+                    onOpenDestination: onOpenDestination,
+                    onOpenSoundEffects: { showSoundEffects = true }
+                )
+            }
+            // Round 3: pulling down on this title row dismisses the
+            // player through the same interactive drag path the minimal
+            // layout already uses (`minimalDismissGesture` → the
+            // presentation's drag action). The row's taps keep working:
+            // the gesture is simultaneous, and a tap never travels the
+            // gesture's 3pt minimum. The scrollable list below is
+            // untouched, so reading lyrics never drags the player.
+            // (Classic mode has no follow-finger offset — the
+            // presentation only drives it for non-classic modes — and
+            // dismisses past 110pt / a fast flick; see
+            // `NowPlayingPresentationMetrics.shouldDismiss`.)
+            .contentShape(Rectangle())
+            .simultaneousGesture(minimalDismissGesture)
+            .offset(y: showLyricsOnMobile || reduceMotion ? 0 : 40)
+            .opacity(showLyricsOnMobile ? 1 : 0)
+            .animation(
+                stagedMotion(duration: showLyricsOnMobile ? 0.40 : 0.24,
+                             delay: showLyricsOnMobile ? 0.08 : 0),
+                value: showLyricsOnMobile
+            )
+
+            // Scale and opacity sit on separate containers so neither
+            // animation overrides the other.
+            VStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
+                        lyricsColumn
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        // Blank lyrics call the hidden controls back (tap
+                        // to toggle); leaving the page is the title-row
+                        // cover or the top lyrics button.
+                        lyricsControlsRevealed.toggle()
+                    }
+                }
+                .scaleEffect(!showLyricsOnMobile && !reduceMotion ? 0.90 : 1)
+                .animation(reduceMotion ? nil : lyricsPanelSpring, value: showLyricsOnMobile)
+            }
+            .opacity(showLyricsOnMobile ? 1 : 0)
+            .animation(
+                reduceMotion ? nil : .timingCurve(0.33, 0, 0.2, 0.1, duration: 0.18),
+                value: showLyricsOnMobile
+            )
+        }
+    }
+
+    /// The artwork state of the classic page: cover, title and mini
+    /// lyrics. Slides up and fades when the lyrics page comes in.
+    /// Round 3: while the morph runs (`isPlayerMorphing`) the in-place
+    /// cover is a clear placeholder of the same size — the morph
+    /// overlay owns the only visible cover, so the paused 0.8 → 0.95
+    /// scale step never shows as a landing zoom. The cover anchor
+    /// stays on the wrapper either way, so the overlay keeps its
+    /// frame; the cover tap stays inside `artworkView`, untouched.
+    private func classicArtworkLayer(artworkDim: CGFloat) -> some View {
+        VStack(spacing: Theme.Spacing.component) {
+            Spacer().frame(height: 44)
+            VStack(spacing: Theme.Spacing.component) {
+                Group {
+                    if isPlayerMorphing {
+                        Color.clear
+                    } else {
+                        artworkView(size: artworkDim) {
+                            showLyricsOnMobile = true
+                        }
+                    }
+                }
+                .frame(width: artworkDim, height: artworkDim)
+                .anchorPreference(key: PlayerCoverAnchorKey.self, value: .bounds) { $0 }
+                trackMetaView(width: artworkDim)
+                MiniLyricsView {
+                    showLyricsOnMobile = true
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+    #endif
 
     #if os(iOS)
     private func immersiveCompactLayout(size: CGSize) -> some View {
@@ -819,8 +1070,20 @@ struct NowPlayingView: View {
             - NowPlayingPresentationMetrics.immersiveHeaderTopInset
             - ImmersiveArtworkTransition.compactArtworkDimension
             - 12 // header bottom padding
-            - 200 // scrubber + transport + utility row + paddings
-        let artworkDimension = min(size.width - 32, middleHeight - 80 - 12 - 16, 340)
+            - 212 // scrubber + transport + utility row + paddings.
+                  // Round 2: the controls actually grew to 222 (transport
+                  // 80 + secondary row 52), but the reserve stays 212 —
+                  // raising it would shrink the SE cover 245 → 235. The
+                  // 10pt is absorbed by the middle region's flexible
+                  // spacers (SE: cover stays 245, MiniLyrics ±5.5pt soft
+                  // overflow inside the 12/16pt gaps, controls on-screen).
+        // Round 2: the 340 cap bound on every tall phone. Cap 380:
+        // 390×844 → 358 (+18, width-bound), 402×874 → 370 (+30),
+        // 430×932 → 380 (+40); SE 375×667 stays 245 (height-bound).
+        // The max(0, …) keeps a short landscape screen from proposing a
+        // negative cover (pre-existing: the old formula went negative
+        // there too); the header, lyrics and controls still lay out.
+        let artworkDimension = max(0, min(size.width - 32, middleHeight - 80 - 12 - 16, 380))
         let showsExpandedArtwork = !showLyricsOnMobile && !showQueueOnMobile
 
         return VStack(spacing: 0) {
@@ -833,6 +1096,16 @@ struct NowPlayingView: View {
                 onOpenDestination: onOpenDestination,
                 onTapArtwork: collapseImmersiveArtwork,
                 onOpenSoundEffects: { showSoundEffects = true }
+            )
+            // Round 3: while the lyrics/queue page is up, this header is
+            // the top of that page — pulling down on it dismisses the
+            // player through the existing interactive drag path. Gated
+            // to the lyrics/queue state so a pull on the artwork page's
+            // header does nothing new; the compact cover tap still
+            // collapses back to the artwork.
+            .simultaneousGesture(
+                minimalDismissGesture,
+                including: showLyricsOnMobile || showQueueOnMobile ? .all : .none
             )
             .padding(.bottom, Theme.Spacing.control)
 
@@ -847,8 +1120,14 @@ struct NowPlayingView: View {
                         .transition(.opacity)
                 } else {
                     NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
-                        IOSImmersiveLyricsColumn()
+                        IOSImmersiveLyricsColumn(recenterNonce: lyricsRecenterNonce)
                     }
+                        // Blank lyrics call the hidden controls back (tap
+                        // to toggle); row taps still seek. Leaving the
+                        // page is the header cover or the lyrics toggle
+                        // in the controls row.
+                        .contentShape(Rectangle())
+                        .onTapGesture { lyricsControlsRevealed.toggle() }
                         .opacity(showLyricsOnMobile ? 1 : 0)
                         .scaleEffect(showLyricsOnMobile || reduceMotion ? 1 : 0.9)
                         .allowsHitTesting(showLyricsOnMobile)
@@ -857,7 +1136,23 @@ struct NowPlayingView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            // While the lyrics page is up, the controls collapse (fade +
+            // slide down) so the lyrics run to the bottom edge; a blank
+            // tap on the lyrics calls them back. Applied here, not inside
+            // `immersiveControls` — the vinyl layout shares that block
+            // and its lyrics state keeps its controls.
             immersiveControls
+                .frame(height: lyricsControlsHidden ? 0 : nil, alignment: .bottom)
+                .clipped()
+                .opacity(lyricsControlsHidden ? 0 : 1)
+                .offset(y: lyricsControlsHidden ? 24 : 0)
+                .animation(
+                    stagedMotion(duration: lyricsControlsHidden ? 0.24 : 0.22,
+                                 delay: lyricsControlsHidden ? 0 : 0.07),
+                    value: lyricsControlsHidden
+                )
+                .allowsHitTesting(!lyricsControlsHidden)
+                .accessibilityHidden(lyricsControlsHidden)
         }
         .padding(.horizontal, Theme.Spacing.component)
         .overlayPreferenceValue(ImmersiveArtworkFramePreferenceKey.self) { frames in
@@ -871,10 +1166,21 @@ struct NowPlayingView: View {
                         ? size.width / 2
                         : compactFrame.midX
 
-                    immersiveArtworkSurface(isExpanded: showsExpandedArtwork)
-                        .frame(width: targetFrame.width, height: targetFrame.height)
-                        .position(x: targetCenterX, y: targetFrame.midY)
-                        .accessibilityIdentifier("immersiveArtwork")
+                    // Round 3: while the morph runs the in-place surface
+                    // is clear — the morph overlay owns the only visible
+                    // cover, so the paused 0.8 → 0.95 scale step never
+                    // shows as a landing zoom. The anchor above (on the
+                    // placeholder) keeps publishing either way.
+                    Group {
+                        if isPlayerMorphing {
+                            Color.clear
+                        } else {
+                            immersiveArtworkSurface(isExpanded: showsExpandedArtwork)
+                        }
+                    }
+                    .frame(width: targetFrame.width, height: targetFrame.height)
+                    .position(x: targetCenterX, y: targetFrame.midY)
+                    .accessibilityIdentifier("immersiveArtwork")
                 }
             }
             .allowsHitTesting(false)
@@ -882,7 +1188,7 @@ struct NowPlayingView: View {
     }
 
     private var immersiveControls: some View {
-        VStack(spacing: Theme.Spacing.control) {
+        VStack(spacing: Theme.Spacing.component) {
             NowPlayingScrubber()
             CompactTransportControls()
             CompactSecondaryControls(
@@ -892,8 +1198,8 @@ struct NowPlayingView: View {
                 onToggleQueue: toggleImmersiveQueue
             )
         }
-        .padding(.top, Theme.Spacing.control)
-        .padding(.bottom, Theme.Spacing.small)
+        .padding(.top, Theme.Spacing.component)
+        .padding(.bottom, Theme.Spacing.component)
         .accessibilityIdentifier("immersiveControls")
     }
 
@@ -908,6 +1214,11 @@ struct NowPlayingView: View {
                     key: ImmersiveArtworkFramePreferenceKey.self,
                     value: .bounds
                 ) { [.expanded: $0] }
+                // Round 3: the morph handoff anchor — W-A's overlay
+                // reads this frame. It lives on the placeholder (never
+                // the floating surface), so it publishes in every state,
+                // including while the surface below is clear mid-morph.
+                .anchorPreference(key: PlayerCoverAnchorKey.self, value: .bounds) { $0 }
             MiniLyricsView(onOpen: showImmersiveLyrics)
                 // A cap, not a fixed height: three lyric lines are ~79pt,
                 // and with no lyrics the band collapses to nothing instead
@@ -923,6 +1234,12 @@ struct NowPlayingView: View {
                 Image(platformImage: artworkImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
+                    // The cover crossfades on `displayedArtworkTrackID`,
+                    // which only advances when the new cover has arrived
+                    // (see `applyArtwork`): the old cover holds until
+                    // then instead of flashing the placeholder.
+                    .id(displayedArtworkTrackID)
+                    .transition(.opacity)
             } else {
                 Rectangle()
                     .fill(.white.opacity(0.08))
@@ -945,6 +1262,7 @@ struct NowPlayingView: View {
         // (collapsed) cover never shrinks.
         .scaleEffect(isExpanded && !player.isPlaying ? 0.95 : 1)
         .animation(reduceMotion ? nil : AppAnimation.spring, value: player.isPlaying)
+        .animation(reduceMotion ? nil : AppAnimation.quick, value: displayedArtworkTrackID)
         .modifier(PlayingArtworkBounce(isPlaying: player.isPlaying, enabled: isExpanded))
     }
 
@@ -998,7 +1316,10 @@ struct NowPlayingView: View {
 
     private func minimalCompactLayout(size: CGSize) -> some View {
         let contentWidth = max(size.width - 32, 0)
-        let artworkDimension = min(contentWidth, size.height * 0.52, 378)
+        // Round 2: cap 378 → 398. 390/402 were already width-bound
+        // (358/370, unchanged); 430×932 → 398 (+20, full column);
+        // SE 375×667 stays 320.2 (height-bound, unchanged).
+        let artworkDimension = min(contentWidth, size.height * 0.48, 398)
 
         return VStack(spacing: 0) {
             ZStack(alignment: .top) {
@@ -1013,6 +1334,13 @@ struct NowPlayingView: View {
                     .accessibilityHidden(!showLyricsOnMobile)
             }
             .frame(height: 90)
+            // Round 3: this header is the top of the minimal lyrics page
+            // (the middle list's own dismiss gesture is switched off
+            // while lyrics are up, so it never fights the scroll) —
+            // pulling down here dismisses the player through the same
+            // interactive drag path.
+            .contentShape(Rectangle())
+            .simultaneousGesture(minimalDismissGesture)
 
             ZStack(alignment: .top) {
                 Color.clear
@@ -1030,7 +1358,7 @@ struct NowPlayingView: View {
                     .allowsHitTesting(!showLyricsOnMobile)
 
                 NowPlayingLyricsPager(isShown: showLyricsOnMobile, horizontalInset: 32) {
-                    IOSMinimalLyricsColumn {
+                    IOSMinimalLyricsColumn(recenterNonce: lyricsRecenterNonce) {
                         showLyricsOnMobile = false
                     }
                 }
@@ -1049,12 +1377,12 @@ struct NowPlayingView: View {
         }
         .frame(width: contentWidth)
         .padding(.horizontal, Theme.Spacing.component)
-        .padding(.bottom, 32)
+        .padding(.bottom, Theme.Spacing.component)
         .animation(AppAnimation.quick, value: showLyricsOnMobile)
     }
 
     private var minimalControls: some View {
-        VStack(spacing: Theme.Spacing.control) {
+        VStack(spacing: Theme.Spacing.component) {
             ZStack {
                 MinimalTrackInfoRow(
                     onOpenDestination: onOpenDestination,
@@ -1073,15 +1401,16 @@ struct NowPlayingView: View {
                     .accessibilityHidden(!showLyricsOnMobile)
             }
             .frame(height: 44)
+            // No extra inset: the scrubber and the transport sit on the
+            // same 16pt column line as the cover, like the classic and
+            // immersive modes.
             NowPlayingScrubber()
-                .padding(.horizontal, 2)
-                .padding(.top, 16)
+                .padding(.top, 20)
             MinimalTransportControls(
                 backdrop: colors,
                 showQueue: $showQueueOnMobile,
                 onOpenDestination: onOpenDestination
             )
-                .padding(.horizontal, 2)
         }
         .accessibilityIdentifier("immersiveControls")
     }
@@ -1158,6 +1487,11 @@ struct NowPlayingView: View {
                 Image(platformImage: artworkImage)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
+                    // The cover crossfades on `displayedArtworkTrackID`,
+                    // which only advances when the new cover has arrived
+                    // (see `applyArtwork`): the old cover holds until
+                    // then instead of flashing the placeholder.
+                    .id(displayedArtworkTrackID)
                     .transition(.opacity)
             }
         }
@@ -1165,6 +1499,7 @@ struct NowPlayingView: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .shadow(color: Theme.Shadow.card.color, radius: Theme.Shadow.card.radius, x: Theme.Shadow.card.x, y: Theme.Shadow.card.y)
         .animation(AppAnimation.quick, value: artworkImage != nil)
+        .animation(reduceMotion ? nil : AppAnimation.quick, value: displayedArtworkTrackID)
         .scaleEffect(player.isPlaying ? 1 : 0.95)
         .animation(reduceMotion ? nil : AppAnimation.spring, value: player.isPlaying)
         .modifier(PlayingArtworkBounce(isPlaying: player.isPlaying, enabled: size >= 120))
@@ -1172,32 +1507,55 @@ struct NowPlayingView: View {
 
     /// Title + artist, left-aligned under the cover at the cover's width —
     /// the approved player layout. `width` is the artwork width at the call
-    /// site (400 when there is no artwork on screen).
+    /// site (400 when there is no artwork on screen). On iOS the like button
+    /// and the "..." menu sit at the title row's trailing edge (the approved
+    /// screenshot), so the transport row below keeps shuffle / prev / play /
+    /// next / AirPlay / repeat; macOS keeps the like in the transport row
+    /// (no "..." menu precedent there — EQ lives in Settings).
     private func trackMetaView(width: CGFloat? = nil) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
-            HStack(spacing: Theme.Spacing.small) {
-                Text(player.currentTrack?.name ?? "")
-                    .font(Theme.Typography.detailTitle)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                if player.currentTrack?.fee == 1 {
-                    VIPBadge()
+        HStack(alignment: .top, spacing: Theme.Spacing.control) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.small) {
+                HStack(spacing: Theme.Spacing.small) {
+                    Text(player.currentTrack?.name ?? "")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if player.currentTrack?.fee == 1 {
+                        VIPBadge()
+                    }
+                    NowPlayingQualityBadge()
+                }
+                if let track = player.currentTrack {
+                    NowPlayingTrackDestinationLinks(
+                        track: track,
+                        font: .system(size: 15),
+                        color: .white.opacity(0.8),
+                        onOpenDestination: onOpenDestination
+                    )
                 }
             }
+            // The title block fades as one unit on a track change; the
+            // trailing buttons stay put, so a menu open across the change
+            // is not torn down with them.
+            .id(player.currentTrack?.id)
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : AppAnimation.quick, value: player.currentTrack?.id)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            #if os(iOS)
             if let track = player.currentTrack {
-                NowPlayingTrackDestinationLinks(
-                    track: track,
-                    font: Theme.Typography.caption,
-                    color: .white.opacity(0.8),
-                    onOpenDestination: onOpenDestination
-                )
+                HStack(spacing: Theme.Spacing.tight) {
+                    TrackFavoriteButton(track: track)
+                    TrackMoreMenu(track: track, onOpenSoundEffects: { showSoundEffects = true })
+                }
             }
+            #endif
         }
         .frame(width: width ?? 400, alignment: .leading)
     }
 
     private func leftColumn(artworkSize: CGFloat) -> some View {
-        VStack(spacing: Theme.Spacing.control) {
+        VStack(spacing: Theme.Spacing.component) {
             Spacer()
 
             if settings.nowPlayingMode == .vinyl {
@@ -1221,7 +1579,7 @@ struct NowPlayingView: View {
             }
             trackMetaView(width: artworkSize)
 
-            VStack(spacing: Theme.Spacing.control) {
+            VStack(spacing: Theme.Spacing.component) {
                 NowPlayingScrubber()
                     .frame(maxWidth: 400)
                 controls()
@@ -1234,20 +1592,24 @@ struct NowPlayingView: View {
 
     private func controls() -> some View {
         // Equal-width slots so the row always fits the screen: fixed-size
-        // buttons in a plain HStack summed wider than a phone (≈430pt with the
-        // like button), overflowing the layout and shoving the overlays and
-        // metadata off the right edge. `maxWidth: .infinity` per control makes
-        // the row scale to any width instead.
+        // buttons in a plain HStack summed wider than a phone (≈430pt with
+        // the like button on macOS), overflowing the layout and shoving the
+        // overlays and metadata off the right edge. `maxWidth: .infinity`
+        // per control makes the row scale to any width instead.
         HStack(spacing: 0) {
+            #if os(macOS)
             // The like slot stays even when the track is briefly unavailable:
             // adding or removing it re-divides the equal-width row, which made
             // every other control jump sideways during a track change.
+            // macOS-only: on iOS the like lives in the title row
+            // (trackMetaView), so the transport keeps shuffle / prev / play /
+            // next / AirPlay / repeat.
             Group {
                 if let track = player.currentTrack {
                     let liked = account.isLiked(track.id)
                     circleButton(
                         icon: liked ? "heart.fill" : "heart",
-                        size: 18, tint: liked ? Theme.accent : nil
+                        size: 22, tint: liked ? Theme.accent : nil, press: .standard
                     ) {
                         Task { await account.toggleLike(trackID: track.id) }
                     }
@@ -1257,9 +1619,10 @@ struct NowPlayingView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            #endif
 
             if player.isFMMode {
-                circleButton(icon: "trash", size: 14) {
+                circleButton(icon: "trash", size: 18, diameter: 48, press: .standard) {
                     player.fmTrash()
                 }
                 .accessibilityLabel("不喜欢")
@@ -1271,8 +1634,8 @@ struct NowPlayingView: View {
                 // behaviour there — as it does on iOS, which has no AutoMix at
                 // all. Only the three values below differ per platform.
                 circleButton(
-                    icon: queueOrderIcon, size: 14,
-                    tint: queueOrderIsActive ? Theme.accent : nil,
+                    icon: queueOrderIcon, size: 18, diameter: 48,
+                    tint: queueOrderIsActive ? Theme.accent : nil, press: .standard,
                     action: cycleQueueOrder
                 )
                 #if os(macOS)
@@ -1282,7 +1645,7 @@ struct NowPlayingView: View {
                 .accessibilityAddTraits(player.shuffleEnabled ? .isSelected : [])
                 #endif
                 .frame(maxWidth: .infinity)
-                circleButton(icon: "backward.fill", size: 25, diameter: 58) {
+                circleButton(icon: "backward.fill", size: 30, diameter: 72, press: .skip) {
                     player.previous()
                 }
                 .accessibilityLabel("上一首")
@@ -1292,13 +1655,13 @@ struct NowPlayingView: View {
             playPauseButton()
                 .frame(maxWidth: .infinity)
 
-            circleButton(icon: "forward.fill", size: 25, diameter: 58) {
+            circleButton(icon: "forward.fill", size: 30, diameter: 72, press: .skip) {
                 player.next()
             }
             .accessibilityLabel("下一首")
             .frame(maxWidth: .infinity)
 
-            RoutePickerButton(diameter: 40, glyphSize: 16)
+            RoutePickerButton(diameter: 48, glyphSize: 20)
                 .frame(maxWidth: .infinity)
 
             if player.isFMMode {
@@ -1310,8 +1673,8 @@ struct NowPlayingView: View {
             } else {
                 circleButton(
                     icon: player.repeatMode == .one ? "repeat.1" : "repeat",
-                    size: 14,
-                    tint: player.repeatMode != .off ? Theme.accent : nil
+                    size: 18, diameter: 48,
+                    tint: player.repeatMode != .off ? Theme.accent : nil, press: .standard
                 ) {
                     player.cycleRepeatMode()
                 }
@@ -1324,18 +1687,20 @@ struct NowPlayingView: View {
     }
 
     /// The one transport's play/pause: a bare white triangle, no circle,
-    /// matching `CompactTransportControls` (36pt glyph, 64pt target).
-    private func playPauseButton(diameter: CGFloat = 64, glyphSize: CGFloat = 36) -> some View {
+    /// matching `CompactTransportControls` (44pt glyph, 80pt target).
+    /// Round 3: the glyph morphs play↔pause on iOS 17+ (opacity
+    /// crossfade below), and the press is the transport style.
+    private func playPauseButton(diameter: CGFloat = 80, glyphSize: CGFloat = 44) -> some View {
         Button {
             player.togglePlayPause()
         } label: {
             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: glyphSize, weight: .bold))
                 .foregroundStyle(.white)
-                .contentTransition(.opacity)
+                .modifier(PlayPauseSymbolEffect())
                 .frame(width: diameter, height: diameter)
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(TransportPressButtonStyle())
         .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
     }
 
@@ -1377,15 +1742,21 @@ struct NowPlayingView: View {
         #endif
     }
 
+    /// Round 3: `press` picks the transport press treatment. It
+    /// defaults to `.legacy` (the old `.pressable`, untouched) so the
+    /// landscape utility row and every other caller keep their exact
+    /// behaviour; the classic transport row below passes `.standard`
+    /// for its slots and `.skip` for prev/next.
     private func circleButton(icon: String, size: CGFloat, diameter: CGFloat = 44,
-                              tint: Color? = nil, action: @escaping () -> Void) -> some View {
+                              tint: Color? = nil, press: TransportPress = .legacy,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: size, weight: .medium))
                 .foregroundStyle(tint ?? .white.opacity(0.8))
                 .frame(width: diameter, height: diameter)
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(TransportPressButtonStyle(variant: press))
     }
 
     // MARK: - Lyrics column
@@ -1450,14 +1821,16 @@ struct NowPlayingView: View {
                 GeometryReader { geo in
                     ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: karaoke ? .center : .leading,
-                                   spacing: karaoke ? 20 : 26) {
+                                   spacing: karaoke ? 26 : 32) {
                             Color.clear.frame(height: geo.size.height / 2)
                             ForEach(lyrics.lines) { line in
                                 Group {
                                     if karaoke {
-                                        landscapeKaraokeLine(line, isActive: line.id == activeIndex)
+                                        landscapeKaraokeLine(line, isActive: line.id == activeIndex,
+                                                             distance: activeIndex.map { line.id - $0 })
                                     } else {
-                                        bigLyricLine(line, isActive: line.id == activeIndex)
+                                        bigLyricLine(line, isActive: line.id == activeIndex,
+                                                     distance: activeIndex.map { line.id - $0 })
                                     }
                                 }
                                 .id(line.id)
@@ -1466,25 +1839,26 @@ struct NowPlayingView: View {
                         }
                         .padding(.horizontal, horizontalPadding)
                     }
+                    // Round 3: the fade is 28pt at the top / 56pt at the
+                    // bottom, computed from the viewport height — the old
+                    // 12%/15% mask drifted with the screen (~60/75pt on a
+                    // tall phone).
+                    .mask(lyricFadeMask(height: geo.size.height))
                 }
                 // Inside the per-track identity so a mid-flick track change
                 // tears the tracking down with the list and clears the flag.
-                .lyricsScrollTracking(isUserScrolling: $isUserScrolling)
+                // Round 3: the 3s hold hands back here — when it runs out
+                // the list springs back to the sung line, like the
+                // immersive/minimal columns (the timer itself lives in
+                // `LyricsScrollTracking`, untouched).
+                .lyricsScrollTracking(isUserScrolling: $isUserScrolling) {
+                    guard let activeIndex else { return }
+                    scrollLyricsTo(proxy, activeIndex, reduceMotion: reduceMotion)
+                }
                 // A new track gets a fresh list: reusing the old scroll view
                 // crossfaded the outgoing and incoming lines on top of each
                 // other for one frame while `lyrics` reloaded.
                 .id(player.currentTrack?.id)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black, location: 0.12),
-                            .init(color: .black, location: 0.85),
-                            .init(color: .clear, location: 1),
-                        ],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
                 .onChange(of: lyricsCursor.activeIndex) { index in
                     guard index != activeIndex else { return }
                     activeIndex = index
@@ -1500,9 +1874,7 @@ struct NowPlayingView: View {
                     if jump {
                         proxy.scrollTo(index, anchor: .center)
                     } else {
-                        withAnimation(AppAnimation.spring) {
-                            proxy.scrollTo(index, anchor: .center)
-                        }
+                        scrollLyricsTo(proxy, index, reduceMotion: reduceMotion)
                     }
                 }
                 .onAppear {
@@ -1511,10 +1883,20 @@ struct NowPlayingView: View {
                     // song already is instead of waiting for the next line.
                     adoptCursor(proxy: proxy)
                 }
+                #if os(iOS)
+                .onChange(of: lyricsRecenterNonce) { nonce in
+                    // The regular right column (macOS, iPad) shares this
+                    // list and has no lyrics page to open, so this
+                    // trigger is iOS-only.
+                    guard nonce != 0 else { return }
+                    recenterToCursor(proxy: proxy)
+                }
+                #endif
                 .onChange(of: player.currentTrack?.id) { _ in
                     activeIndex = nil
                     followedIndex = nil
                     isUserScrolling = false
+                    lyricsRecenterTask?.cancel()
                 }
             }
         } else if player.lyrics?.isInstrumental == true {
@@ -1529,9 +1911,9 @@ struct NowPlayingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if player.lyrics == nil {
             VStack(alignment: .leading, spacing: Theme.Spacing.control) {
-                SkeletonView().frame(height: 26)
-                SkeletonView().frame(width: 260, height: 26)
-                SkeletonView().frame(width: 180, height: 26)
+                SkeletonView().frame(height: 30)
+                SkeletonView().frame(width: 260, height: 30)
+                SkeletonView().frame(width: 180, height: 30)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.horizontal, horizontalPadding)
@@ -1541,79 +1923,374 @@ struct NowPlayingView: View {
         }
     }
 
-    private func bigLyricLine(_ line: LyricLine, isActive: Bool) -> some View {
-        Button {
+    private func bigLyricLine(_ line: LyricLine, isActive: Bool, distance: Int?) -> some View {
+        DistanceLyricRow(
+            line: line, isActive: isActive, distance: distance, isBrowsing: isUserScrolling,
+            mainActiveSize: 28, mainInactiveSize: 22,
+            mainActiveWeight: .semibold, mainInactiveWeight: .regular,
+            subActiveSize: 17, subInactiveSize: 15,
+            translationActiveSize: 17, translationInactiveSize: 15,
+            rowSpacing: Theme.Spacing.tight, centered: false
+        ) {
             player.seek(to: line.time)
-        } label: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
-                if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
-                    Text(romaji)
-                        .font(.system(size: isActive ? 15 : 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.45))
-                }
-                LyricMainText(
-                    line: line, isActive: isActive,
-                    size: isActive ? 26 : 20, weight: isActive ? .bold : .semibold,
-                    verbatim: settings.verbatimLyrics
-                )
-                if settings.showLyricsTranslation, let translation = line.translation {
-                    Text(translation)
-                        .font(.system(size: isActive ? 16 : 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.45))
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .blur(radius: isActive || isUserScrolling ? 0 : 0.4)
-            .scaleEffect(isActive ? 1.02 : 1, anchor: .leading)
         }
-        .buttonStyle(.plain)
-        .animation(AppAnimation.spring, value: isActive)
-        .animation(AppAnimation.quick, value: isUserScrolling)
+        .equatable()
     }
 
     /// Centre-aligned karaoke line for the landscape page. The active line is
     /// large and carries the verbatim wipe like a KTV subtitle; the neighbours
     /// stay smaller and dimmer so the eye follows the sung line.
-    private func landscapeKaraokeLine(_ line: LyricLine, isActive: Bool) -> some View {
-        // A karaoke row redraws every frame while it is sung, and its glyphs
-        // carry their own glow; blurring the whole row for a shadow on each
-        // of those frames drops frames. Rows that never wipe keep theirs.
-        let isKaraoke = isActive && settings.verbatimLyrics && !(line.words?.isEmpty ?? true)
-        return Button {
+    /// The sung line never blurs, so the verbatim wipe stays cheap: only
+    /// the resting rows carry the distance blur.
+    private func landscapeKaraokeLine(_ line: LyricLine, isActive: Bool, distance: Int?) -> some View {
+        DistanceLyricRow(
+            line: line, isActive: isActive, distance: distance, isBrowsing: isUserScrolling,
+            // All-pages font pass: the active line follows the settled
+            // lyric main size, 28 semibold (inactive 22 regular).
+            mainActiveSize: 28, mainInactiveSize: 22,
+            mainActiveWeight: .semibold, mainInactiveWeight: .regular,
+            subActiveSize: 17, subInactiveSize: 15,
+            translationActiveSize: 17, translationInactiveSize: 15,
+            rowSpacing: Theme.Spacing.small, centered: true
+        ) {
             player.seek(to: line.time)
-        } label: {
-            VStack(spacing: Theme.Spacing.small) {
+        }
+        .equatable()
+    }
+}
+
+// MARK: - Distance-graded lyric rows
+
+/// Blur gate for the lyric lists: every blurred row is its own offscreen
+/// pass, and re-rendering them each frame through a transition stutters the
+/// motion even with an idle main thread. Rows render sharp while the player
+/// is zooming in or out, while the full-screen lyrics page is staging in or
+/// out, or while the window is hidden; the blur eases back once the motion
+/// settles (~0.7s, the zoom presentation's length).
+@MainActor
+final class LyricBlurGate: ObservableObject {
+    static let shared = LyricBlurGate()
+    @Published private(set) var suppressed = false
+
+    private var transitioning = false
+    private var windowActive = true
+    private var settle: Task<Void, Never>?
+
+    /// Call when a transition starts: player open/close, full-screen
+    /// lyrics in/out. Blur stays off until the motion settles.
+    func beginTransition() {
+        transitioning = true
+        refresh()
+        settle?.cancel()
+        settle = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.transitioning = false
+            self.refresh()
+        }
+    }
+
+    /// Call when the window's visibility changes.
+    func setWindowActive(_ active: Bool) {
+        windowActive = active
+        refresh()
+    }
+
+    private func refresh() {
+        let next = transitioning || !windowActive
+        if next != suppressed { suppressed = next }
+    }
+}
+
+/// The distance-graded lyric treatment, shared by every lyrics list: blur
+/// and opacity are graded by the row's distance from the sung line, so far
+/// lines dissolve instead of cutting off. Pure functions, so the desktop
+/// panel can use the same curve with its own colours.
+enum LyricRowTreatment {
+    /// Blur reaches its limit three rows from the active line; opacity
+    /// reaches its limit six rows out.
+    static let maxDistance = 6
+
+    static func clampedDistance(_ distance: Int?) -> Int? {
+        distance.map { min(max($0, -maxDistance), maxDistance) }
+    }
+
+    /// `min(2.4, min(|distance|, 3) * 0.8)`: the sung line is sharp, three
+    /// rows out the blur caps at 2.4 (round 3: down from 3.5). Zero while
+    /// browsing, under Reduce Motion or increased contrast, while the gate
+    /// is suppressing, or while no line is active (e.g. across a track
+    /// change). The opacity curve below is unchanged.
+    static func blur(
+        distance: Int?, isBrowsing: Bool, reduceMotion: Bool,
+        increasedContrast: Bool, gateSuppressed: Bool
+    ) -> CGFloat {
+        guard let distance, distance != 0, !isBrowsing, !reduceMotion,
+              !increasedContrast, !gateSuppressed else { return 0 }
+        return min(2.4, CGFloat(min(abs(distance), 3)) * 0.8)
+    }
+
+    /// The sung line is 1; already-sung lines sit at 0.30; upcoming lines
+    /// fade from 0.58 by 0.055 a row, floored at 0.30; browsing (or
+    /// increased contrast) holds every line at 0.72. No active line yet —
+    /// e.g. across a track change — reads as browsing.
+    static func opacity(
+        distance: Int?, isActive: Bool, isBrowsing: Bool, increasedContrast: Bool
+    ) -> Double {
+        if isActive { return 1 }
+        if isBrowsing || increasedContrast { return 0.72 }
+        guard let distance else { return 0.72 }
+        return distance < 0 ? 0.30 : max(0.30, 0.58 - Double(abs(distance)) * 0.055)
+    }
+
+    /// Non-active rows rest at 0.98; the sung line (and every row while
+    /// browsing) stays full size.
+    static func scale(isActive: Bool, isBrowsing: Bool) -> CGFloat {
+        (isActive || isBrowsing) ? 1 : 0.98
+    }
+}
+
+/// One lyric row for every player lyrics list, with the distance-graded
+/// treatment above. Equatable, so a line change re-renders only the rows
+/// whose own visual inputs changed — never the whole column. The seek
+/// closure is deliberately left out of the equality check.
+private struct DistanceLyricRow: View, Equatable {
+    let line: LyricLine
+    let isActive: Bool
+    /// Signed rows from the active line (negative = already sung); nil
+    /// while no line is active, e.g. across a track change.
+    let distance: Int?
+    let isBrowsing: Bool
+    let mainActiveSize: CGFloat
+    let mainInactiveSize: CGFloat
+    let mainActiveWeight: Font.Weight
+    let mainInactiveWeight: Font.Weight
+    let subActiveSize: CGFloat
+    let subInactiveSize: CGFloat
+    let translationActiveSize: CGFloat
+    let translationInactiveSize: CGFloat
+    let rowSpacing: CGFloat
+    let centered: Bool
+    /// Inner padding of the row itself (the minimal mode's 12pt/4pt).
+    var horizontalPadding: CGFloat = 0
+    var verticalPadding: CGFloat = 0
+    let seek: () -> Void
+
+    @EnvironmentObject private var settings: SettingsManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ObservedObject private var blurGate = LyricBlurGate.shared
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.line == rhs.line && lhs.isActive == rhs.isActive
+            && lhs.visualDistance == rhs.visualDistance && lhs.isBrowsing == rhs.isBrowsing
+            && lhs.mainActiveSize == rhs.mainActiveSize && lhs.mainInactiveSize == rhs.mainInactiveSize
+            && lhs.mainActiveWeight == rhs.mainActiveWeight && lhs.mainInactiveWeight == rhs.mainInactiveWeight
+            && lhs.subActiveSize == rhs.subActiveSize && lhs.subInactiveSize == rhs.subInactiveSize
+            && lhs.translationActiveSize == rhs.translationActiveSize
+            && lhs.translationInactiveSize == rhs.translationInactiveSize
+            && lhs.rowSpacing == rhs.rowSpacing && lhs.centered == rhs.centered
+            && lhs.horizontalPadding == rhs.horizontalPadding
+            && lhs.verticalPadding == rhs.verticalPadding
+    }
+
+    private nonisolated var visualDistance: Int? {
+        LyricRowTreatment.clampedDistance(distance)
+    }
+
+    private var rowBlur: CGFloat {
+        LyricRowTreatment.blur(
+            distance: visualDistance, isBrowsing: isBrowsing, reduceMotion: reduceMotion,
+            increasedContrast: contrast == .increased, gateSuppressed: blurGate.suppressed
+        )
+    }
+
+    private var rowOpacity: Double {
+        LyricRowTreatment.opacity(
+            distance: visualDistance, isActive: isActive, isBrowsing: isBrowsing,
+            increasedContrast: contrast == .increased
+        )
+    }
+
+    /// The opacity spring. The interpolating spring needs iOS 17 / macOS 14;
+    /// older systems fall back to the app spring.
+    private var opacitySpring: Animation {
+        if #available(iOS 17, macOS 14, *) {
+            return .interpolatingSpring(mass: 1, stiffness: 100, damping: 18)
+        }
+        return AppAnimation.spring
+    }
+
+    var body: some View {
+        Button(action: seek) {
+            VStack(alignment: centered ? .center : .leading, spacing: rowSpacing) {
                 if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
                     Text(romaji)
-                        .font(.system(size: isActive ? 15 : 13, weight: .medium))
+                        .font(.system(size: isActive ? subActiveSize : subInactiveSize, weight: .medium))
                         .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.45))
                 }
                 LyricMainText(
                     line: line, isActive: isActive,
-                    size: isActive ? 32 : 20,
-                    weight: isActive ? .bold : .medium,
+                    size: isActive ? mainActiveSize : mainInactiveSize,
+                    weight: isActive ? mainActiveWeight : mainInactiveWeight,
                     verbatim: settings.verbatimLyrics,
-                    alignment: .center
+                    // The row opacity below is the only dimming: the main
+                    // text renders at full strength and the curve dims it.
+                    inactiveOpacity: 1,
+                    alignment: centered ? .center : .left
                 )
                 if settings.showLyricsTranslation, let translation = line.translation {
                     Text(translation)
-                        .font(.system(size: isActive ? 16 : 14, weight: .medium))
+                        .font(.system(size: isActive ? translationActiveSize : translationInactiveSize, weight: .medium))
                         .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.45))
                 }
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .multilineTextAlignment(centered ? .center : .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
+            .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
             .contentShape(Rectangle())
-            .opacity(isActive ? 1 : 0.45)
-            .scaleEffect(isActive ? 1 : 0.95)
-            .blur(radius: isActive || isUserScrolling ? 0 : 0.4)
-            .shadow(color: Theme.Shadow.card.color, radius: isKaraoke ? 0 : (isActive ? Theme.Shadow.card.radius : 0), x: Theme.Shadow.card.x, y: isKaraoke ? 0 : (isActive ? Theme.Shadow.card.y : 0))
+            .opacity(rowOpacity)
+            .scaleEffect(LyricRowTreatment.scale(isActive: isActive, isBrowsing: isBrowsing),
+                         anchor: centered ? .center : .leading)
+            // A transparent shadow still costs an offscreen pass per visible
+            // row, so the glow is only on the sung line.
+            .shadow(color: .white.opacity(isActive ? 0.14 : 0), radius: isActive ? 12 : 0)
+            .animation(reduceMotion ? nil : opacitySpring, value: rowOpacity)
+            .blur(radius: rowBlur)
+            // Drop blur instantly when a transition starts; ease it back
+            // afterwards.
+            .animation(reduceMotion || blurGate.suppressed ? nil : .timingCurve(0.33, 0, 0.2, 0.1, duration: 0.12), value: rowBlur)
         }
         .buttonStyle(.plain)
-        .animation(AppAnimation.spring, value: isActive)
-        .animation(AppAnimation.quick, value: isUserScrolling)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: isBrowsing)
+    }
+}
+
+// MARK: - Shared title-row pieces
+
+/// The served-quality badge for the full player: the tier the probe actually
+/// measured on the served stream, never the tier that was asked for. Same
+/// mapping as the mini player's bar (`AudioQuality(rawValue:)?.badge`):
+/// 标准 / 较高 / 极高 / 无损 / 高解析. An unblock stream with no measured tier
+/// shows "音源"; anything else shows nothing. A low tier is never labelled
+/// Master — there is no Master tier to label it with: `AudioQuality` tops
+/// out at `hires`, and an unknown level string simply shows nothing (or
+/// "音源" for an unblock stream).
+private struct NowPlayingQualityBadge: View {
+    @EnvironmentObject private var player: PlayerService
+
+    var body: some View {
+        if let level = player.servedQuality, let quality = AudioQuality(rawValue: level) {
+            QualityTag(text: quality.badge)
+        } else if player.unblockSource != nil {
+            QualityTag(text: String(localized: "音源"))
+        }
+    }
+}
+
+/// The title row's heart, shared by the immersive header and the
+/// classic/regular title row so the two never drift apart: 20pt medium
+/// glyph, accent when liked, 44pt target.
+private struct TrackFavoriteButton: View {
+    let track: Track
+
+    @EnvironmentObject private var account: AccountStore
+
+    var body: some View {
+        let liked = account.isLiked(track.id)
+        return Button {
+            Task { await account.toggleLike(trackID: track.id) }
+        } label: {
+            Image(systemName: liked ? "heart.fill" : "heart")
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(liked ? Theme.accent : .white.opacity(0.88))
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(liked ? "取消收藏" : "收藏")
+        .accessibilityIdentifier("immersiveFavoriteButton")
+    }
+}
+
+/// The "..." menu shared by the immersive header and the classic/regular
+/// title row: downloads, blacklist, comments, play-next, add-to-playlist,
+/// sleep timer, sound effects, copy link. One menu, one behaviour — the
+/// entries are exactly the ones the header had.
+private struct TrackMoreMenu: View {
+    let track: Track
+    let onOpenSoundEffects: () -> Void
+
+    @EnvironmentObject private var player: PlayerService
+    @State private var showAddToPlaylist = false
+    @State private var commentsTrack: Track?
+
+    var body: some View {
+        Menu {
+            TrackDownloadActions(track: track, showsIcons: true)
+            TrackBlacklistMenu(track: track, showsIcons: true)
+            SongCommentsMenuButton(track: track, showsIcons: true) {
+                commentsTrack = track
+            }
+            Divider()
+            Button {
+                player.addToPlayNext(track)
+            } label: {
+                Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+
+            Button {
+                showAddToPlaylist = true
+            } label: {
+                Label("加入歌单…", systemImage: "music.note.list")
+            }
+
+            Divider()
+
+            #if os(iOS)
+            SleepTimerMenu(player: player)
+
+            Divider()
+            #endif
+
+            Button {
+                onOpenSoundEffects()
+            } label: {
+                Label("音效", systemImage: "waveform")
+            }
+
+            Divider()
+
+            // The copied link is a NetEase song page: platform
+            // tracks carry stable negative ids, for which that
+            // URL is a dead link, so the entry only appears for
+            // NetEase ids.
+            if track.id > 0 {
+                Button {
+                    Platform.copyToPasteboard(
+                        string: Upstream.songPageURL(id: track.id)?.absoluteString ?? ""
+                    )
+                    ToastCenter.shared.show(String(localized: "链接已复制"))
+                } label: {
+                    Label("复制链接", systemImage: "link")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.white.opacity(0.88))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("更多操作")
+        .accessibilityIdentifier("immersiveMoreMenu")
+        .sheet(isPresented: $showAddToPlaylist) {
+            AddToPlaylistSheet(track: track)
+        }
+        .sheet(item: $commentsTrack) { track in
+            SongCommentsView(track: track)
+        }
     }
 }
 
@@ -1645,10 +2322,12 @@ struct LyricMainText: View {
 
     var body: some View {
         if isActive, verbatim, let words = line.words, !words.isEmpty {
-            // The wipe runs on a display link inside the host on both
-            // platforms: a per-frame SwiftUI value here re-measured the
-            // page's whole layout while a verbatim line was up
-            // (see KaraokeLyricLine).
+            // The sung line wipes on the native host (display link,
+            // per-word): the SwiftUI TextRenderer karaoke was cut —
+            // its API surface (TextProxy, customAttribute,
+            // flattenedRuns) kept failing the build against the real
+            // SDK, three rounds running. The wipe still runs; it just
+            // lights word by word instead of character by character.
             KaraokeLyricLine(
                 line: line,
                 words: words,
@@ -1676,8 +2355,9 @@ struct LyricMainText: View {
     /// the current one fades in, unsung stay dim. A word's time is shared by
     /// its letters; punctuation and spaces take none and light up with the
     /// character before them (or the first one, when they open the line).
-    static func alphas(for line: LyricLine, words: [LyricWord], at time: TimeInterval) -> [Double] {
-        let unsung = 0.28
+    /// `unsung` is the dim floor: 0.28 for the native host, 0.34 for the
+    /// SwiftUI renderer (round 3).
+    static func alphas(for line: LyricLine, words: [LyricWord], at time: TimeInterval, unsung: Double = 0.28) -> [Double] {
         var out: [Double] = []
         for word in words {
             let chars = Array(word.text)
@@ -1710,11 +2390,20 @@ private struct IOSImmersiveLyricsColumn: View {
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var lyricsCursor = PlayerService.shared.lyricsCursor
     @EnvironmentObject private var settings: SettingsManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Full-screen lyrics openings, counted by the parent. The column is
+    /// pre-mounted behind the artwork, so its `onAppear` runs at
+    /// player-open, not lyrics-open; this is the re-centre signal.
+    let recenterNonce: Int
 
     @State private var activeIndex: Int?
     /// The line the list has already scrolled to; see `NowPlayingView`.
     @State private var followedIndex: Int?
     @State private var isUserScrolling = false
+    /// The delayed second re-centre attempt after a lyrics opening;
+    /// cancelled when a newer opening (or a track change) supersedes it.
+    @State private var recenterTask: Task<Void, Never>?
 
     var body: some View {
         Group {
@@ -1724,21 +2413,27 @@ private struct IOSImmersiveLyricsColumn: View {
                     // viewport above and below the lines.
                     GeometryReader { geo in
                         ScrollView(showsIndicators: false) {
-                            LazyVStack(alignment: .leading, spacing: 26) {
+                            LazyVStack(alignment: .leading, spacing: 32) {
                                 Color.clear.frame(height: geo.size.height / 2)
                                 ForEach(lyrics.lines) { line in
                                     lyricLine(
                                         line,
-                                        isActive: line.id == activeIndex
+                                        isActive: line.id == activeIndex,
+                                        distance: activeIndex.map { line.id - $0 }
                                     )
                                     .id(line.id)
                                 }
                                 Color.clear.frame(height: geo.size.height / 2)
                             }
-                            .padding(.horizontal, Theme.Spacing.tight)
+                            // 24pt, like the classic list: with the pager's
+                            // 32pt inset the lyric text lands on the same
+                            // 56pt line in every compact mode.
+                            .padding(.horizontal, Theme.Spacing.group)
                         }
+                        // Round 3: 28pt top / 56pt bottom fade, computed
+                        // from the viewport height (was a 12%/15% mask).
+                        .mask(lyricFadeMask(height: geo.size.height))
                     }
-                    .mask(edgeMask)
                     .accessibilityIdentifier("syncedLyricsScroll")
                     .onChange(of: lyricsCursor.activeIndex) { index in
                         guard index != activeIndex else { return }
@@ -1755,23 +2450,24 @@ private struct IOSImmersiveLyricsColumn: View {
                         if jump {
                             proxy.scrollTo(index, anchor: .center)
                         } else {
-                            withAnimation(AppAnimation.spring) {
-                                proxy.scrollTo(index, anchor: .center)
-                            }
+                            scrollLyricsTo(proxy, index, reduceMotion: reduceMotion)
                         }
                     }
                     .onAppear {
                         adoptCursor(proxy: proxy)
                     }
+                    .onChange(of: recenterNonce) { nonce in
+                        guard nonce != 0 else { return }
+                        recenterToCursor(proxy: proxy)
+                    }
                     .onChange(of: player.currentTrack?.id) { _ in
                         activeIndex = nil
                         followedIndex = nil
+                        recenterTask?.cancel()
                     }
                     .lyricsScrollTracking(isUserScrolling: $isUserScrolling) {
                         guard let activeIndex else { return }
-                        withAnimation(AppAnimation.spring) {
-                            proxy.scrollTo(activeIndex, anchor: .center)
-                        }
+                        scrollLyricsTo(proxy, activeIndex, reduceMotion: reduceMotion)
                     }
                 }
             } else if player.lyrics?.isInstrumental == true {
@@ -1786,12 +2482,12 @@ private struct IOSImmersiveLyricsColumn: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if player.lyrics == nil {
                 VStack(alignment: .leading, spacing: Theme.Spacing.control) {
-                    SkeletonView().frame(height: 26)
-                    SkeletonView().frame(width: 260, height: 26)
-                    SkeletonView().frame(width: 180, height: 26)
+                    SkeletonView().frame(height: 30)
+                    SkeletonView().frame(width: 260, height: 30)
+                    SkeletonView().frame(width: 180, height: 30)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .padding(.horizontal, Theme.Spacing.tight)
+                .padding(.horizontal, Theme.Spacing.group)
             } else {
                 // No lyrics matched this song: show nothing.
                 EmptyView()
@@ -1810,60 +2506,160 @@ private struct IOSImmersiveLyricsColumn: View {
         followedIndex = index
         guard let index else { return }
         DispatchQueue.main.async {
-            withAnimation(AppAnimation.spring) {
-                proxy.scrollTo(index, anchor: .center)
-            }
+            scrollLyricsTo(proxy, index, reduceMotion: reduceMotion)
         }
     }
 
-    private var edgeMask: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .clear, location: 0),
-                .init(color: .black, location: 0.12),
-                .init(color: .black, location: 0.85),
-                .init(color: .clear, location: 1),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+    /// Re-centre on the sung line when the full-screen lyrics page opens.
+    /// The first attempt runs at once (the list is already laid out — it
+    /// was pre-mounted behind the artwork); the second lands ~0.5 s
+    /// later, after the staged open motion settles, in case the first
+    /// fired before layout settled. Both stand down while the user is
+    /// scrolling by hand, so the 3 s hold keeps working untouched.
+    private func recenterToCursor(proxy: ScrollViewProxy) {
+        guard !isUserScrolling else { return }
+        adoptCursor(proxy: proxy)
+        recenterTask?.cancel()
+        recenterTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            guard !isUserScrolling else { return }
+            adoptCursor(proxy: proxy)
+        }
     }
 
-    private func lyricLine(_ line: LyricLine, isActive: Bool) -> some View {
-        Button {
+    private func lyricLine(_ line: LyricLine, isActive: Bool, distance: Int?) -> some View {
+        DistanceLyricRow(
+            line: line, isActive: isActive, distance: distance, isBrowsing: isUserScrolling,
+            mainActiveSize: 28, mainInactiveSize: 22,
+            mainActiveWeight: .semibold, mainInactiveWeight: .regular,
+            subActiveSize: 17, subInactiveSize: 15,
+            translationActiveSize: 17, translationInactiveSize: 15,
+            rowSpacing: Theme.Spacing.tight, centered: false
+        ) {
             player.seek(to: line.time)
-        } label: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
-                if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
-                    Text(romaji)
-                        .font(.system(size: isActive ? 15 : 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.45))
-                }
+        }
+        .equatable()
+    }
+}
 
-                LyricMainText(
-                    line: line,
-                    isActive: isActive,
-                    size: isActive ? 26 : 20,
-                    weight: isActive ? .bold : .semibold,
-                    verbatim: settings.verbatimLyrics
-                )
+// MARK: - Round 3 helpers (transport press, follow-scroll, lyric fade)
 
-                if settings.showLyricsTranslation, let translation = line.translation {
-                    Text(translation)
-                        .font(.system(size: isActive ? 16 : 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.45))
+/// Which press treatment a transport-row button gets. `.legacy`
+/// reproduces the old `.pressable` exactly (scale 0.90 / opacity 0.70,
+/// quick) for the buttons this leg does not own; `.standard` /
+/// `.skip` are the round-3 transport values.
+private enum TransportPress {
+    case legacy
+    case standard
+    case skip
+}
+
+/// Round-3 press feedback for the three transport rows (classic,
+/// compact, minimal): press shrinks to 0.92 and fades to 0.62; the
+/// press-in spring answers in 0.23s, the release spring in 0.22s with
+/// a bouncy damping so the button springs back on tap. Prev/next
+/// (`.skip`) shrink further to 0.84 and bloom a white ring around the
+/// glyph while pressed.
+private struct TransportPressButtonStyle: ButtonStyle {
+    var variant: TransportPress = .standard
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isPressed = configuration.isPressed
+        let scale: CGFloat = {
+            switch variant {
+            case .legacy: return isPressed ? 0.90 : 1
+            case .standard: return isPressed ? 0.92 : 1
+            case .skip: return isPressed ? 0.84 : 1
+            }
+        }()
+        let opacity: Double = {
+            switch variant {
+            case .legacy: return isPressed ? 0.7 : 1
+            case .standard, .skip: return isPressed ? 0.62 : 1
+            }
+        }()
+        configuration.label
+            .scaleEffect(scale)
+            .opacity(opacity)
+            .overlay {
+                if variant == .skip {
+                    Circle()
+                        .stroke(.white.opacity(isPressed ? 0.55 : 0), lineWidth: 1.5)
+                        .frame(width: 56, height: 56)
+                        .scaleEffect(isPressed ? 1.18 : 0.9)
                 }
             }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .blur(radius: isActive || isUserScrolling ? 0 : 0.4)
-            .scaleEffect(isActive ? 1.02 : 1.0, anchor: .leading)
-        }
-        .buttonStyle(.plain)
-        .animation(AppAnimation.spring, value: isActive)
-        .animation(AppAnimation.quick, value: isUserScrolling)
+            .animation(pressAnimation(isPressed: isPressed), value: isPressed)
     }
+
+    private func pressAnimation(isPressed: Bool) -> Animation {
+        if variant == .legacy { return AppAnimation.quick }
+        if isPressed {
+            return .spring(response: 0.23, dampingFraction: 1)
+        }
+        return .spring(response: 0.22, dampingFraction: 0.55)
+    }
+}
+
+/// Play/pause morph: on iOS 17+ the glyph deforms from play to pause
+/// (and back) instead of crossfading; below iOS 17 / macOS 14 the
+/// existing opacity crossfade stays. `symbolEffect` has no earlier
+/// deployment, so the gate is load-bearing — do not drop it.
+private struct PlayPauseSymbolEffect: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17, macOS 14, *) {
+            content.contentTransition(.symbolEffect(.replace))
+        } else {
+            content.contentTransition(.opacity)
+        }
+    }
+}
+
+/// End-of-track haptic for the scrubber: one light impact when a drag
+/// reaches either end. `sensoryFeedback` is iOS 17+ / macOS 14+; older
+/// systems keep the overshoot spring-back with no haptic.
+private struct ScrubEndFeedback: ViewModifier {
+    let trigger: Int
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17, macOS 14, *) {
+            content.sensoryFeedback(.impact(weight: .light), trigger: trigger)
+        } else {
+            content
+        }
+    }
+}
+
+/// Follow-scroll for every lyrics list: animated under the app spring,
+/// an instant jump when Reduce Motion is on. One helper so the three
+/// columns (classic, immersive, minimal) cannot drift apart.
+private func scrollLyricsTo(_ proxy: ScrollViewProxy, _ index: Int, reduceMotion: Bool) {
+    if reduceMotion {
+        proxy.scrollTo(index, anchor: .center)
+    } else {
+        withAnimation(AppAnimation.spring) {
+            proxy.scrollTo(index, anchor: .center)
+        }
+    }
+}
+
+/// Top 28pt / bottom 56pt fade for a lyrics list of the given height.
+/// The stops are computed from the height, so the fade stays 28/56pt
+/// on every screen instead of drifting with the viewport (the old
+/// 12%/15% mask was ~60/75pt on a tall phone).
+private func lyricFadeMask(height: CGFloat) -> LinearGradient {
+    let top = min(28 / max(height, 1), 0.45)
+    let bottom = max(1 - 56 / max(height, 1), 0.55)
+    return LinearGradient(
+        stops: [
+            .init(color: .clear, location: 0),
+            .init(color: .black, location: top),
+            .init(color: .black, location: bottom),
+            .init(color: .clear, location: 1),
+        ],
+        startPoint: .top, endPoint: .bottom
+    )
 }
 
 // MARK: - Compact now-playing sections
@@ -1896,9 +2692,7 @@ private struct ImmersiveArtworkFramePreferenceKey: PreferenceKey {
 
 private struct CompactTrackHeader: View {
     @EnvironmentObject private var player: PlayerService
-    @EnvironmentObject private var account: AccountStore
-    @State private var showAddToPlaylist = false
-    @State private var commentsTrack: Track?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let showsExpandedArtwork: Bool
     let onOpenDestination: (Destination) -> Void
@@ -1927,17 +2721,18 @@ private struct CompactTrackHeader: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                 HStack(spacing: 6) {
                     Text(player.currentTrack?.name ?? "")
-                        .font(Theme.Typography.cardTitle.weight(.bold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     if player.currentTrack?.fee == 1 {
                         VIPBadge()
                     }
+                    NowPlayingQualityBadge()
                 }
                 if let track = player.currentTrack {
                     NowPlayingTrackDestinationLinks(
                         track: track,
-                        font: Theme.Typography.secondary,
+                        font: .system(size: 15),
                         color: .white.opacity(0.8),
                         onOpenDestination: onOpenDestination
                     )
@@ -1949,95 +2744,23 @@ private struct CompactTrackHeader: View {
                     ? ImmersiveArtworkTransition.expandedMetadataOffset
                     : 0
             )
+            // The title block fades as one unit on a track change, like the
+            // classic title row; the trailing buttons stay put.
+            .id(player.currentTrack?.id)
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : AppAnimation.quick, value: player.currentTrack?.id)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("immersiveTrackMetadata")
 
             if let track = player.currentTrack {
-                let liked = account.isLiked(track.id)
                 HStack(spacing: 0) {
-                    Button {
-                        Task { await account.toggleLike(trackID: track.id) }
-                    } label: {
-                        Image(systemName: liked ? "heart.fill" : "heart")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(liked ? Theme.accent : .white.opacity(0.88))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel(liked ? "取消收藏" : "收藏")
-                    .accessibilityIdentifier("immersiveFavoriteButton")
+                    TrackFavoriteButton(track: track)
 
-                    Menu {
-                        TrackDownloadActions(track: track, showsIcons: true)
-                        TrackBlacklistMenu(track: track, showsIcons: true)
-                        SongCommentsMenuButton(track: track, showsIcons: true) {
-                            commentsTrack = track
-                        }
-                        Divider()
-                        Button {
-                            player.addToPlayNext(track)
-                        } label: {
-                            Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
-                        }
-
-                        Button {
-                            showAddToPlaylist = true
-                        } label: {
-                            Label("加入歌单…", systemImage: "music.note.list")
-                        }
-
-                        Divider()
-
-                        #if os(iOS)
-                        SleepTimerMenu(player: player)
-
-                        Divider()
-                        #endif
-
-                        Button {
-                            onOpenSoundEffects()
-                        } label: {
-                            Label("音效", systemImage: "waveform")
-                        }
-
-                        Divider()
-
-                        // The copied link is a NetEase song page: platform
-                        // tracks carry stable negative ids, for which that
-                        // URL is a dead link, so the entry only appears for
-                        // NetEase ids.
-                        if track.id > 0 {
-                            Button {
-                                Platform.copyToPasteboard(
-                                    string: Upstream.songPageURL(id: track.id)?.absoluteString ?? ""
-                                )
-                                ToastCenter.shared.show(String(localized: "链接已复制"))
-                            } label: {
-                                Label("复制链接", systemImage: "link")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 22, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.88))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel("更多操作")
-                    .accessibilityIdentifier("immersiveMoreMenu")
+                    TrackMoreMenu(track: track, onOpenSoundEffects: onOpenSoundEffects)
                 }
             }
         }
         .accessibilityElement(children: .contain)
-        .sheet(isPresented: $showAddToPlaylist) {
-            if let track = player.currentTrack {
-                AddToPlaylistSheet(track: track)
-            }
-        }
-        .sheet(item: $commentsTrack) { track in
-            SongCommentsView(track: track)
-        }
     }
 }
 
@@ -2045,31 +2768,37 @@ private struct CompactTransportControls: View {
     @EnvironmentObject private var player: PlayerService
 
     var body: some View {
+        // Round 3: each button carries its own press style (prev/next
+        // bloom a white ring, play/pause morphs on iOS 17+) instead of
+        // the shared `.pressable` — this row is also the vinyl and
+        // minimal transport, so the treatment rides along there.
         HStack(spacing: 0) {
             Button(action: player.isFMMode ? player.fmTrash : player.previous) {
                 Image(systemName: player.isFMMode ? "trash" : "backward.fill")
-                    .font(.system(size: 25, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .font(.system(size: 30, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 72)
             }
+            .buttonStyle(TransportPressButtonStyle(variant: .skip))
             .accessibilityLabel(player.isFMMode ? "不喜欢" : "上一首")
 
             Button(action: player.togglePlayPause) {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 36, weight: .bold))
-                    .contentTransition(.opacity)
-                    .frame(maxWidth: .infinity, minHeight: 64)
+                    .font(.system(size: 44, weight: .bold))
+                    .modifier(PlayPauseSymbolEffect())
+                    .frame(maxWidth: .infinity, minHeight: 80)
             }
+            .buttonStyle(TransportPressButtonStyle())
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
 
             Button(action: player.next) {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 25, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .font(.system(size: 30, weight: .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 72)
             }
+            .buttonStyle(TransportPressButtonStyle(variant: .skip))
             .accessibilityLabel("下一首")
         }
         .foregroundStyle(.white)
-        .buttonStyle(.pressable)
     }
 }
 
@@ -2090,7 +2819,7 @@ private struct CompactSecondaryControls: View {
                 isActive: showsLyrics && !showsQueue
             ) { onToggleLyrics() }
 
-            RoutePickerButton(diameter: 44, glyphSize: 16, background: .clear)
+            RoutePickerButton(diameter: 48, glyphSize: 20, background: .clear)
                 .frame(maxWidth: .infinity)
 
             secondaryButton(
@@ -2109,9 +2838,9 @@ private struct CompactSecondaryControls: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 21, weight: .medium))
                 .foregroundStyle(isActive ? Theme.accent : .white.opacity(0.8))
-                .frame(width: 44, height: 44)
+                .frame(width: 52, height: 52)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.pressable)
@@ -2288,15 +3017,26 @@ private struct CompactQueueRow: View {
 
 private struct IOSMinimalLyricsColumn: View {
     @EnvironmentObject private var player: PlayerService
-    @ObservedObject private var clock = PlayerService.shared.clock
+    // The cursor ticks every 0.2 s with a 0.2 s lead; the published clock
+    // only moves ~0.5 s at a time, so deriving the line from the clock
+    // lagged the sung line by up to half a second.
+    @ObservedObject private var lyricsCursor = PlayerService.shared.lyricsCursor
     @EnvironmentObject private var settings: SettingsManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Full-screen lyrics openings, counted by the parent. The column is
+    /// pre-mounted behind the artwork, so its `onAppear` runs at
+    /// player-open, not lyrics-open; this is the re-centre signal.
+    let recenterNonce: Int
     let onClose: () -> Void
 
     @State private var activeIndex: Int?
     /// The line the list has already scrolled to; see `NowPlayingView`.
     @State private var followedIndex: Int?
     @State private var isUserScrolling = false
+    /// The delayed second re-centre attempt after a lyrics opening;
+    /// cancelled when a newer opening (or a track change) supersedes it.
+    @State private var recenterTask: Task<Void, Never>?
 
     var body: some View {
         GeometryReader { geometry in
@@ -2304,37 +3044,33 @@ private struct IOSMinimalLyricsColumn: View {
                 if let lyrics = player.lyrics, !lyrics.isEmpty {
                     ScrollViewReader { proxy in
                         ScrollView(showsIndicators: false) {
-                            LazyVStack(alignment: .leading, spacing: 4) {
+                            LazyVStack(alignment: .leading, spacing: 10) {
                                 Color.clear.frame(height: geometry.size.height / 2)
                                 ForEach(lyrics.lines) { line in
                                     lyricLine(
                                         line,
-                                        isActive: line.id == activeIndex
+                                        isActive: line.id == activeIndex,
+                                        distance: activeIndex.map { line.id - $0 }
                                     )
                                     .id(line.id)
                                 }
                                 Color.clear.frame(height: geometry.size.height / 2)
                             }
-                            .padding(.horizontal, 2)
+                            // 12pt here + 12pt on each row = 24pt, like the
+                            // classic list: with the pager's 32pt inset the
+                            // lyric text lands on the same 56pt line.
+                            .padding(.horizontal, 12)
                         }
-                        .mask(edgeMask)
+                        // Round 3: 28pt top / 56pt bottom fade, computed
+                        // from the viewport height (was a 12%/15% mask).
+                        .mask(lyricFadeMask(height: geometry.size.height))
                         .contentShape(Rectangle())
                         .onTapGesture(perform: closeLyrics)
                         .accessibilityIdentifier("syncedLyricsScroll")
                         .onAppear {
-                            activeIndex = lyrics.activeIndex(at: clock.progress + 0.2)
-                            followedIndex = activeIndex
-                            if let activeIndex {
-                                Task { @MainActor in
-                                    await Task.yield()
-                                    withAnimation(AppAnimation.spring) {
-                                        proxy.scrollTo(activeIndex, anchor: .center)
-                                    }
-                                }
-                            }
+                            adoptCursor(proxy: proxy)
                         }
-                        .onChange(of: clock.progress) { _ in
-                            let index = lyrics.activeIndex(at: clock.progress + 0.2)
+                        .onChange(of: lyricsCursor.activeIndex) { index in
                             guard index != activeIndex else { return }
                             activeIndex = index
                             guard !isUserScrolling, let index else { return }
@@ -2349,20 +3085,21 @@ private struct IOSMinimalLyricsColumn: View {
                             if jump {
                                 proxy.scrollTo(index, anchor: .center)
                             } else {
-                                withAnimation(AppAnimation.spring) {
-                                    proxy.scrollTo(index, anchor: .center)
-                                }
+                                scrollLyricsTo(proxy, index, reduceMotion: reduceMotion)
                             }
+                        }
+                        .onChange(of: recenterNonce) { nonce in
+                            guard nonce != 0 else { return }
+                            recenterToCursor(proxy: proxy)
                         }
                         .onChange(of: player.currentTrack?.id) { _ in
                             activeIndex = nil
                             followedIndex = nil
+                            recenterTask?.cancel()
                         }
                         .lyricsScrollTracking(isUserScrolling: $isUserScrolling) {
                             guard let activeIndex else { return }
-                            withAnimation(AppAnimation.spring) {
-                                proxy.scrollTo(activeIndex, anchor: .center)
-                            }
+                            scrollLyricsTo(proxy, activeIndex, reduceMotion: reduceMotion)
                         }
                     }
                 } else if player.lyrics?.isInstrumental == true {
@@ -2379,14 +3116,47 @@ private struct IOSMinimalLyricsColumn: View {
                     .onTapGesture(perform: closeLyrics)
                 } else {
                     VStack(alignment: .leading, spacing: Theme.Spacing.control) {
-                        SkeletonView().frame(height: 17)
-                        SkeletonView().frame(width: 220, height: 17)
-                        SkeletonView().frame(width: 160, height: 17)
+                        SkeletonView().frame(height: 20)
+                        SkeletonView().frame(width: 220, height: 20)
+                        SkeletonView().frame(width: 160, height: 20)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.Spacing.control)
+                    .padding(.horizontal, Theme.Spacing.group)
                 }
             }
+        }
+    }
+
+    /// Jump straight to the line the song is on. Used when the view appears,
+    /// where waiting for the next line change would leave the lyrics parked at
+    /// the top. Scrolling is deferred a turn: the list has not laid out yet
+    /// while `onAppear` runs, and `scrollTo` on an unlaid list does nothing.
+    private func adoptCursor(proxy: ScrollViewProxy) {
+        let index = lyricsCursor.activeIndex
+        activeIndex = index
+        followedIndex = index
+        guard let index else { return }
+        Task { @MainActor in
+            await Task.yield()
+            scrollLyricsTo(proxy, index, reduceMotion: reduceMotion)
+        }
+    }
+
+    /// Re-centre on the sung line when the full-screen lyrics page opens.
+    /// The first attempt runs at once (the list is already laid out — it
+    /// was pre-mounted behind the artwork); the second lands ~0.5 s
+    /// later, after the staged open motion settles, in case the first
+    /// fired before layout settled. Both stand down while the user is
+    /// scrolling by hand, so the 3 s hold keeps working untouched.
+    private func recenterToCursor(proxy: ScrollViewProxy) {
+        guard !isUserScrolling else { return }
+        adoptCursor(proxy: proxy)
+        recenterTask?.cancel()
+        recenterTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            guard !isUserScrolling else { return }
+            adoptCursor(proxy: proxy)
         }
     }
 
@@ -2394,56 +3164,23 @@ private struct IOSMinimalLyricsColumn: View {
         onClose()
     }
 
-    private var edgeMask: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .clear, location: 0),
-                .init(color: .black, location: 0.12),
-                .init(color: .black, location: 0.85),
-                .init(color: .clear, location: 1),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
     private func lyricLine(
         _ line: LyricLine,
-        isActive: Bool
+        isActive: Bool,
+        distance: Int?
     ) -> some View {
-        Button {
+        DistanceLyricRow(
+            line: line, isActive: isActive, distance: distance, isBrowsing: isUserScrolling,
+            mainActiveSize: 20, mainInactiveSize: 17,
+            mainActiveWeight: .semibold, mainInactiveWeight: .medium,
+            subActiveSize: 15, subInactiveSize: 13,
+            translationActiveSize: 15, translationInactiveSize: 13,
+            rowSpacing: Theme.Spacing.tight, centered: false,
+            horizontalPadding: Theme.Spacing.control, verticalPadding: Theme.Spacing.tight
+        ) {
             player.seek(to: line.time)
-        } label: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
-                if settings.lyricsAnnotation == .romaji, let romaji = line.romaji {
-                    Text(romaji)
-                        .font(.system(size: isActive ? 13 : 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.45))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                LyricMainText(
-                    line: line, isActive: isActive,
-                    size: isActive ? 17 : 16, weight: .bold,
-                    verbatim: settings.verbatimLyrics
-                )
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if settings.showLyricsTranslation, let translation = line.translation {
-                    Text(translation)
-                        .font(.system(size: isActive ? 13 : 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(isActive ? 0.75 : 0.45))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .multilineTextAlignment(.leading)
-            .padding(.horizontal, Theme.Spacing.control)
-            .padding(.vertical, Theme.Spacing.tight)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .animation(AppAnimation.spring, value: isActive)
+        .equatable()
     }
 }
 
@@ -2452,6 +3189,7 @@ private struct IOSMinimalLyricsColumn: View {
 private struct MinimalTrackInfoRow: View {
     @EnvironmentObject private var player: PlayerService
     @EnvironmentObject private var account: AccountStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showAddToPlaylist = false
     @State private var commentsTrack: Track?
     @State private var airPlayRequest = 0
@@ -2502,23 +3240,28 @@ private struct MinimalTrackInfoRow: View {
         VStack(alignment: alignment, spacing: Theme.Spacing.tight) {
             HStack(spacing: 6) {
                 Text(player.currentTrack?.name ?? "")
-                    .font(Theme.Typography.trackTitle)
-                    .fontWeight(.bold)
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 if player.currentTrack?.fee == 1 {
                     VIPBadge()
                 }
+                NowPlayingQualityBadge()
             }
             if let track = player.currentTrack {
                 NowPlayingTrackDestinationLinks(
                     track: track,
-                    font: Theme.Typography.caption,
+                    font: .system(size: 15),
                     color: .white.opacity(0.8),
                     onOpenDestination: onOpenDestination
                 )
             }
         }
+        // The title block fades as one unit on a track change, like the
+        // other title rows.
+        .id(player.currentTrack?.id)
+        .transition(.opacity)
+        .animation(reduceMotion ? nil : AppAnimation.quick, value: player.currentTrack?.id)
         .multilineTextAlignment(textAlignment)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("immersiveTrackMetadata")
@@ -2530,7 +3273,7 @@ private struct MinimalTrackInfoRow: View {
             Task { await account.toggleLike(trackID: track.id) }
         } label: {
             Image(systemName: liked ? "heart.fill" : "heart")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(liked ? Theme.accent : .white.opacity(0.88))
                 .frame(width: 44, height: 44)
         }
@@ -2625,7 +3368,7 @@ private struct MinimalTransportControls: View {
                 showQueue = true
             } label: {
                 Image(systemName: "list.bullet")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 19, weight: .semibold))
                     .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             }
             .accessibilityLabel("播放列表")
@@ -2669,11 +3412,14 @@ private struct MinimalTransportControls: View {
         } else {
             Button(action: player.cyclePlaybackMode) {
                 Image(systemName: playbackModeIcon)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(playbackModeTint)
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             }
-            .buttonStyle(.plain)
+            // Round 3: the mode toggle keeps its tint-as-selected-state
+            // and gains the transport press feedback (was `.plain`, i.e.
+            // no feedback at all).
+            .buttonStyle(TransportPressButtonStyle())
             .accessibilityLabel(playbackModeLabel)
         }
     }
@@ -2716,12 +3462,25 @@ struct NowPlayingScrubber: View {
     @State private var isHovering = false
     @State private var isDragging = false
     @State private var dragProgress: Double = 0
+    /// Visual overshoot past either end while dragging, capped at 18pt;
+    /// springs back to the end on release. The seek value itself stays
+    /// clamped to the track.
+    @State private var overshoot: CGFloat = 0
+    /// Whether the drag is currently sitting on an end, so the end
+    /// haptic fires once per arrival instead of every frame.
+    @State private var atEnd = false
+    /// Increments each time a drag arrives at an end; drives the
+    /// (iOS 17+ only) haptic.
+    @State private var endFeedbackTrigger = 0
 
     private var fraction: Double {
         guard player.duration > 0 else { return 0 }
         let value = isDragging ? dragProgress : clock.progress
         return min(max(value / player.duration, 0), 1)
     }
+
+    /// Bar thickness: a 7pt hairline at rest, 13pt while scrubbing.
+    private var barHeight: CGFloat { isDragging ? 13 : 7 }
 
     var body: some View {
         VStack(spacing: Theme.Spacing.tight) {
@@ -2730,15 +3489,15 @@ struct NowPlayingScrubber: View {
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(.white.opacity(0.25))
-                        .frame(height: 4)
+                        .frame(height: barHeight)
                     Capsule()
-                        .fill(.white)
-                        .frame(width: max(4, width * fraction), height: 4)
+                        .fill(.white.opacity(isDragging ? 1.0 : 0.62))
+                        .frame(width: max(barHeight, width * fraction + max(overshoot, 0)), height: barHeight)
                     Circle()
                         .fill(.white)
                         .frame(width: thumbDiameter, height: thumbDiameter)
                         .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-                        .offset(x: width * fraction - thumbDiameter / 2)
+                        .offset(x: width * fraction - thumbDiameter / 2 + overshoot)
                         .opacity(isHovering || isDragging ? 1 : 0)
                 }
                 .frame(maxHeight: .infinity)
@@ -2749,14 +3508,36 @@ struct NowPlayingScrubber: View {
                             guard player.duration > 0 else { return }
                             isDragging = true
                             player.isScrubbing = true
-                            dragProgress = min(max(value.location.x / width, 0), 1) * player.duration
+                            let rawX = value.location.x
+                            let clamped = min(max(rawX / width, 0), 1)
+                            dragProgress = clamped * player.duration
+                            // Past either end the bar stretches with the
+                            // finger, damped, up to 18pt — never further.
+                            if rawX < 0 {
+                                overshoot = max(rawX * 0.25, -18)
+                            } else if rawX > width {
+                                overshoot = min((rawX - width) * 0.25, 18)
+                            } else {
+                                overshoot = 0
+                            }
+                            let reachedEnd = clamped == 0 || clamped == 1
+                            if reachedEnd, !atEnd {
+                                endFeedbackTrigger += 1
+                            }
+                            atEnd = reachedEnd
                         }
                         .onEnded { _ in
                             player.seek(to: dragProgress)
                             isDragging = false
                             player.isScrubbing = false
+                            atEnd = false
+                            // Spring the overshoot back to the end.
+                            withAnimation(AppAnimation.spring) {
+                                overshoot = 0
+                            }
                         }
                 )
+                .animation(AppAnimation.spring, value: isDragging)
             }
             .frame(height: 14)
             .onHover { hovering in
@@ -2766,15 +3547,34 @@ struct NowPlayingScrubber: View {
             HStack {
                 Text(Formatters.duration(isDragging ? dragProgress : clock.progress))
                 Spacer()
-                Text(Formatters.duration(player.duration))
+                // Apple Music shows the time left on the right, not the
+                // total: the remaining time, with a minus sign, tracking
+                // the drag position while scrubbing.
+                Text(remainingLabel)
             }
             .font(Theme.Typography.badge.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.7))
+            // While dragging the times brighten and drop 4pt.
+            .foregroundStyle(.white.opacity(isDragging ? 1 : 0.7))
+            .offset(y: isDragging ? 4 : 0)
+            .animation(AppAnimation.spring, value: isDragging)
         }
+        // The whole bar widens 1.025x while dragging.
+        .scaleEffect(x: isDragging ? 1.025 : 1, y: 1)
+        .animation(AppAnimation.spring, value: isDragging)
+        .modifier(ScrubEndFeedback(trigger: endFeedbackTrigger))
+    }
+
+    /// The time left ("-1:23"): the total minus the shown position (the
+    /// drag position while scrubbing), never below zero; no minus sign
+    /// when there is no track.
+    private var remainingLabel: String {
+        let shown = isDragging ? dragProgress : clock.progress
+        guard player.duration > 0 else { return Formatters.duration(0) }
+        return "-" + Formatters.duration(max(0, player.duration - shown))
     }
 
     private var thumbDiameter: CGFloat {
-        isDragging ? 13 : (isHovering ? 11 : 9)
+        isDragging ? 14 : (isHovering ? 12 : 11)
     }
 }
 
@@ -2806,7 +3606,7 @@ struct MiniLyricsView: View {
         let (previous, current, next) = lines
         Group {
             if current != nil || next != nil {
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     line(previous, emphasized: false)
                     line(current, emphasized: true)
                     line(next, emphasized: false)
@@ -2824,7 +3624,7 @@ struct MiniLyricsView: View {
     @ViewBuilder
     private func line(_ line: LyricLine?, emphasized: Bool) -> some View {
         Text(line?.text.isEmpty == false ? line!.text : " ")
-            .font(emphasized ? Theme.Typography.trackTitle.weight(.bold) : .system(size: 14, weight: .medium))
+            .font(emphasized ? .system(size: 17, weight: .semibold) : .system(size: 14, weight: .regular))
             .foregroundStyle(.white.opacity(emphasized ? 1 : 0.45))
             .lineLimit(1)
             .multilineTextAlignment(.center)

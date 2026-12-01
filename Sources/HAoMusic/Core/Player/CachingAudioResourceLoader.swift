@@ -31,78 +31,6 @@ enum CachingAudioResourceLoaderError: LocalizedError {
     }
 }
 
-struct ByteRangePlanner {
-    struct ScheduledRange: Equatable {
-        let id: UUID
-        let range: Range<Int64>
-    }
-
-    private var cachedRanges: [Range<Int64>] = []
-    private var inFlightRanges: [UUID: Range<Int64>] = [:]
-
-    mutating func scheduleMissingRanges(in requestedRange: Range<Int64>) -> [ScheduledRange] {
-        let coveredRanges = mergedRanges(cachedRanges + Array(inFlightRanges.values))
-        let missingRanges = subtract(coveredRanges, from: requestedRange)
-        let scheduledRanges = missingRanges.map { ScheduledRange(id: UUID(), range: $0) }
-        for scheduledRange in scheduledRanges {
-            inFlightRanges[scheduledRange.id] = scheduledRange.range
-        }
-        return scheduledRanges
-    }
-
-    mutating func recordCached(_ range: Range<Int64>) {
-        cachedRanges = mergedRanges(cachedRanges + [range])
-    }
-
-    mutating func finish(_ scheduledRangeID: UUID) {
-        inFlightRanges.removeValue(forKey: scheduledRangeID)
-    }
-
-    func cachedRange(containing offset: Int64) -> Range<Int64>? {
-        cachedRanges.first { $0.lowerBound <= offset && offset < $0.upperBound }
-    }
-
-    func isComplete(contentLength: Int64) -> Bool {
-        cachedRanges.count == 1
-            && cachedRanges[0].lowerBound == 0
-            && cachedRanges[0].upperBound == contentLength
-    }
-
-    private func subtract(_ coveredRanges: [Range<Int64>], from requestedRange: Range<Int64>) -> [Range<Int64>] {
-        var missingRanges: [Range<Int64>] = []
-        var nextOffset = requestedRange.lowerBound
-
-        for coveredRange in coveredRanges where nextOffset < requestedRange.upperBound {
-            guard coveredRange.upperBound > nextOffset else { continue }
-            if coveredRange.lowerBound > nextOffset {
-                missingRanges.append(nextOffset..<min(coveredRange.lowerBound, requestedRange.upperBound))
-            }
-            nextOffset = max(nextOffset, coveredRange.upperBound)
-        }
-
-        if nextOffset < requestedRange.upperBound {
-            missingRanges.append(nextOffset..<requestedRange.upperBound)
-        }
-        return missingRanges
-    }
-
-    private func mergedRanges(_ ranges: [Range<Int64>]) -> [Range<Int64>] {
-        var mergedRanges: [Range<Int64>] = []
-        for range in ranges.sorted(by: { $0.lowerBound < $1.lowerBound }) where !range.isEmpty {
-            guard let lastRange = mergedRanges.last else {
-                mergedRanges.append(range)
-                continue
-            }
-            if range.lowerBound <= lastRange.upperBound {
-                mergedRanges[mergedRanges.count - 1] = lastRange.lowerBound..<max(lastRange.upperBound, range.upperBound)
-            } else {
-                mergedRanges.append(range)
-            }
-        }
-        return mergedRanges
-    }
-}
-
 /// Bridges AVFoundation resource requests to HTTP byte-range requests while
 /// writing the same bytes into one sparse temporary file. Once all byte ranges
 /// are present, the file is atomically promoted by `AudioCache`.
@@ -118,7 +46,7 @@ final class CachingAudioResourceLoader: NSObject {
     private let source: AudioCacheSource
     private let maximumCacheSizeMB: Int
     private let cache: AudioCache
-    private let delegateQueue: OperationQueue
+    let delegateQueue: OperationQueue
     private let resourceLoaderQueue: DispatchQueue
     private var session: URLSession!
     private var expectedContentLength: Int64?
@@ -126,17 +54,21 @@ final class CachingAudioResourceLoader: NSObject {
     private var resourceContentType: String?
     private var writeSession: AudioCacheWriteSession?
     private var fileHandle: FileHandle?
-    private var pendingRequests: [ObjectIdentifier: PendingRequest] = [:]
-    private var pendingTasks: [Int: NetworkTask] = [:]
+    var pendingRequests: [ObjectIdentifier: PendingRequest] = [:]
+    var pendingTasks: [Int: NetworkTask] = [:]
     private var rangePlanner = ByteRangePlanner()
     private var cacheCommitStarted = false
     private var cacheLeaseID: UUID?
     private var cachingDisabled = false
+    /// `fileHandleClosed` is read and written on `delegateQueue` only
+    /// (03-F13). `deinit` never touches it or the file handle directly:
+    /// closing a handle from the deallocating thread could race a
+    /// `seek`/`write` already queued on `delegateQueue`.
     private var fileHandleClosed = false
     private var redirectsToRemoteAsset = false
     private var cancelled = false
 
-    private final class PendingRequest {
+    final class PendingRequest {
         let loadingRequest: AVAssetResourceLoadingRequest
         let requestedOffset: Int64
         let requestedLength: Int64
@@ -174,7 +106,7 @@ final class CachingAudioResourceLoader: NSObject {
         }
     }
 
-    private final class NetworkTask {
+    final class NetworkTask {
         let requestedOffset: Int64
         let requestedUpperBound: Int64?
         var range: Range<Int64>?
@@ -252,22 +184,42 @@ final class CachingAudioResourceLoader: NSObject {
     }
 
     deinit {
+        // 03-F13: `deinit` runs on whatever thread drops the last
+        // reference, while all file-handle traffic is serialized on
+        // `delegateQueue`. Closing the handle here could race a
+        // `seek`/`write` already queued there, and the old fire-and-
+        // forget `Task { discard }` did not wait for `cancel()`'s
+        // delegate-queue work either. So `deinit` only invalidates the
+        // session and enqueues the rest: the operation captures the
+        // values (handle, write session, lease), never `self`.
+        // `cancelOnDelegateQueue()` already does the same close/discard
+        // idempotent (`discard`/`release` tolerate an absent session or
+        // lease, a second close is swallowed), so whichever runs second
+        // is a harmless no-op. The operation deliberately does not
+        // capture `delegateQueue` itself: a queue stays alive until its
+        // pending operations drain, and capturing it would only add a
+        // retain cycle to reason about.
         session.invalidateAndCancel()
-        if !fileHandleClosed, let fileHandle {
-            do {
-                try fileHandle.close()
-            } catch {
-                print("Audio cache could not close its temporary file: \(error)")
+        let fileHandle = self.fileHandle
+        let writeSession = self.writeSession
+        let cacheLeaseID = self.cacheLeaseID
+        let cache = self.cache
+        let shouldDiscard = !cacheCommitStarted && !cachingDisabled && writeSession != nil
+        delegateQueue.addOperation {
+            if let fileHandle { try? fileHandle.close() }
+            if let cacheLeaseID {
+                Task {
+                    do { try await cache.release(cacheLeaseID) } catch {
+                        print("Audio cache could not release its resource-loader lease: \(error)")
+                    }
+                }
             }
-        }
-        releaseCacheLease()
-        guard !cacheCommitStarted, !cachingDisabled, let writeSession else { return }
-        let cache = cache
-        Task {
-            do {
-                try await cache.discard(writeSession)
-            } catch {
-                print("Audio cache could not discard its temporary file: \(error)")
+            if shouldDiscard, let writeSession {
+                Task {
+                    do { try await cache.discard(writeSession) } catch {
+                        print("Audio cache could not discard its temporary file: \(error)")
+                    }
+                }
             }
         }
     }
@@ -306,7 +258,7 @@ final class CachingAudioResourceLoader: NSObject {
         }
     }
 
-    private func startLoading(_ loadingRequest: AVAssetResourceLoadingRequest) {
+    func startLoading(_ loadingRequest: AVAssetResourceLoadingRequest) {
         guard !cancelled else {
             loadingRequest.finishLoading(with: CancellationError())
             return
@@ -446,6 +398,18 @@ final class CachingAudioResourceLoader: NSObject {
                 finish(pending)
             }
         } catch {
+            // 03-F20: `commitAndRetain` now deletes the `.part` file
+            // itself on a discarded commit, so a seek that arrives after
+            // the commit but before the switch to direct streaming finds
+            // no partial file to read. That is not a playback failure —
+            // the bytes are still fetchable — so serve this request
+            // direct instead of failing it. Any other read failure
+            // still fails the request as before.
+            if cacheCommitStarted, let range = pending.range,
+               pending.deliveredOffset < range.upperBound {
+                startDirectNetworkRequest(for: pending, id: ObjectIdentifier(pending.loadingRequest))
+                return
+            }
             fail(pending, with: error)
         }
     }
@@ -456,7 +420,7 @@ final class CachingAudioResourceLoader: NSObject {
         }
     }
 
-    private func receiveResponse(
+    func receiveResponse(
         _ response: URLResponse,
         for networkTask: NetworkTask,
         completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
@@ -767,7 +731,7 @@ final class CachingAudioResourceLoader: NSObject {
         loadingRequest.finishLoading()
     }
 
-    private func receive(_ data: Data, for networkTask: NetworkTask) {
+    func receive(_ data: Data, for networkTask: NetworkTask) {
         guard let responseStart = networkTask.responseStart,
               let range = networkTask.range else {
             failRequests(for: networkTask, with: CachingAudioResourceLoaderError.unexpectedContentRange(nil))
@@ -828,7 +792,7 @@ final class CachingAudioResourceLoader: NSObject {
         }
     }
 
-    private func complete(_ networkTask: NetworkTask, error: Error?) {
+    func complete(_ networkTask: NetworkTask, error: Error?) {
         if let error, retryOnTwinHost(networkTask, after: error) { return }
         if let taskID = networkTask.task?.taskIdentifier {
             pendingTasks.removeValue(forKey: taskID)
@@ -929,7 +893,7 @@ final class CachingAudioResourceLoader: NSObject {
         }
     }
 
-    private func cancelNetworkTasks() {
+    func cancelNetworkTasks() {
         for networkTask in pendingTasks.values {
             networkTask.task?.cancel()
             if let scheduledRangeID = networkTask.scheduledRangeID {
@@ -939,7 +903,7 @@ final class CachingAudioResourceLoader: NSObject {
         pendingTasks.removeAll()
     }
 
-    private func finishCacheIfReady() {
+    func finishCacheIfReady() {
         guard !cachingDisabled,
               !cacheCommitStarted,
               pendingTasks.isEmpty,
@@ -1099,65 +1063,5 @@ final class CachingAudioResourceLoader: NSObject {
 
     static func canCache(contentLength: Int64, maximumSizeMB: Int) -> Bool {
         contentLength > 0 && contentLength <= Int64(max(maximumSizeMB, 0)) * 1_000_000
-    }
-}
-
-extension CachingAudioResourceLoader: AVAssetResourceLoaderDelegate {
-    func resourceLoader(
-        _ resourceLoader: AVAssetResourceLoader,
-        shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
-    ) -> Bool {
-        delegateQueue.addOperation { [weak self] in
-            self?.startLoading(loadingRequest)
-        }
-        return true
-    }
-
-    func resourceLoader(
-        _ resourceLoader: AVAssetResourceLoader,
-        didCancel loadingRequest: AVAssetResourceLoadingRequest
-    ) {
-        delegateQueue.addOperation { [weak self] in
-            guard let self,
-                  let pending = self.pendingRequests[ObjectIdentifier(loadingRequest)] else { return }
-            self.pendingRequests.removeValue(forKey: ObjectIdentifier(loadingRequest))
-            if let taskID = pending.directTaskIdentifier,
-               let networkTask = self.pendingTasks.removeValue(forKey: taskID) {
-                networkTask.task?.cancel()
-            }
-            if self.pendingRequests.isEmpty {
-                self.cancelNetworkTasks()
-            }
-            self.finishCacheIfReady()
-        }
-    }
-}
-
-extension CachingAudioResourceLoader: URLSessionDataDelegate {
-    func urlSession(
-        _ session: URLSession,
-        dataTask: URLSessionDataTask,
-        didReceive response: URLResponse,
-        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
-    ) {
-        guard let networkTask = pendingTasks[dataTask.taskIdentifier] else {
-            completionHandler(.cancel)
-            return
-        }
-        receiveResponse(response, for: networkTask, completionHandler: completionHandler)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard let networkTask = pendingTasks[dataTask.taskIdentifier] else { return }
-        receive(data, for: networkTask)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        didCompleteWithError error: Error?
-    ) {
-        guard let networkTask = pendingTasks[task.taskIdentifier] else { return }
-        complete(networkTask, error: error)
     }
 }

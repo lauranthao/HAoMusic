@@ -1,6 +1,5 @@
 import SwiftUI
 
-
 struct PlaylistDetailView: View {
     let playlistID: Int
     var isLikedList = false
@@ -49,18 +48,21 @@ struct PlaylistDetailView: View {
     private var isSearching: Bool { TrackSearch.query(model.filter) != nil }
 
     var body: some View {
-        TrackListScrollView(trackIDs: model.filteredTracks.map(\.id), spacing: Theme.Spacing.section) {
+        TrackListScrollView(trackIDs: model.filteredTracks.map(\.id), spacing: Theme.Layout.sectionSpacing) {
             headerContent
         } rows: { layout in
             trackList(model.filteredTracks, layout: layout)
-                .padding(.horizontal, isCompact ? 6 : Theme.Layout.trackListInset)
+                .padding(.horizontal, Theme.Layout.trackListInset)
         } footer: {
-            VStack(spacing: Theme.Spacing.section) {
+            // Same bottom breathing as the home page: a section gap
+            // above the clearance spacer, contentInset − 8 below it.
+            VStack(spacing: Theme.Layout.sectionSpacing) {
                 if let detail = model.detail {
                     playlistStatus(detail)
                 }
                 PlayerClearanceSpacer()
             }
+            .padding(.bottom, Theme.Layout.contentInset - 8)
         }
         .id("playlistTop")
         #if os(macOS)
@@ -108,7 +110,7 @@ struct PlaylistDetailView: View {
                     count: model.filteredTracks.count,
                     isSettled: !model.isLoadingMore && model.errorMessage == nil,
                     onClear: { model.filter = "" },
-                    horizontalPadding: isCompact ? Theme.Spacing.component : Theme.Layout.contentInset
+                    horizontalPadding: Theme.Layout.contentInset
                 )
             }
             #endif
@@ -172,12 +174,12 @@ struct PlaylistDetailView: View {
                 .font(Theme.Typography.secondary)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 32)
+                .padding(.vertical, Theme.Layout.emptyStateInset)
         } else if model.tracks.count < detail.trackCount {
             Text("已载入 \(model.tracks.count)/\(detail.trackCount) 首")
                 .font(Theme.Typography.caption)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, isCompact ? Theme.Spacing.component : Theme.Layout.contentInset)
+                .padding(.horizontal, Theme.Layout.contentInset)
         }
     }
 
@@ -215,6 +217,9 @@ struct PlaylistDetailView: View {
                         player.play(tracks: playable, source: .playlist(playlistID),
                                     context: model.detail.map { .playlist(id: playlistID, name: $0.name) })
                     },
+                    onShuffle: { playShuffled() },
+                    canShuffle: !playable.isEmpty,
+                    shareText: detailShareText,
                     showsSaveButton: !isOwnPlaylist && account.isLoggedIn,
                     saveAccessibilityLabel: detail.subscribed ? String(localized: "取消收藏歌单") : String(localized: "收藏歌单")
                 ) {
@@ -325,6 +330,11 @@ struct PlaylistDetailView: View {
                             context: .playlist(id: playlistID, name: detail.name))
             }
 
+            DetailSecondaryButton(title: String(localized: "随机播放"), systemImage: "shuffle",
+                                  disabled: playable.isEmpty) {
+                playShuffled()
+            }
+
             if isLikedList {
                 DetailSecondaryButton(title: String(localized: "心动模式"), systemImage: "heart.circle") {
                     startHeartbeat()
@@ -340,12 +350,40 @@ struct PlaylistDetailView: View {
 
             downloadButton(detail)
 
+            DetailShareButton(shareText: detailShareText)
+
             #if os(macOS)
             Spacer()
 
             ListFilterField(placeholder: "搜索歌单内歌曲", text: $model.filter)
             #endif
         }
+    }
+
+    /// 随机播放：开随机队列（若未开），从一首随机歌起播，之后按随机
+    /// 顺序走。只用 PlayerService 已有的 toggleShuffle / play，不碰 Core。
+    private func playShuffled() {
+        guard !playable.isEmpty else { return }
+        if !player.shuffleEnabled { player.toggleShuffle() }
+        player.play(tracks: playable, source: .playlist(playlistID),
+                    startAt: playable.randomElement(),
+                    context: model.detail.map { .playlist(id: playlistID, name: $0.name) })
+    }
+
+    /// 分享文案：真实标题、曲数、创作者（有才写）；链接只在网易
+    /// 平台时附网易歌单页，其他平台的 id 在网易站上无对应页，不附。
+    private var detailShareText: String {
+        let title = isLikedList ? String(localized: "我喜欢的音乐") : (model.detail?.name ?? String(localized: "歌单"))
+        var text = title
+        if let detail = model.detail {
+            text += " · \(detail.trackCount) 首歌曲"
+            if let creator = creatorName(for: detail) { text += " · \(creator)" }
+        }
+        if account.provider == .netease, playlistID > 0,
+           let url = Upstream.webURL("/#/playlist?id=\(playlistID)") {
+            text += "\n\(url.absoluteString)"
+        }
+        return text
     }
 
     private var playable: [Track] {

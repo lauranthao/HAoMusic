@@ -7,6 +7,8 @@ import SwiftUI
 struct QishuiHomeView: View {
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var player: PlayerService
+    @Environment(\.openDestination) private var openDestination
+    @Environment(\.presentSettingsSheet) private var presentSettingsSheet
     @StateObject private var charts = HomeViewModel.qishui
     @StateObject private var discovery = HomeDiscoveryModel.shared
     @State private var scenes: [QishuiListeningScene] = []
@@ -14,9 +16,43 @@ struct QishuiHomeView: View {
     @State private var selectedMode: String?
     @State private var showingLogin = false
 
+    /// Listening-mode tile size. (Local constants — no Theme token exists
+    /// for tile size, same as HomeToplistsSection.maxChartCardWidth.)
+    /// W1 enlarges them with the rest of the home cards: 104×76 → 120×88.
+    private static let tileWidth: CGFloat = 120
+    private static let tileHeight: CGFloat = 88
+    /// SF Symbol size for the tile icon; no Theme icon-size token exists.
+    private static let tileIconSize: CGFloat = 26
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+                // Big greeting title + avatar, like home on every other
+                // platform: the small nav "推荐" is gone on iOS (same
+                // reason as HomeView — it duplicated the big title).
+                HomeGreetingHeader(
+                    greeting: HomeGreeting.text(),
+                    avatarURL: account.profile?.avatarUrl.flatMap { URL(string: $0) },
+                    onPersonalTap: {
+                        if account.isLoggedIn {
+                            presentSettingsSheet()
+                        } else {
+                            showingLogin = true
+                        }
+                    }
+                )
+                .padding(.horizontal, Theme.Layout.contentInset)
+
+                // Featured row from Qishui's own featured content: its
+                // radios are playlists, so the top row is the radios as
+                // featured cards. No Hero — Qishui has no `.playlists`
+                // slot. Empty until the radios land: never a placeholder.
+                if case .playlists(let lists) = discovery.contents[.radios] {
+                    FeaturedCardsRow(playlists: lists,
+                                     onPlay: { playPlaylist($0) },
+                                     onOpen: { openDestination(.playlist($0)) })
+                }
+
                 listeningModes
 
                 if !charts.toplists.isEmpty {
@@ -32,7 +68,12 @@ struct QishuiHomeView: View {
             .padding(.bottom, Theme.Layout.contentInset - 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // No system title on iOS: the 34pt greeting above is the page
+        // title (same as home). macOS keeps the title: the desktop band
+        // reads it from the window title.
+        #if os(macOS)
         .navigationTitle("推荐")
+        #endif
         .task(id: account.sessionRevision) {
             await charts.load(loggedIn: account.isLoggedIn)
             await discovery.load(loggedIn: account.isLoggedIn)
@@ -46,22 +87,14 @@ struct QishuiHomeView: View {
     /// Listening modes are personal feeds; the server rejects them without a session.
     private var listeningModes: some View {
         VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-            SectionHeader(title: "听歌模式")
+            SectionHeader(title: "听歌模式", largeTitle: true)
                 .padding(.horizontal, Theme.Layout.contentInset)
             if !account.isLoggedIn {
                 HomeLoginPrompt(title: "听歌模式",
                                 message: "登录后使用",
                                 onLogin: { showingLogin = true })
             } else if scenesFailed {
-                HStack(spacing: Theme.Spacing.small) {
-                    Text("加载失败")
-                        .font(Theme.Typography.secondary)
-                        .foregroundStyle(.secondary)
-                    Button("重试") { Task { await loadScenes() } }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-                .padding(.horizontal, Theme.Layout.contentInset)
+                ShelfErrorRow(message: String(localized: "网络连接失败")) { Task { await loadScenes() } }
             } else {
                 sceneGrid
             }
@@ -79,14 +112,14 @@ struct QishuiHomeView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                             Image(systemName: icon(for: scene.mode))
-                                .font(.system(size: 22, weight: .medium))
+                                .font(.system(size: Self.tileIconSize, weight: .medium))
                                 .foregroundStyle(selectedMode == scene.mode ? Theme.accent : .primary)
                             Text(scene.title)
-                                .font(.system(size: 13, weight: .medium))
+                                .font(Theme.Typography.caption.weight(.medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                         }
-                        .frame(width: 104, height: 76, alignment: .leading)
+                        .frame(width: Self.tileWidth, height: Self.tileHeight, alignment: .leading)
                         .padding(Theme.Spacing.control)
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
                             .fill(.quaternary.opacity(selectedMode == scene.mode ? 0.9 : 0.5)))

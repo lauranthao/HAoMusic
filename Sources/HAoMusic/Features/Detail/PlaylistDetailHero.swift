@@ -29,7 +29,7 @@ struct PlaylistDetailHero<Actions: View>: View {
 
     @State private var availableWidth: CGFloat = 320
 
-    private var heroSize: CGFloat { min(availableWidth * 0.68, 300) }
+    private var heroSize: CGFloat { min(availableWidth * 0.68, 340) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,12 +60,12 @@ struct PlaylistDetailHero<Actions: View>: View {
             }
 
             Text(title)
-                .font(Theme.Typography.detailTitle)
+                .font(Theme.Typography.detailHeroTitle)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, Theme.Spacing.group)
-                .padding(.horizontal, Theme.Spacing.component)
+                .padding(.horizontal, Theme.Layout.contentInset)
 
             if let subtitle, !subtitle.isEmpty {
                 HStack(spacing: Theme.Spacing.small) {
@@ -88,7 +88,7 @@ struct PlaylistDetailHero<Actions: View>: View {
                 .font(Theme.Typography.secondary)
                 .lineLimit(1)
                 .padding(.top, Theme.Spacing.small)
-                .padding(.horizontal, Theme.Spacing.component)
+                .padding(.horizontal, Theme.Layout.contentInset)
             }
 
             if let metadataText, !metadataText.isEmpty {
@@ -98,7 +98,7 @@ struct PlaylistDetailHero<Actions: View>: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .padding(.top, Theme.Spacing.small)
-                    .padding(.horizontal, Theme.Spacing.component)
+                    .padding(.horizontal, Theme.Layout.contentInset)
             }
 
             actions()
@@ -114,23 +114,32 @@ struct PlaylistDetailHero<Actions: View>: View {
                     .accessibilityHidden(true)
             }
 
+            // Bar heights match the real line heights (22pt title ≈ 28,
+            // 15pt secondary ≈ 20) so the hero does not jump when it loads.
             SkeletonView(cornerRadius: Theme.Radius.badge)
-                .frame(width: 180, height: 22)
+                .frame(width: 180, height: 28)
                 .padding(.top, Theme.Spacing.group)
                 .padding(.horizontal, Theme.Spacing.component)
 
             SkeletonView(cornerRadius: Theme.Radius.badge)
-                .frame(width: 120, height: 14)
+                .frame(width: 120, height: 20)
                 .padding(.top, Theme.Spacing.small)
 
             SkeletonView(cornerRadius: Theme.Radius.badge)
-                .frame(width: 160, height: 14)
+                .frame(width: 160, height: 20)
                 .padding(.top, Theme.Spacing.small)
 
-            HStack(spacing: Theme.Spacing.control) {
-                SkeletonView(cornerRadius: 28).frame(width: 56, height: 56)
-                SkeletonView(cornerRadius: 28).frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
-                SkeletonView(cornerRadius: 28).frame(width: 56, height: 56)
+            VStack(spacing: Theme.Spacing.control) {
+                HStack(spacing: Theme.Spacing.control) {
+                    SkeletonView(cornerRadius: 30).frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60)
+                    SkeletonView(cornerRadius: 30).frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60)
+                }
+                HStack(spacing: Theme.Spacing.control) {
+                    SkeletonView(cornerRadius: 30).frame(width: 60, height: 60)
+                    SkeletonView(cornerRadius: 30).frame(width: 60, height: 60)
+                    SkeletonView(cornerRadius: 30).frame(width: 60, height: 60)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
             }
             .frame(maxWidth: 328)
             .padding(.horizontal, Theme.Spacing.component)
@@ -248,8 +257,8 @@ struct DetailPlayButton: View {
             Label("播放", systemImage: "play.fill")
                 .font(Theme.Typography.body.weight(.semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
                 .background(Theme.accentGradient, in: Capsule())
                 .shadow(color: Theme.accent.opacity(0.3), radius: 6, y: 2)
         }
@@ -270,8 +279,8 @@ struct DetailSecondaryButton: View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
                 .font(Theme.Typography.secondary.weight(.medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
                 .background(.primary.opacity(0.06), in: Capsule())
         }
         .buttonStyle(.pressable)
@@ -279,9 +288,27 @@ struct DetailSecondaryButton: View {
     }
 }
 
+/// System share sheet for a wide detail header, styled exactly like
+/// DetailSecondaryButton (same font, padding, 6% fill capsule).
+struct DetailShareButton: View {
+    let shareText: String
+
+    var body: some View {
+        ShareLink(item: shareText) {
+            Label("分享", systemImage: "square.and.arrow.up")
+                .font(Theme.Typography.secondary.weight(.medium))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(.primary.opacity(0.06), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("分享")
+    }
+}
+
 /// The one wide (iPad / desktop) detail header:
-/// one cover size (min(240, max(200, width * 0.3))), Radius.detail (16),
-/// detailTitle (22), group / small spacing, shared gradient play capsule.
+/// one cover size (min(280, max(233, width * 0.3))), Radius.detail (16),
+/// detailHeroTitle (22), group / small spacing, shared gradient play capsule.
 /// No fixed height: the cover and the text block size it. The description
 /// popover is owned here so the three pages share one presentation.
 struct DetailWideHeader<Actions: View>: View {
@@ -302,7 +329,7 @@ struct DetailWideHeader<Actions: View>: View {
     @State private var availableWidth: CGFloat = 800
     @State private var showDescription = false
 
-    private var coverSize: CGFloat { min(240, max(200, availableWidth * 0.3)) }
+    private var coverSize: CGFloat { min(280, max(233, availableWidth * 0.3)) }
 
     var body: some View {
         Group {
@@ -329,7 +356,7 @@ struct DetailWideHeader<Actions: View>: View {
                         .textCase(.uppercase)
                 }
                 Text(title)
-                    .font(Theme.Typography.detailTitle)
+                    .font(Theme.Typography.detailHeroTitle)
                     .lineLimit(2)
 
                 if let artistName, !artistName.isEmpty {
@@ -354,7 +381,7 @@ struct DetailWideHeader<Actions: View>: View {
                 }
 
                 if let creatorName, !creatorName.isEmpty {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Theme.Spacing.small) {
                         if let creatorAvatarURL {
                             CachedAsyncImage(url: creatorAvatarURL.resizedImageURL(48), animated: false)
                                 .frame(width: 18, height: 18)
@@ -440,12 +467,13 @@ struct DetailWideHeader<Actions: View>: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                 SkeletonView(cornerRadius: Theme.Radius.badge).frame(width: 80, height: 14)
                 SkeletonView(cornerRadius: Theme.Radius.badge)
-                    .frame(maxWidth: 220, minHeight: 22, maxHeight: 22)
+                    .frame(maxWidth: 220, minHeight: 28, maxHeight: 28)
                 SkeletonView(cornerRadius: Theme.Radius.badge).frame(width: 140, height: 14)
                 Spacer(minLength: Theme.Spacing.tight)
                 HStack(spacing: Theme.Spacing.control) {
-                    SkeletonView(cornerRadius: 17).frame(width: 120, height: 34)
-                    SkeletonView(cornerRadius: 17).frame(width: 34, height: 34)
+                    SkeletonView(cornerRadius: 19).frame(width: 120, height: 38)
+                    SkeletonView(cornerRadius: 19).frame(width: 96, height: 38)
+                    SkeletonView(cornerRadius: 19).frame(width: 34, height: 38)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -511,15 +539,18 @@ struct PlaylistHeader<Hero: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             PlaylistSearchBar(text: $filter, placeholder: placeholder)
-                .padding(.horizontal, Theme.Spacing.component)
+                // Same 24pt line as the rows below and the home hero.
+                .padding(.horizontal, Theme.Layout.contentInset)
                 .padding(.top, Theme.Spacing.small)
             hero()
         }
     }
 }
 
-/// Three-button action row: glass star, gradient "播放" capsule, glass more.
-/// (PlaylistPrimaryActions; the star shows a checkmark when saved.)
+/// Two-row action area, Apple Music detail-page layout: row one is the
+/// Play / Shuffle pair (two equal 60pt capsules, gradient Play + glass
+/// Shuffle); row two is the centred 60pt glass circles — save, share,
+/// more. All four actions are top-level; none is buried in the menu.
 struct PlaylistPrimaryActions<More: View>: View {
     let isSaved: Bool
     let canSave: Bool
@@ -527,6 +558,12 @@ struct PlaylistPrimaryActions<More: View>: View {
     let isSaving: Bool
     let onToggleSaved: () -> Void
     let onPlayAll: () -> Void
+    let onShuffle: () -> Void
+    let canShuffle: Bool
+    /// Plain-text share body (real title / creator / counts, plus the
+    /// NetEase web link only when this collection is a NetEase one):
+    /// ShareLink opens the system share sheet with it.
+    let shareText: String
     var leadingIcon: String? = nil
     var primaryTitle: LocalizedStringKey = "播放"
     var primaryIcon: String? = "play.fill"
@@ -535,48 +572,75 @@ struct PlaylistPrimaryActions<More: View>: View {
     @ViewBuilder var more: () -> More
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: Theme.Spacing.control) {
-            if showsSaveButton {
-                Button(action: onToggleSaved) {
+        VStack(spacing: Theme.Spacing.control) {
+            HStack(spacing: Theme.Spacing.control) {
+                Button(action: onPlayAll) {
                     Group {
-                        if let leadingIcon {
-                            Image(systemName: leadingIcon)
-                        } else if isSaved {
-                            Image(systemName: "checkmark")
+                        if let primaryIcon {
+                            Label(primaryTitle, systemImage: primaryIcon)
                         } else {
-                            Image(systemName: "star")
+                            Text(primaryTitle)
                         }
                     }
-                    .font(.system(size: 24, weight: .semibold))
-                    .frame(width: 56, height: 56)
-                    .compatGlass(interactive: true, in: Circle())
-                    .contentShape(Circle())
+                    .font(Theme.Typography.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 60)
+                    .foregroundStyle(.white)
+                    .background(Theme.accentGradient, in: Capsule())
+                    .shadow(color: Theme.accent.opacity(0.3), radius: 6, y: 2)
                 }
                 .buttonStyle(.plain)
-                .disabled(!canSave || isSaving)
-                .accessibilityLabel(saveAccessibilityLabel
-                    ?? (isSaved ? String(localized: "取消收藏") : String(localized: "收藏")))
-            }
+                .disabled(!canPlay)
 
-            Button(action: onPlayAll) {
-                Group {
-                    if let primaryIcon {
-                        Label(primaryTitle, systemImage: primaryIcon)
-                    } else {
-                        Text(primaryTitle)
-                    }
+                Button(action: onShuffle) {
+                    Label("随机播放", systemImage: "shuffle")
+                        .font(Theme.Typography.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 60)
+                        .foregroundStyle(Theme.accent)
+                        .compatGlass(interactive: true, in: Capsule())
                 }
-                .font(Theme.Typography.body.weight(.semibold))
-                .frame(minWidth: 116, maxWidth: .infinity)
-                .frame(height: 56)
-                .foregroundStyle(.white)
-                .background(Theme.accentGradient, in: Capsule())
-                .shadow(color: Theme.accent.opacity(0.3), radius: 6, y: 2)
+                .buttonStyle(.plain)
+                .disabled(!canShuffle)
+                .accessibilityLabel("随机播放")
             }
-            .buttonStyle(.plain)
-            .disabled(!canPlay)
 
-            more()
+            HStack(spacing: Theme.Spacing.control) {
+                if showsSaveButton {
+                    Button(action: onToggleSaved) {
+                        Group {
+                            if let leadingIcon {
+                                Image(systemName: leadingIcon)
+                            } else if isSaved {
+                                Image(systemName: "checkmark")
+                            } else {
+                                Image(systemName: "star")
+                            }
+                        }
+                        .font(.system(size: 24, weight: .semibold))
+                        .frame(width: 60, height: 60)
+                        .compatGlass(interactive: true, in: Circle())
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSave || isSaving)
+                    .accessibilityLabel(saveAccessibilityLabel
+                        ?? (isSaved ? String(localized: "取消收藏") : String(localized: "收藏")))
+                }
+
+                ShareLink(item: shareText) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 24, weight: .semibold))
+                        .frame(width: 60, height: 60)
+                        .compatGlass(interactive: true, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("分享")
+
+                more()
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
@@ -590,7 +654,7 @@ struct PlaylistMoreLabel: View {
     var body: some View {
         Image(systemName: "ellipsis")
             .font(.system(size: 24, weight: .semibold))
-            .frame(width: 56, height: 56)
+            .frame(width: 60, height: 60)
             .compatGlass(interactive: true, in: Circle())
             .contentShape(Circle())
     }

@@ -32,6 +32,13 @@ final class NowPlayingManager {
         return .default()
     }
 
+    /// The center metadata is actually published to. Exposed for tests only:
+    /// the test host launches the app, PlayerService attaches with a real
+    /// AVPlayer, so a session exists and `.default()` is not where the
+    /// metadata lands — a test reading `.default()` would always see
+    /// stopped / nil. No behaviour change.
+    var publishedInfoCenter: MPNowPlayingInfoCenter { infoCenter }
+
     /// Where remote commands are registered. The session owns its own
     /// command center; registering on `.shared()` would leave those commands
     /// outside the session.
@@ -74,8 +81,25 @@ final class NowPlayingManager {
     /// Gives up the session: commands move to `MPRemoteCommandCenter.shared()`
     /// and the current metadata is republished on the default info center.
     private func fallBackToSharedCenters() {
-        guard session != nil, let player else { return }
-        session = nil
+        guard let session, let player else { return }
+        // 05-F15: unregister every target from the session's own command
+        // center before dropping the session. Whether the old center
+        // releases its targets when the session is released is system
+        // behaviour the code cannot prove — a leftover target would fire
+        // the old handler alongside the new one on the shared center —
+        // so do not rely on it. The session's center is ours alone, so
+        // removing all targets on it cannot disturb anyone else.
+        let oldCenter = session.remoteCommandCenter
+        for command in [
+            oldCenter.playCommand, oldCenter.pauseCommand,
+            oldCenter.togglePlayPauseCommand, oldCenter.nextTrackCommand,
+            oldCenter.previousTrackCommand, oldCenter.changePlaybackPositionCommand,
+            oldCenter.likeCommand, oldCenter.changeShuffleModeCommand,
+            oldCenter.changeRepeatModeCommand,
+        ] as [MPRemoteCommand] {
+            command.removeTarget(nil)
+        }
+        self.session = nil
         registerRemoteCommands(for: player)
         let rate = info[MPNowPlayingInfoPropertyPlaybackRate] as? Double ?? 0
         infoCenter.nowPlayingInfo = info.isEmpty ? nil : info
@@ -124,16 +148,28 @@ final class NowPlayingManager {
             return .success
         }
         center.nextTrackCommand.addTarget { [weak player] _ in
-            player?.next()
+            // 05-F13: report "nothing to do" instead of success when there
+            // is no track — the same guard play/pause already use.
+            guard let player, player.hasCurrentTrack else { return .noActionableNowPlayingItem }
+            player.next()
             return .success
         }
         center.previousTrackCommand.addTarget { [weak player] _ in
-            player?.previous()
+            // 05-F13: same guard as next, plus FM has no previous track
+            // (PlayerService.previous() returns immediately in FM mode),
+            // so report that instead of a silent success.
+            guard let player, player.hasCurrentTrack, !player.isFMMode else { return .noActionableNowPlayingItem }
+            player.previous()
             return .success
         }
         center.changePlaybackPositionCommand.addTarget { [weak player] event in
-            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            player?.seek(to: event.positionTime)
+            // 05-F13: with no current track there is no item to seek in —
+            // report failure instead of a silent success. hasCurrentTrack
+            // is the proxy available here; the AVPlayer itself is private
+            // to PlayerService.
+            guard let player, player.hasCurrentTrack,
+                  let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            player.seek(to: event.positionTime)
             return .success
         }
 
@@ -220,7 +256,12 @@ final class NowPlayingManager {
             AccountStore.shared.isLiked(track.id)
     }
 
-    func updateMetadata(for track: Track, duration: TimeInterval) {
+    /// - Parameter playbackRate: the rate to declare on the lock screen.
+    ///   Defaults to 1.0 (playing), preserving every existing call site.
+    ///   Pass 0 while a track is still resolving (05-F10) or when restoring
+    ///   a queue without resuming (05-F2): metadata is published but the
+    ///   lock screen shows paused instead of claiming playback.
+    func updateMetadata(for track: Track, duration: TimeInterval, playbackRate: Double = 1.0) {
         #if os(iOS)
         // A session can lose its active slot while playback was stopped;
         // claim it again as soon as a new track is put up. The player may not
@@ -233,13 +274,13 @@ final class NowPlayingManager {
             MPMediaItemPropertyAlbumTitle: track.album.name,
             MPMediaItemPropertyPlaybackDuration: duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: 0.0,
-            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyPlaybackRate: playbackRate,
             // Declare the session as audio so system surfaces treat it as a
             // complete now-playing app (best-effort hardening for #36/#40).
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         infoCenter.nowPlayingInfo = info
-        infoCenter.playbackState = .playing
+        infoCenter.playbackState = playbackRate > 0 ? .playing : .paused
         refreshLikeState()
 
         artworkTask?.cancel()

@@ -1,6 +1,7 @@
+import CryptoKit
 import Foundation
 
-enum AudioCacheSource: Codable, Equatable, Sendable {
+enum AudioCacheSource: Codable, Equatable, Sendable, Hashable {
     /// The service's own file.
     case origin
     case unblock(String)
@@ -59,6 +60,13 @@ struct AudioCacheMetadata: Codable, Equatable, Sendable {
     let fileName: String
     let byteCount: Int64
     let completedAt: Date
+    /// Which account this copy was cached for (03-F01). Nil on files
+    /// written before scoping existed: those stay readable as legacy,
+    /// unscoped copies and never match a scoped lookup.
+    /// `var` (not `let`): a defaulted `let` is NOT a memberwise-init
+    /// parameter, so the call sites below could not pass these in.
+    var accountScope: String? = nil
+    var provider: String? = nil
 }
 
 struct AudioCacheEntry: Sendable {
@@ -74,15 +82,43 @@ struct AudioCacheWriteSession: Sendable {
     let requestedQuality: String
     let servedQuality: String?
     let source: AudioCacheSource
+    /// 03-F09: the limit snapshotted when the write began. `beginWrite`
+    /// used to overwrite the shared `maximumSizeMB` and `commitAndRetain`
+    /// judged against whatever value was current at commit time, so a
+    /// limit change mid-download could discard a finished song (or admit
+    /// one over the new limit). The global limit now only moves in
+    /// `enforce(maximumSizeMB:)`; a session is judged by its own snapshot.
+    let maximumSizeMB: Int
+    var accountScope: String? = nil
+    var provider: String? = nil
+}
+
+/// What identifies one in-flight write, for coalescing (03-F12). Two
+/// writers for the same key write the same bytes, so the second
+/// `beginWrite` joins the first session instead of opening a second
+/// `.part` file. First commit wins; the loser gets `missingWriteSession`
+/// from `commitAndRetain` and falls back (direct streaming for the
+/// loader, an already-cached file for the prefetcher). Writers that
+/// disagree on the served bytes (different served quality or source)
+/// stay separate on purpose.
+private struct AudioCacheInflightKey: Hashable {
+    let trackID: Int
+    let requestedQuality: String
+    let servedQuality: String?
+    let source: AudioCacheSource
+    let accountScope: String?
+    let provider: String?
 }
 
 enum AudioCacheCommitResult: Sendable {
     case retained(entry: AudioCacheEntry, leaseID: UUID)
-    /// The cache must not retain this entry, but its partial file remains
-    /// available until the resource loader switches to direct streaming.
+    /// The cache must not retain this entry. `commitAndRetain` already
+    /// removed the write session and its partial file (03-F20); a later
+    /// `discard` from the caller is a harmless no-op.
     case deferredDiscard
-    /// The latest cache limit rejects this entry, but its partial file remains
-    /// available until the resource loader switches to direct streaming.
+    /// This write session's own limit (snapshotted in `beginWrite`,
+    /// 03-F09) rejects this entry. Like `deferredDiscard`, the session
+    /// and its partial file are already removed by `commitAndRetain`.
     case rejectedForCurrentLimit
 }
 
@@ -125,10 +161,51 @@ actor AudioCache {
     private var clearAfterWrite: Set<UUID> = []
     private var leases: [UUID: URL] = [:]
     private var clearAfterRelease: Set<URL> = []
+    /// 03-F12: in-flight writes by key, so a second writer for the same
+    /// song joins the first session instead of opening another `.part`.
+    private var inflightWrites: [AudioCacheInflightKey: UUID] = [:]
+    /// 03-F10: leased files whose on-disk size no longer matches their
+    /// metadata. They cannot be deleted while leased, so they are kept
+    /// out of `completedEntries()` and removed when the last lease ends
+    /// (see `release(_:)`). Paths are symlink-resolved, like the orphan
+    /// sweep below.
+    private var mismatchedLeasedFiles: Set<String> = []
     private var maximumSizeMB = AudioCache.defaultMaximumSizeMB
 
     /// Where the cache lives, for storage accounting.
     nonisolated var directory: URL { cacheDirectory }
+
+    /// The account whose audio is being written right now, registered by
+    /// the player when a track starts. `beginWrite` stamps it onto the
+    /// session because the resource loader and the prefetcher call
+    /// `beginWrite` without a scope of their own, and lookups with no
+    /// explicit scope read through it too. A lock-guarded box, not actor
+    /// state, so the player can set it synchronously before the resolve
+    /// task exists.
+    private final class CurrentScopeBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: (accountScope: String?, provider: String?)?
+        func get() -> (accountScope: String?, provider: String?)? {
+            lock.withLock { value }
+        }
+        func set(accountScope: String?, provider: String?) {
+            lock.withLock { value = (accountScope, provider) }
+        }
+    }
+    private let currentScopeBox = CurrentScopeBox()
+
+    /// Register the account the player is now serving, so writes the
+    /// loader and prefetcher start without a scope land under it.
+    nonisolated func setCurrentScope(accountScope: String?, provider: String?) {
+        currentScopeBox.set(accountScope: accountScope, provider: provider)
+    }
+
+    /// The scope an unscoped call resolves to: the scope the player last
+    /// registered, or legacy (unscoped) when none was ever registered.
+    private func effectiveScope(accountScope: String?, provider: String?) -> (accountScope: String?, provider: String?) {
+        if let accountScope, let provider { return (accountScope, provider) }
+        return currentScopeBox.get() ?? (nil, nil)
+    }
 
     init(cacheDirectory: URL? = nil, fileManager: FileManager = .default) {
         self.fileManager = fileManager
@@ -141,27 +218,39 @@ actor AudioCache {
     func entry(
         for trackID: Int,
         requestedQuality: String,
-        allowsUnblock: Bool
+        allowsUnblock: Bool,
+        accountScope: String? = nil,
+        provider: String? = nil
     ) throws -> AudioCacheEntry? {
-        guard let entry = try loadEntry(trackID: trackID) else { return nil }
+        let scope = effectiveScope(accountScope: accountScope, provider: provider)
+        guard let entry = try loadEntry(trackID: trackID, accountScope: scope.accountScope,
+                                        provider: scope.provider) else { return nil }
         guard entry.metadata.requestedQuality == requestedQuality else { return nil }
         guard allowsUnblock || !entry.metadata.source.requiresUnblockEnabled else { return nil }
         try touch(entry.fileURL)
         return entry
     }
 
-    func fallbackEntry(for trackID: Int, allowsUnblock: Bool) throws -> AudioCacheEntry? {
-        guard let entry = try loadEntry(trackID: trackID) else { return nil }
+    func fallbackEntry(for trackID: Int, allowsUnblock: Bool,
+                       accountScope: String? = nil, provider: String? = nil) throws -> AudioCacheEntry? {
+        let scope = effectiveScope(accountScope: accountScope, provider: provider)
+        guard let entry = try loadEntry(trackID: trackID, accountScope: scope.accountScope,
+                                        provider: scope.provider) else { return nil }
         guard allowsUnblock || !entry.metadata.source.requiresUnblockEnabled else { return nil }
         try touch(entry.fileURL)
         return entry
     }
 
     /// Tracks with a complete cached copy this player may use, for offline
-    /// availability; the same rule as `fallbackEntry`.
-    func cachedTrackIDs(allowsUnblock: Bool) throws -> Set<Int> {
+    /// availability; the same rule as `fallbackEntry`. With no scope given,
+    /// every account's copies count (the historical callers' behaviour);
+    /// with one, only that account's copies count.
+    func cachedTrackIDs(allowsUnblock: Bool, accountScope: String? = nil,
+                        provider: String? = nil) throws -> Set<Int> {
         Set(try completedEntries()
             .filter { allowsUnblock || !$0.metadata.source.requiresUnblockEnabled }
+            .filter { accountScope == nil || $0.metadata.accountScope == accountScope }
+            .filter { provider == nil || $0.metadata.provider == provider }
             .map(\.metadata.trackID))
     }
 
@@ -173,10 +262,29 @@ actor AudioCache {
 
     func release(_ leaseID: UUID) throws {
         guard let fileURL = leases.removeValue(forKey: leaseID) else { return }
-        if !leases.values.contains(fileURL), clearAfterRelease.remove(fileURL) != nil {
-            try removeCompletedFile(at: fileURL)
+        if !leases.values.contains(fileURL) {
+            // 03-F10: a leased file whose size stopped matching its
+            // metadata is deleted here, now that nothing plays it; a
+            // plain cleared file goes the same way.
+            let wasMismatched = mismatchedLeasedFiles.remove(fileURL.resolvingSymlinksInPath().path) != nil
+            if wasMismatched || clearAfterRelease.remove(fileURL) != nil {
+                try removeCompletedFile(at: fileURL)
+            }
         }
         try enforce(maximumBytes: Int64(maximumSizeMB) * 1_000_000)
+    }
+
+    /// Whether a write for this song is already in flight (03-F12). Lets a
+    /// caller skip starting a duplicate download before it spends the
+    /// traffic — the loader and the prefetcher cannot see each other, but
+    /// they can both see this.
+    func hasInflightWrite(trackID: Int, requestedQuality: String,
+                          accountScope: String? = nil, provider: String? = nil) -> Bool {
+        let scope = effectiveScope(accountScope: accountScope, provider: provider)
+        return inflightWrites.keys.contains {
+            $0.trackID == trackID && $0.requestedQuality == requestedQuality
+                && $0.accountScope == scope.accountScope && $0.provider == scope.provider
+        }
     }
 
     func beginWrite(
@@ -185,11 +293,29 @@ actor AudioCache {
         servedQuality: String?,
         source: AudioCacheSource,
         fileExtension: String,
-        maximumSizeMB: Int
+        maximumSizeMB: Int,
+        accountScope: String? = nil,
+        provider: String? = nil
     ) throws -> AudioCacheWriteSession {
-        self.maximumSizeMB = max(maximumSizeMB, 0)
+        // 03-F09: snapshot the limit into the session; the shared
+        // `maximumSizeMB` is no longer touched here, so a limit change
+        // while this song downloads cannot change its commit verdict.
+        let sessionLimitMB = max(maximumSizeMB, 0)
         try ensureDirectories()
         try removeInactivePartialFiles()
+        let scope = effectiveScope(accountScope: accountScope, provider: provider)
+        // 03-F12: a write for the exact same bytes is already running —
+        // join it instead of opening a second `.part` file for the same
+        // song. First commit wins; the loser gets `missingWriteSession`.
+        let inflightKey = AudioCacheInflightKey(
+            trackID: trackID, requestedQuality: requestedQuality,
+            servedQuality: servedQuality, source: source,
+            accountScope: scope.accountScope, provider: scope.provider
+        )
+        if let existingID = inflightWrites[inflightKey],
+           let existing = activeWrites[existingID] {
+            return existing
+        }
         let id = UUID()
         let normalizedFileExtension = try sanitizedFileExtension(fileExtension)
         let partialFileURL = partialDirectory.appendingPathComponent("\(id.uuidString).part")
@@ -205,9 +331,13 @@ actor AudioCache {
             trackID: trackID,
             requestedQuality: requestedQuality,
             servedQuality: servedQuality,
-            source: source
+            source: source,
+            maximumSizeMB: sessionLimitMB,
+            accountScope: scope.accountScope,
+            provider: scope.provider
         )
         activeWrites[id] = session
+        inflightWrites[inflightKey] = id
         return session
     }
 
@@ -220,24 +350,56 @@ actor AudioCache {
             throw AudioCacheError.missingWriteSession
         }
         guard byteCount > 0 else {
+            removeInflightMapping(for: session)
             activeWrites.removeValue(forKey: session.id)
             clearAfterWrite.remove(session.id)
             try removePartialFile(at: session.partialFileURL)
             throw AudioCacheError.emptyFile
         }
         guard !clearAfterWrite.contains(session.id) else {
+            // 03-F20: clean up here instead of trusting the caller to
+            // `discard` afterwards — a forgotten discard used to leak the
+            // `.part` file and the `activeWrites` entry for good. The
+            // loader may still be streaming from the partial file in the
+            // brief window before it switches to direct streaming; it
+            // falls back to a direct request if the file is already gone
+            // (see CachingAudioResourceLoader.respondWithCachedData).
+            removeInflightMapping(for: session)
+            activeWrites.removeValue(forKey: session.id)
+            clearAfterWrite.remove(session.id)
+            try removePartialFile(at: session.partialFileURL)
             return .deferredDiscard
         }
-        guard byteCount <= Int64(maximumSizeMB) * 1_000_000 else {
+        // 03-F01: a write that started under another account must not land
+        // in this account's cache. The loader keeps streaming from the
+        // partial file, so discarding here only drops the retained copy.
+        if let current = currentScopeBox.get(),
+           session.accountScope != current.accountScope || session.provider != current.provider {
+            removeInflightMapping(for: session)
+            activeWrites.removeValue(forKey: session.id)
+            clearAfterWrite.remove(session.id)
+            try removePartialFile(at: session.partialFileURL)
+            return .deferredDiscard
+        }
+        // 03-F09: judged against this session's own snapshot from
+        // `beginWrite`, not the latest global limit.
+        guard byteCount <= Int64(session.maximumSizeMB) * 1_000_000 else {
+            removeInflightMapping(for: session)
+            activeWrites.removeValue(forKey: session.id)
+            clearAfterWrite.remove(session.id)
+            try removePartialFile(at: session.partialFileURL)
             return .rejectedForCurrentLimit
         }
+        removeInflightMapping(for: session)
         activeWrites.removeValue(forKey: session.id)
         clearAfterWrite.remove(session.id)
 
         try ensureDirectories()
         let fileName = session.finalFileURL.lastPathComponent
         let finalFileURL = session.finalFileURL
-        let previousEntry = try loadEntry(trackID: session.trackID)
+        let previousEntry = try loadEntry(trackID: session.trackID,
+                                          accountScope: session.accountScope,
+                                          provider: session.provider)
 
         try fileManager.moveItem(at: session.partialFileURL, to: finalFileURL)
         let metadata = AudioCacheMetadata(
@@ -248,11 +410,14 @@ actor AudioCache {
             contentType: contentType,
             fileName: fileName,
             byteCount: byteCount,
-            completedAt: .now
+            completedAt: .now,
+            accountScope: session.accountScope,
+            provider: session.provider
         )
         do {
             try JSONEncoder().encode(metadata).write(
-                to: metadataURL(for: session.trackID), options: .atomic
+                to: metadataURL(for: session.trackID, accountScope: session.accountScope,
+                                provider: session.provider), options: .atomic
             )
         } catch {
             do {
@@ -281,9 +446,19 @@ actor AudioCache {
     }
 
     func discard(_ session: AudioCacheWriteSession) throws {
+        removeInflightMapping(for: session)
         activeWrites.removeValue(forKey: session.id)
         clearAfterWrite.remove(session.id)
         try removePartialFile(at: session.partialFileURL)
+    }
+
+    /// Drops the in-flight entry pointing at this session, if any. Called
+    /// on every terminal path of a write (commit, discard, empty file) so
+    /// a later `beginWrite` for the same song starts a fresh session.
+    private func removeInflightMapping(for session: AudioCacheWriteSession) {
+        for (key, id) in inflightWrites where id == session.id {
+            inflightWrites.removeValue(forKey: key)
+        }
     }
 
     func enforce(maximumSizeMB: Int) throws {
@@ -338,9 +513,10 @@ actor AudioCache {
         try fileManager.createDirectory(at: partialDirectory, withIntermediateDirectories: true)
     }
 
-    private func loadEntry(trackID: Int) throws -> AudioCacheEntry? {
+    private func loadEntry(trackID: Int, accountScope: String? = nil,
+                           provider: String? = nil) throws -> AudioCacheEntry? {
         try ensureDirectories()
-        let metadataURL = metadataURL(for: trackID)
+        let metadataURL = metadataURL(for: trackID, accountScope: accountScope, provider: provider)
         guard fileManager.fileExists(atPath: metadataURL.path) else { return nil }
         let metadata: AudioCacheMetadata
         do {
@@ -356,6 +532,14 @@ actor AudioCache {
         guard metadata.trackID == trackID else {
             try fileManager.removeItem(at: metadataURL)
             print("Audio cache removed metadata stored under the wrong track id: \(trackID)")
+            return nil
+        }
+        // A scoped lookup must never match a file stamped for another
+        // account, and a legacy unscoped file never matches a scoped
+        // lookup. The filename already separates them; this is the second
+        // check, on the stamped values themselves. A mismatch is not
+        // deleted: the file may belong to another account.
+        guard metadata.accountScope == accountScope, metadata.provider == provider else {
             return nil
         }
         let fileURL: URL
@@ -401,7 +585,9 @@ actor AudioCache {
                     AudioCacheMetadata.self,
                     from: Data(contentsOf: metadataFile)
                 )
-                guard metadataFile.lastPathComponent == "\(metadata.trackID).json" else {
+                guard metadataFile.lastPathComponent == Self.metadataFileName(
+                    trackID: metadata.trackID, accountScope: metadata.accountScope,
+                    provider: metadata.provider) else {
                     throw AudioCacheError.invalidFileName
                 }
                 let fileURL = try completedFileURL(for: metadata)
@@ -410,12 +596,21 @@ actor AudioCache {
                     continue
                 }
                 let entry = AudioCacheEntry(fileURL: fileURL, metadata: metadata)
-                let hasExpectedSize = leases.values.contains(fileURL)
-                    ? true
-                    : try fileSize(of: fileURL) == metadata.byteCount
-                guard hasExpectedSize else {
-                    try removeEntry(entry)
-                    print("Audio cache removed an incomplete file for track \(metadata.trackID).")
+                // 03-F10: a leased file used to skip the size check
+                // entirely, so an externally truncated file kept being
+                // counted (and offered to `cachedTrackIDs`) until its
+                // lease ended. A stat is cheap: check the size even when
+                // leased. A mismatch is logged and the file is kept out
+                // of the results; it is deleted when its last lease ends
+                // (see `release(_:)`), not while something plays it.
+                guard try fileSize(of: fileURL) == metadata.byteCount else {
+                    if leases.values.contains(fileURL) {
+                        mismatchedLeasedFiles.insert(fileURL.resolvingSymlinksInPath().path)
+                        print("Audio cache found a leased file with an unexpected size for track \(metadata.trackID); it will be removed when its lease ends.")
+                    } else {
+                        try removeEntry(entry)
+                        print("Audio cache removed an incomplete file for track \(metadata.trackID).")
+                    }
                     continue
                 }
                 entries.append(entry)
@@ -439,8 +634,26 @@ actor AudioCache {
         return entries
     }
 
-    private func metadataURL(for trackID: Int) -> URL {
-        cacheDirectory.appendingPathComponent("\(trackID).json")
+    private func metadataURL(for trackID: Int, accountScope: String? = nil,
+                             provider: String? = nil) -> URL {
+        cacheDirectory.appendingPathComponent(Self.metadataFileName(
+            trackID: trackID, accountScope: accountScope, provider: provider))
+    }
+
+    /// Metadata filenames carry the account scope: a legacy file stays
+    /// `<trackID>.json`, a scoped file is `<trackID>-<digest>.json` where
+    /// the digest covers scope, provider and track id. Old files are never
+    /// renamed; they simply never match a scoped lookup.
+    private static func metadataFileName(trackID: Int, accountScope: String?,
+                                         provider: String?) -> String {
+        guard let accountScope, let provider else { return "\(trackID).json" }
+        return "\(trackID)-\(scopeDigest(accountScope: accountScope, provider: provider, trackID: trackID)).json"
+    }
+
+    private static func scopeDigest(accountScope: String, provider: String, trackID: Int) -> String {
+        let input = "\(accountScope)|\(provider)|\(trackID)"
+        let digest = SHA256.hash(data: Data(input.utf8))
+        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     private func completedFileURL(for metadata: AudioCacheMetadata) throws -> URL {
@@ -482,7 +695,9 @@ actor AudioCache {
 
     private func removeEntry(_ entry: AudioCacheEntry) throws {
         try removeFileIfPresent(at: entry.fileURL)
-        let metadataURL = metadataURL(for: entry.metadata.trackID)
+        let metadataURL = metadataURL(for: entry.metadata.trackID,
+                                      accountScope: entry.metadata.accountScope,
+                                      provider: entry.metadata.provider)
         if fileManager.fileExists(atPath: metadataURL.path) {
             try fileManager.removeItem(at: metadataURL)
         }

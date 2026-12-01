@@ -28,11 +28,19 @@ struct SkeletonCardView: View {
 }
 
 struct SkeletonShelf: View {
+    /// Fixed card size when the shelf it mirrors uses one (home shelves
+    /// use 160pt cards); nil keeps the fitted size.
+    var cardSize: CGFloat? = nil
+    /// Row height of the shelf it mirrors (home cover shelves: 224/232).
+    var rowHeight: CGFloat = Theme.Layout.coverShelfHeight
+    /// Title-line height of the shelf it mirrors (home 22pt titles: 28).
+    var titleHeight: CGFloat = 20
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
-            SkeletonView(cornerRadius: Theme.Radius.badge).frame(width: 120, height: 20)
+            SkeletonView(cornerRadius: Theme.Radius.badge).frame(width: 120, height: titleHeight)
             GeometryReader { geometry in
-                let cardSize = Theme.Layout.fittedShelfCardSize(availableWidth: geometry.size.width, leadingInset: 0)
+                let cardSize = cardSize ?? Theme.Layout.fittedShelfCardSize(availableWidth: geometry.size.width, leadingInset: 0)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.Spacing.component) {
                         ForEach(0..<6, id: \.self) { _ in
@@ -41,7 +49,7 @@ struct SkeletonShelf: View {
                     }
                 }
             }
-            .frame(height: Theme.Layout.coverShelfHeight)
+            .frame(height: rowHeight)
         }
     }
 }
@@ -91,12 +99,32 @@ extension View {
 
 // MARK: - Section header
 
+/// Home section titles: 22pt bold (Apple Music section headers).
+/// Same value as the shared `sectionTitle`: every section title in
+/// the app is 22pt bold, home or not — the token stays so the
+/// `largeTitle` branch of SectionHeader keeps one place to read it.
+/// Home cover-card titles are 17pt semibold, via `homeCardTitle`
+/// and `CoverCardBody(titleFont:)`.
+extension Theme.Typography {
+    static let homeSectionTitle: Font = .title2.bold()
+    /// Home cover-card titles: 17pt semibold.
+    static let homeCardTitle: Font = .headline.weight(.semibold)
+}
+
 struct SectionHeader: View {
     let title: LocalizedStringKey
     var subtitle: String?
     var action: (() -> Void)?
+    /// All section titles are 22pt bold (Apple Music scale), home or
+    /// not. `largeTitle` only enlarges the chevron (15pt vs 13pt).
+    var largeTitle: Bool = false
 
     @State private var isHovering = false
+
+    private var titleFont: Font {
+        largeTitle ? Theme.Typography.homeSectionTitle
+            : Theme.Typography.sectionTitle
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -104,10 +132,10 @@ struct SectionHeader: View {
                 Button(action: action) {
                     HStack(spacing: Theme.Spacing.tight) {
                         Text(title)
-                            .font(Theme.Typography.sectionTitle.weight(.semibold))
+                            .font(titleFont)
                             .foregroundStyle(.primary)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: largeTitle ? 15 : 13, weight: .semibold))
                             // Deliberate: the chevron is a quiet affordance,
                             // not an accent action.
                             .foregroundStyle(.tertiary)
@@ -120,7 +148,7 @@ struct SectionHeader: View {
                 }
             } else {
                 Text(title)
-                    .font(Theme.Typography.sectionTitle.weight(.semibold))
+                    .font(titleFont)
             }
             if let subtitle {
                 Text(subtitle)
@@ -461,5 +489,228 @@ final class MarqueeTextView: PlatformView {
             view.update(text: text, fontSize: fontSize, weight: weight)
         }
         #endif
+    }
+}
+
+// MARK: - Shelf states
+
+/// Inline load-failure row for a shelf section: quiet "加载失败" label +
+/// the failure detail + a small bordered retry button.
+///
+/// The same shape the home slots used inline (HomeDiscoverySections,
+/// QishuiHomeView, ExploreView): the label and the detail share
+/// `Typography.secondary`, the button is `.bordered` + `.controlSize(.small)`
+/// with a 44pt minimum hit area, and the row is inset to
+/// `Layout.contentInset` on both sides so the label sits on the section
+/// title line and the button on the column edge. Callers do not add
+/// their own horizontal padding.
+struct ShelfErrorRow: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.small) {
+            Text("加载失败")
+                .font(Theme.Typography.secondary)
+                .foregroundStyle(.secondary)
+            Text(message)
+                .font(Theme.Typography.secondary)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer()
+            Button("重试", action: retry)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .frame(minHeight: 44)
+        }
+        .padding(.horizontal, Theme.Layout.contentInset)
+    }
+}
+
+/// Compact empty state for a shelf section: one centred secondary line.
+/// Completes the loading / error / empty trio for cover shelves and song
+/// columns (loading is SkeletonShelf / SongRowsSkeleton, error is
+/// ShelfErrorRow). Playlist shelves that want the full centred state use
+/// EmptyStateView instead.
+struct ShelfEmptyRow: View {
+    let title: LocalizedStringKey
+
+    var body: some View {
+        Text(title)
+            .font(Theme.Typography.secondary)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Theme.Layout.contentInset)
+            .padding(.vertical, Theme.Spacing.section)
+    }
+}
+
+// MARK: - Home greeting
+
+/// Time-of-day greeting + profile entry for the home page header.
+///
+/// Left: the greeting in `Typography.pageTitle` (34pt bold on iOS,
+/// already the Apple Music size — the font is not changed by the W1
+/// visual leg) with the signed-in name / platform line under it in
+/// `Typography.body`; signed out there is no second line and no login
+/// slogan. Right: a 56pt circular avatar — the account photo when there
+/// is a URL, otherwise the `person.crop.circle.fill` glyph in tertiary —
+/// the whole circle is the tap target. Horizontal insets come from the
+/// caller, like SectionHeader.
+struct HomeGreetingHeader: View {
+    let greeting: String
+    let avatarURL: URL?
+    let onPersonalTap: () -> Void
+
+    var body: some View {
+        // Top-aligned like PageTitleHeader: the greeting's top edge is
+        // the row's top edge, so home sits at the same height as every
+        // other page (chen 2026-12-01: the nickname under the greeting is
+        // gone, and the title must line up with the other pages).
+        HStack(alignment: .top, spacing: Theme.Spacing.component) {
+            Text(greeting)
+                .font(Theme.Typography.pageTitle)
+                .lineLimit(1)
+            Spacer()
+            Button(action: onPersonalTap) {
+                AccountAvatarImage(avatarURL: avatarURL)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 56, height: 56)
+            .contentShape(Circle())
+            .accessibilityLabel("个人")
+            .contextMenu { AvatarPlatformMenu() }
+        }
+    }
+}
+
+/// The 56pt circular account avatar the home greeting and every page
+/// title use: the account photo when there is a URL, otherwise the
+/// `person.crop.circle.fill` glyph in tertiary. One shared view so the
+/// two never drift apart (same size, same fallback, same ring).
+struct AccountAvatarImage: View {
+    let avatarURL: URL?
+
+    var body: some View {
+        if let avatarURL {
+            CachedAsyncImage(url: avatarURL) {
+                fallbackAvatar
+            }
+            .frame(width: 56, height: 56)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+        } else {
+            fallbackAvatar
+        }
+    }
+
+    private var fallbackAvatar: some View {
+        Image(systemName: "person.crop.circle.fill")
+            .font(.system(size: 56))
+            .foregroundStyle(.tertiary)
+            .frame(width: 56, height: 56)
+            .clipShape(Circle())
+    }
+}
+
+/// Long-press menu on the account avatar: switch platform (chen 2026-12-01).
+/// The avatar sits on every page, so it is the fastest way to switch — no
+/// trip into Settings. `selectProvider` restores the platform's saved
+/// account when there is one, otherwise the platform opens as guest; the
+/// current platform carries the checkmark and tapping it is a no-op.
+/// A failed switch (e.g. a saved session that no longer restores) shows
+/// the error as a toast, the same way the manager reports a double-switch.
+private struct AvatarPlatformMenu: View {
+    @EnvironmentObject private var account: AccountStore
+    @ObservedObject private var manager = MusicAccountManager.shared
+
+    var body: some View {
+        ForEach(MusicProvider.allCases) { provider in
+            Button {
+                Task {
+                    do { try await manager.selectProvider(provider) }
+                    catch { ToastCenter.shared.show(error.localizedDescription) }
+                }
+            } label: {
+                Label {
+                    Text(provider.name)
+                } icon: {
+                    if provider == account.provider {
+                        Image(systemName: "checkmark")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Big in-content page title + account avatar — the uniform title row
+/// for every browsing page (the home greeting variant is
+/// HomeGreetingHeader). The title sits on the content's leading edge
+/// (`Theme.Layout.contentInset`, 24pt) because it lives inside the scroll
+/// content: the system large title's frame starts at the navigation bar's
+/// 16pt layout margin, which put its ink ~4pt left of the content
+/// (measured 21.3pt vs 24pt, 2026-12-01), and no supported API moves that
+/// frame — so the big title is this row, not the system one. The page
+/// keeps its `.navigationTitle` + `.inline`, so the small title still
+/// shows in the collapsed bar (and macOS still reads the band title from
+/// (and macOS still reads the band title from
+/// it). The avatar is the same 56pt account avatar as home, and taps to
+/// the same place: the Settings sheet when signed in, the login sheet
+/// when signed out. The row is top-aligned: the title's top edge sits on
+/// the row's top edge, exactly where home's greeting starts — a centred
+/// row put the single-line title ~9pt below the greeting (measured on
+/// chen's phone, 2026-12-01: 我的 top 413px vs 下午好 top 386px). Set
+/// `showAvatar` false on 我的: its profile card below already carries
+/// the 72pt avatar, and the title keeps its height either way — the
+/// row top is the title top, avatar or not.
+struct PageTitleHeader: View {
+    let title: String
+    var showAvatar: Bool = true
+
+    @EnvironmentObject private var account: AccountStore
+    @Environment(\.presentSettingsSheet) private var presentSettingsSheet
+    @Environment(\.openLogin) private var openLogin
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.component) {
+            Text(title)
+                .font(Theme.Typography.pageTitle)
+                .lineLimit(1)
+            Spacer()
+            if showAvatar {
+                Button(action: onPersonalTap) {
+                    AccountAvatarImage(avatarURL: account.profile?.avatarUrl.flatMap { URL(string: $0) })
+                }
+                .buttonStyle(.plain)
+                .frame(width: 56, height: 56)
+                .contentShape(Circle())
+                .accessibilityLabel("个人")
+                .contextMenu { AvatarPlatformMenu() }
+            }
+        }
+    }
+
+    private func onPersonalTap() {
+        if account.isLoggedIn {
+            presentSettingsSheet()
+        } else {
+            openLogin()
+        }
+    }
+}
+
+/// Time-of-day greeting text only — never carries a name.
+enum HomeGreeting {
+    static func text(for date: Date = Date()) -> String {
+        switch Calendar.current.component(.hour, from: date) {
+        case 5..<12:
+            return "早上好"
+        case 12..<18:
+            return "下午好"
+        default:
+            return "晚上好"
+        }
     }
 }

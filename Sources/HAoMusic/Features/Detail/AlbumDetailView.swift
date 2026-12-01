@@ -1,5 +1,13 @@
 import SwiftUI
 
+/// Cover-shelf row for 17pt card titles, matching the home shelves
+/// (218pt iOS / 226pt macOS).
+#if os(iOS)
+private let detailCoverShelfHeight: CGFloat = 218
+#else
+private let detailCoverShelfHeight: CGFloat = 226
+#endif
+
 struct AlbumDetailView: View {
     let albumID: Int
 
@@ -64,7 +72,7 @@ struct AlbumDetailView: View {
     }
 
     private var onlineContent: some View {
-        TrackListScrollView(trackIDs: displayedTracks.map(\.id), spacing: Theme.Spacing.section) {
+        TrackListScrollView(trackIDs: displayedTracks.map(\.id), spacing: Theme.Layout.sectionSpacing) {
             if let album {
                 if isCompact {
                     compactHeader(album)
@@ -89,35 +97,60 @@ struct AlbumDetailView: View {
             } else if let errorMessage {
                 ErrorStateView(message: errorMessage) { Task { await load() } }
                     .frame(minHeight: 400)
+            } else {
+                EmptyStateView(icon: "square.stack", title: "无法载入专辑")
+                    .frame(minHeight: 400)
             }
         } rows: { layout in
-            TrackListView(tracks: displayedTracks, source: .album(albumID),
+            TrackListView(tracks: displayedTracks, style: .albumTrack, source: .album(albumID),
                           context: album.map { .album(id: albumID, name: $0.name) }, layout: layout)
-                .padding(.horizontal, isCompact ? 6 : Theme.Layout.trackListInset)
+                .padding(.horizontal, Theme.Layout.trackListInset)
         } footer: {
-            VStack(alignment: .leading, spacing: isCompact ? Theme.Spacing.component : Theme.Spacing.section) {
-                if !otherAlbums.isEmpty {
-                    SectionHeader(title: "该歌手的其他专辑")
-                        .padding(.horizontal, isCompact ? Theme.Spacing.component : Theme.Layout.contentInset)
-                        .padding(.top, Theme.Spacing.control)
+            // Both gaps are the 28pt section gap, like home / Explore.
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+                VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+                    if !isLoading, errorMessage == nil {
+                        if tracks.isEmpty {
+                            Text("专辑暂无歌曲")
+                                .font(Theme.Typography.secondary)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, Theme.Layout.emptyStateInset)
+                        } else if displayedTracks.isEmpty {
+                            Text("没有匹配的歌曲")
+                                .font(Theme.Typography.secondary)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, Theme.Layout.emptyStateInset)
+                        }
+                    }
+                    if !otherAlbums.isEmpty {
+                        VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
+                            SectionHeader(title: "该歌手的其他专辑", largeTitle: true)
+                                .padding(.horizontal, Theme.Layout.contentInset)
 
-                    SectionShelfScroll(edgeInset: isCompact ? Theme.Spacing.component : Theme.Layout.contentInset,
-                                       rowHeight: Theme.Layout.coverShelfHeight) {
-                        ForEach(Array(otherAlbums.enumerated()), id: \.element.id) { index, item in
-                            NavigationLink(value: Destination.album(item.id)) {
-                                CoverCardBody(
-                                    coverURL: item.picUrl?.resizedImageURL(512),
-                                    title: item.name,
-                                    subtitle: Formatters.date(fromMS: item.publishTime)
-                                )
+                            SectionShelfScroll(edgeInset: Theme.Layout.contentInset,
+                                               rowHeight: detailCoverShelfHeight) {
+                                ForEach(Array(otherAlbums.enumerated()), id: \.element.id) { index, item in
+                                    NavigationLink(value: Destination.album(item.id)) {
+                                        CoverCardBody(
+                                            coverURL: item.picUrl?.resizedImageURL(512),
+                                            title: item.name,
+                                            subtitle: Formatters.date(fromMS: item.publishTime),
+                                            titleLineLimit: Theme.Layout.shelfTitleLineLimit,
+                                            titleFont: Theme.Typography.homeCardTitle
+                                        )
+                                    }
+                                    .buttonStyle(.interactiveCard)
+                                    .staggeredAppearance(index: index, id: "album-other-\(item.id)")
+                                }
                             }
-                            .buttonStyle(.interactiveCard)
-                            .staggeredAppearance(index: index, id: "album-other-\(item.id)")
                         }
                     }
                 }
                 PlayerClearanceSpacer()
             }
+            .padding(.bottom, Theme.Layout.contentInset - 8)
         }
         #if os(macOS)
         .navigationTitle(album?.name ?? String(localized: "专辑"))
@@ -181,6 +214,9 @@ struct AlbumDetailView: View {
                         player.play(tracks: displayedTracks, source: .album(albumID),
                                     context: .album(id: albumID, name: album.name))
                     },
+                    onShuffle: { playShuffled() },
+                    canShuffle: !displayedTracks.isEmpty,
+                    shareText: albumShareText,
                     saveAccessibilityLabel: isSubscribed ? String(localized: "取消收藏专辑") : String(localized: "收藏专辑")
                 ) {
                     Menu {
@@ -233,9 +269,14 @@ struct AlbumDetailView: View {
             description: album.description
         ) {
             HStack(spacing: Theme.Spacing.control) {
-                DetailPlayButton {
+                DetailPlayButton(disabled: tracks.isEmpty) {
                     player.play(tracks: tracks, source: .album(albumID),
                                 context: .album(id: albumID, name: album.name))
+                }
+
+                DetailSecondaryButton(title: String(localized: "随机播放"), systemImage: "shuffle",
+                                      disabled: tracks.isEmpty) {
+                    playShuffled()
                 }
 
                 DownloadCollectionButton(tracks: tracks, owner: "album:\(albumID)", name: album.name)
@@ -248,8 +289,35 @@ struct AlbumDetailView: View {
                         toggleSubscribe()
                     }
                 }
+
+                DetailShareButton(shareText: albumShareText)
             }
         }
+    }
+
+    /// 随机播放：开随机队列（若未开），从一首随机歌起播，之后按随机
+    /// 顺序走。只用 PlayerService 已有的 toggleShuffle / play，不碰 Core。
+    /// 搜歌过滤后只随机播过滤出的歌，与全部播放保持一致。
+    private func playShuffled() {
+        guard !displayedTracks.isEmpty else { return }
+        if !player.shuffleEnabled { player.toggleShuffle() }
+        player.play(tracks: displayedTracks, source: .album(albumID),
+                    startAt: displayedTracks.randomElement(),
+                    context: album.map { .album(id: albumID, name: $0.name) })
+    }
+
+    /// 分享文案：真实专辑名、歌手、曲数；链接只在网易平台时附网易
+    /// 专辑页，其他平台的 id 在网易站上无对应页，不附。
+    private var albumShareText: String {
+        guard let album else { return String(localized: "专辑") }
+        var text = album.name
+        if let artist = headerArtist?.name { text += " · \(artist)" }
+        text += " · \(tracks.count) 首歌曲"
+        if account.provider == .netease, albumID > 0,
+           let url = Upstream.webURL("/#/album?id=\(albumID)") {
+            text += "\n\(url.absoluteString)"
+        }
+        return text
     }
 
     private var totalDuration: String {
