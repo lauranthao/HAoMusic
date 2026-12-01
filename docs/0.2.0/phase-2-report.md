@@ -75,13 +75,13 @@ chen 2026-12-01 22:12 回“2”定：回退到 build 2 的行。**主 agent 按
 |---|---|---|
 | 本地 `swiftc -parse`（改动的 2 个文件） | DONE，2/2 通过，0 失败 | swiftc 6.2；注意：`-parse` 只查语法，类型错误查不出 |
 | 磁盘 vs 工程审计 | DONE | 267 个 Swift 文件，2 个 NO_FILEREF——`CachingAudioResourceLoader+Delegates.swift`、`SyncRecord+Presentation.swift`，均为 `+` 文件名误报（已知规则），实际 0 缺失；本次零新增 Swift 文件 |
-| Bitrise primary（编译 + 9 个旧测试） | NOT STARTED | 由主 agent 跑；本报告的测试结论以 Bitrise 为准 |
+| Bitrise primary（编译 + 9 个旧测试） | DONE | primary #52 SUCCESS（2026-12-01 22:33，2 分 12 秒，Xcode 26.2 / M2 Pro Large；xcodebuild 日志 “Executed 117 tests, with 0 failures”；Tests 标签页显示 0 是因为工作流用 script 跑 xcodebuild、未导出测试报告，以日志为准；日志里的 nw_socket 警告只是模拟器网络套接字警告，不是测试失败） |
 
 ## 6. 测试结果
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 9 个旧测试（AccountSwitch / AudioCacheKey / DownloadResume / NowPlayingRate / PlaybackSession / SleepTimer / TestHelpers / UnblockFailureMemory / UnblockMatch） | NOT STARTED | Linux 跑不了 XCTest；待主 agent 跑 Bitrise primary。本阶段未改任何测试文件、未改任何被测逻辑（只改 HomeView / HomeDiscoverySections 的 token 引用与注释），预期无影响，但**没看到通过就不写通过** |
+| 9 个旧测试（AccountSwitch / AudioCacheKey / DownloadResume / NowPlayingRate / PlaybackSession / SleepTimer / TestHelpers / UnblockFailureMemory / UnblockMatch） | DONE | primary #52：117 个测试全部通过，0 失败；各套件 15/12/13/5/27/8/12/25，合计 117 |
 | 视觉对齐检查表 | DONE（本地核对，见 §3.3） | token 值已逐项 grep 核对；真实渲染待真机检查 |
 | grep：零紫色 | DONE | `Features/Home/` + `DesignSystem/` 内 `purple` 0 处 |
 | grep：零新增硬编码颜色 | DONE | 本阶段改动只把字面量换成已有 token，未引入任何新颜色值 |
@@ -137,7 +137,7 @@ chen 2026-12-01 22:12 回“2”定：回退到 build 2 的行。**主 agent 按
 ## 9. 尚未完成的任务
 
 - **featured row 回退到 build 2**（§4，DONE）——主 agent 已亲自回退；Bitrise 通过后 Phase 2 完成。
-- Bitrise primary（编译 + 9 个旧测试）— 由主 agent 跑。
+- Bitrise primary（编译 + 9 个旧测试）— primary #52 SUCCESS，117/117 通过（2026-12-01 22:33）；Phase 2 完成，Phase 3 已启动。
 - 真机视觉检查：首页各区（精选行回退后、骨架、失败/空状态、深浅色）——Appetize 额度已空，待 chen 手机或 AWS Device Farm。
 - 本地化：本次零新增/改动用户可见字符串，无 `.strings` 改动。
 
@@ -146,4 +146,4 @@ chen 2026-12-01 22:12 回“2”定：回退到 build 2 的行。**主 agent 按
 1. **featured row 回退** — DONE：主 agent 亲自恢复（§4），未凭记忆重建，全以 `git show 27e519a:` 为准。
 2. **榜单形态**（§8 P2）：简报的“竖排榜单行”与当前横向榜单卡不一致。建议维持现状（理由见 §8）；如 chen 明确要竖排，单独立项，不在 Phase 2 尾巴上改。
 3. **macOS `homeCardTitle` 13 → 15**（§8 P2）：建议 Phase 3 时改（改 token 一行，影响 Home/Detail/Explore/Search/Library 的 macOS 标题，需 macOS 目视确认）。
-4. **Phase 3 启动条件**：featured row 回退落地 + Bitrise primary 通过后，再派 Phase 3 协调人。
+4. **Phase 3 启动条件** — 已满足：featured row 回退落地 + Bitrise primary #52 通过；Phase 3 协调人已派。
