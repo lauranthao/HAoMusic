@@ -33,9 +33,9 @@ struct SongSearchSummary: View {
 #if os(iOS)
 /// The revealed search row of a song list: the capsule search bar and 取消.
 /// Built on PlaylistSearchBar — the one search surface — so the field, its
-/// glass, its icon and its hint match every other in-list search. The
-/// UISearchBar implementation (PlaylistSearchField) is leftover dead code:
-/// kept only because a global usage check was not possible here.
+/// glass, its icon and its hint match every other in-list search. The old
+/// UISearchBar implementation (PlaylistSearchField) is already gone: a
+/// repo-wide check finds no definition and no use of it, only this comment.
 struct ListSearchBar: View {
     @Binding var text: String
     @Binding var isFocused: Bool

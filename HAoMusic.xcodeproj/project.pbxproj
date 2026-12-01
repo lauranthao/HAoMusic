@@ -1805,6 +1805,7 @@
 				00E8EA6B2FFB83A40798EE17,
 				D7B91E438F06D89C080A5B77,
 				6912B492815A76E90D211E9C,
+				C50166D049BA690F331C5347,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1918,6 +1919,7 @@
 				CBB73017AC0B6DF0EF393A40,
 				8969ED980C7337B641A77983,
 				85C78255061CA5FB5F10BCD2,
+				D267B759CD4ECC08CED31C04,
 			);
 			path = HAoMusicTests;
 			sourceTree = "<group>";
@@ -1934,6 +1936,8 @@
 		D7B91E438F06D89C080A5B77 = {isa = PBXBuildFile; fileRef = 8969ED980C7337B641A77983; };
 		85C78255061CA5FB5F10BCD2 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistStoreTests.swift; sourceTree = "<group>"; };
 		6912B492815A76E90D211E9C = {isa = PBXBuildFile; fileRef = 85C78255061CA5FB5F10BCD2; };
+		D267B759CD4ECC08CED31C04 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchViewModelTests.swift; sourceTree = "<group>"; };
+		C50166D049BA690F331C5347 = {isa = PBXBuildFile; fileRef = D267B759CD4ECC08CED31C04; };
 		CA89BC1A18CA4BFE690FEEE7 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnblockFailureMemoryTests.swift; sourceTree = "<group>"; };
 		1AFF3394A026737C247D5995 = {isa = PBXBuildFile; fileRef = CA89BC1A18CA4BFE690FEEE7; };
 		0F1419CCB8C73B45F3C41479 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHelpers.swift; sourceTree = "<group>"; };

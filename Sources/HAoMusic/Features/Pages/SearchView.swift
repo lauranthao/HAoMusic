@@ -6,7 +6,7 @@ import SwiftUI
 final class SearchHistory: ObservableObject {
     static let shared = SearchHistory()
     private static let storageKey = "search.history"
-    private static let limit = 10
+    private static nonisolated let limit = 10
 
     @Published private(set) var records: [String] = []
 
@@ -15,12 +15,24 @@ final class SearchHistory: ObservableObject {
     }
 
     func record(_ query: String) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        records.removeAll { $0 == trimmed }
-        records.insert(trimmed, at: 0)
-        if records.count > Self.limit { records = Array(records.prefix(Self.limit)) }
+        let next = Self.inserting(query, into: records)
+        guard next != records else { return }
+        records = next
         UserDefaults.standard.set(records, forKey: Self.storageKey)
+    }
+
+    /// Pure insert step behind record(_:): trim, drop empties, move a
+    /// duplicate to the front instead of doubling it, cap at `limit`.
+    /// Kept pure (no UserDefaults) so the history rules are unit-testable.
+    /// nonisolated because it touches no actor state — a test must be
+    /// able to call it without hopping to the main actor.
+    static nonisolated func inserting(_ query: String, into records: [String]) -> [String] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return records }
+        var next = records.filter { $0 != trimmed }
+        next.insert(trimmed, at: 0)
+        if next.count > Self.limit { next = Array(next.prefix(Self.limit)) }
+        return next
     }
 
     func clear() {
@@ -83,6 +95,36 @@ final class SearchViewModel: ObservableObject {
     private var suggestionsQuery = ""
     /// Bumped on every query change so responses to an older query are dropped.
     private var generation = 0
+    /// The in-flight suggestions fetch, if any. It is a detached Task
+    /// (created inside load), so the enclosing .task cannot cancel it —
+    /// setQuery cancels it explicitly, and cancelPendingWork cancels it
+    /// when the page goes away.
+    private var suggestionsTask: Task<Void, Never>?
+    /// Whether a suggestions fetch is actually running. The stored task
+    /// alone cannot tell that (a completed task still sits in the var
+    /// until it is replaced), and cancelPendingWork must only reset
+    /// suggestionsQuery when a fetch was really in flight — otherwise
+    /// every detail-page visit would cause a spurious refetch.
+    private var suggestionsFetchInFlight = false
+    /// The in-flight one-shot load started from onSubmit / runSearch.
+    /// Structured .task loads are not stored here (SwiftUI cancels those
+    /// itself); this one exists so leaving the page can cancel a submit
+    /// that is still running.
+    private var loadTask: Task<Void, Never>?
+    /// The pending debounced re-query from typing. Stored so a new
+    /// keystroke cancels the previous sleep instead of leaving it to
+    /// fire on a stale value — and so leaving the page cancels it outright.
+    private var debounceTask: Task<Void, Never>?
+
+    /// Whether the 综合 tab has nothing to show: all four lanes empty.
+    /// (Was songs + artists only — an albums-only or playlists-only
+    /// result showed the "没有找到相关结果" empty state under its own
+    /// shelf, and kept the suggestion rows visible over real results.)
+    /// nonisolated because it touches no actor state — a test must be
+    /// able to call it without hopping to the main actor.
+    static nonisolated func allTabIsEmpty(songs: [Track], artists: [ArtistSummary], albums: [AlbumSummary], playlists: [PlaylistSummary]) -> Bool {
+        songs.isEmpty && artists.isEmpty && albums.isEmpty && playlists.isEmpty
+    }
 
     var isLoading: Bool { !loadingTabs.isEmpty }
 
@@ -107,6 +149,16 @@ final class SearchViewModel: ObservableObject {
         guard force || newQuery != query else { return }
         query = newQuery
         generation &+= 1
+        // The old query's detached work is useless now: cancel the
+        // suggestions fetch and any one-shot submit load still running.
+        // The debounce task is deliberately NOT cancelled here — the
+        // debounce itself calls setQuery, and cancelling it mid-flight
+        // would fail-mark the tab its own load is about to fill.
+        suggestionsTask?.cancel()
+        suggestionsTask = nil
+        suggestionsFetchInFlight = false
+        loadTask?.cancel()
+        loadTask = nil
         loadedTabs.removeAll()
         loadingTabs.removeAll()
         failedTabs.removeAll()
@@ -116,6 +168,68 @@ final class SearchViewModel: ObservableObject {
         artists = []
         albums = []
         playlists = []
+    }
+
+    /// Cancel the detached work the view's .task lifecycle cannot reach
+    /// (suggestions fetch, one-shot submit load, debounce sleep). Called
+    /// from the view's onDisappear, so leaving the page never leaves a
+    /// request running for a page that is gone. A cancelled in-flight
+    /// suggestions fetch resets suggestionsQuery, so the next load
+    /// refetches them (load checks suggestions before its loadedTabs
+    /// early-return); a completed fetch is untouched, so pushing a detail
+    /// page and coming back does not cause a spurious refetch.
+    func cancelPendingWork() {
+        if suggestionsFetchInFlight { suggestionsQuery = "" }
+        suggestionsTask?.cancel()
+        suggestionsTask = nil
+        suggestionsFetchInFlight = false
+        loadTask?.cancel()
+        loadTask = nil
+        debounceTask?.cancel()
+        debounceTask = nil
+    }
+
+    /// Typing debounce: wait 400ms of quiet, then run the query. Each
+    /// keystroke cancels the previous sleep, so at most one sleep is ever
+    /// pending. The sleep's CancellationError is swallowed by try?, so
+    /// the isCancelled check after it is what actually stops a cancelled
+    /// task from firing.
+    func scheduleDebouncedSearch(_ query: String) {
+        debounceTask?.cancel()
+        // Weak self: the task is stored on the model, so a strong capture
+        // would be a retain cycle (model -> task -> model) that outlives
+        // the page. If the model is gone, the search is gone with it.
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let self, !Task.isCancelled else { return }
+            setQuery(query)
+            await load(tab: tab)
+        }
+    }
+
+    /// One-shot load from onSubmit / a chip tap. Stored so a later
+    /// submit supersedes it (cancel + replace) and leaving the page can
+    /// cancel it; the .task(id:) loads are not routed through here
+    /// (SwiftUI cancels those itself).
+    func startLoad(tab: Tab) {
+        loadTask?.cancel()
+        // Weak self: the task is stored on the model, so a strong capture
+        // would be a retain cycle (model -> task -> model).
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            await load(tab: tab)
+        }
+    }
+
+    /// One-shot retry from the error row. Same stored-task treatment as
+    /// startLoad, so leaving the page cancels a retry in flight.
+    func startRetry(tab: Tab) {
+        loadTask?.cancel()
+        // Weak self: same retain-cycle reason as startLoad.
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            await retry(tab: tab)
+        }
     }
 
     /// Provider switched while the page is open: re-run the same query
@@ -131,7 +245,9 @@ final class SearchViewModel: ObservableObject {
     }
 
     /// 当前平台支不支持这个 tab（SearchViewModel.supports）。
-    static func supports(_ tab: Tab, provider: MusicProvider) -> Bool {
+    /// nonisolated because it touches no actor state — a test must be
+    /// able to call it without hopping to the main actor.
+    static nonisolated func supports(_ tab: Tab, provider: MusicProvider) -> Bool {
         switch tab {
         case .all: return true
         case .songs: return provider.supports(.searchSongs)
@@ -238,24 +354,38 @@ final class SearchViewModel: ObservableObject {
     func load(tab: Tab) async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        guard !loadedTabs.contains(tab) else { return }
         let requestGeneration = generation
-        loadedTabs.insert(tab)
-        loadingTabs.insert(tab)
-        defer {
-            if generation == requestGeneration { loadingTabs.remove(tab) }
-        }
 
         // Suggestions are query-scoped, not tab-scoped: fetch once per
         // query (tab switches reuse them) and show them while this tab
         // has no results yet — during load, on failure, or settled-empty.
+        // This check runs before the loadedTabs early-return, so coming
+        // back to the page refetches suggestions that cancelPendingWork
+        // cancelled while away, without reloading the lanes.
         if suggestionsQuery != trimmed {
             suggestionsQuery = trimmed
-            Task {
+            suggestionsFetchInFlight = true
+            // Weak self: the task is stored on the model, so a strong
+            // capture would be a retain cycle (model -> task -> model).
+            // If the model is gone, the suggestions are gone with it.
+            suggestionsTask = Task { [weak self] in
                 let fetched = await Self.fetchSuggestions(for: trimmed)
-                guard generation == requestGeneration else { return }
+                // A cancelled task still runs its post-await code (try?
+                // swallows the CancellationError), so the isCancelled
+                // check is what keeps a cancelled fetch from wiping the
+                // bookkeeping of the fetch that replaced it.
+                guard let self, !Task.isCancelled, generation == requestGeneration else { return }
                 suggestions = fetched
+                suggestionsFetchInFlight = false
+                suggestionsTask = nil
             }
+        }
+
+        guard !loadedTabs.contains(tab) else { return }
+        loadedTabs.insert(tab)
+        loadingTabs.insert(tab)
+        defer {
+            if generation == requestGeneration { loadingTabs.remove(tab) }
         }
 
         // A failed request leaves the tab unloaded so submitting again retries
@@ -313,8 +443,8 @@ final class SearchViewModel: ObservableObject {
 
 /// Search-only section metrics (W4 visual leg): section gaps come from
 /// the shared `Theme.Layout.sectionSpacing` (28pt iOS / 34pt macOS).
-/// Cover-shelf row for 17pt card titles: the same 218pt home
-/// shelves use (`homeCoverShelfHeight`); the 224pt value was sized for
+/// Cover-shelf row for 17pt card titles: 218pt (`searchCoverShelfHeight`),
+/// the same height the home shelves use; the 224pt value was sized for
 /// the old 20pt titles. macOS mirrors home (226).
 #if os(iOS)
 private let searchCoverShelfHeight: CGFloat = 218
@@ -342,7 +472,7 @@ struct SearchView: View {
         guard !trimmed.isEmpty else { return }
         searchText = trimmed
         model.submit(trimmed)
-        Task { await model.load(tab: model.tab) }
+        model.startLoad(tab: model.tab)
     }
 
     var body: some View {
@@ -361,19 +491,16 @@ struct SearchView: View {
         )
         .onSubmit(of: .search) {
             model.submit(searchText)
-            Task { await model.load(tab: model.tab) }
+            model.startLoad(tab: model.tab)
         }
         .onChange(of: searchText) { newValue in
             // Debounce-then-clear: the old results stay visible while the
             // user is still typing, and are cleared only when the debounced
-            // load actually starts (setQuery clears them).
-            Task {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                if searchText == newValue {
-                    model.setQuery(newValue)
-                    await model.load(tab: model.tab)
-                }
-            }
+            // load actually starts (setQuery clears them). The debounce
+            // lives on the model so a new keystroke — or leaving the page
+            // — cancels the pending sleep instead of leaving a detached
+            // Task to fire on a stale value.
+            model.scheduleDebouncedSearch(newValue)
         }
         #endif
         // No system title on iOS: the 34pt in-content title above is the
@@ -394,6 +521,13 @@ struct SearchView: View {
             model.reloadForProviderChange()
             await model.load(tab: model.tab)
         }
+        // The .task loads above are cancelled by SwiftUI when the page
+        // goes away; the detached work (suggestions fetch, one-shot
+        // submit load, debounce sleep) is not — cancel it explicitly
+        // so leaving the page leaves no request running for it.
+        .onDisappear {
+            model.cancelPendingWork()
+        }
     }
 
     @ViewBuilder
@@ -410,7 +544,7 @@ struct SearchView: View {
                         ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                     } else if model.failedTabs.contains(model.tab) && currentEmpty {
                         ErrorStateView(message: String(localized: "网络连接失败")) {
-                            Task { await model.retry(tab: model.tab) }
+                            model.startRetry(tab: model.tab)
                         }
                         .frame(minHeight: 300)
                     } else if model.songs.isEmpty {
@@ -455,7 +589,7 @@ struct SearchView: View {
                             .frame(maxWidth: .infinity, minHeight: 300)
                     } else if model.failedTabs.contains(model.tab) && currentEmpty {
                         ErrorStateView(message: String(localized: "网络连接失败")) {
-                            Task { await model.retry(tab: model.tab) }
+                            model.startRetry(tab: model.tab)
                         }
                         .frame(minHeight: 300)
                     } else {
@@ -655,7 +789,7 @@ struct SearchView: View {
 
     private var currentEmpty: Bool {
         switch model.tab {
-        case .all: return model.songs.isEmpty && model.artists.isEmpty
+        case .all: return SearchViewModel.allTabIsEmpty(songs: model.songs, artists: model.artists, albums: model.albums, playlists: model.playlists)
         case .songs: return model.songs.isEmpty
         case .artists: return model.artists.isEmpty
         case .albums: return model.albums.isEmpty
