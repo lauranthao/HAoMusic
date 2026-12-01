@@ -1,12 +1,14 @@
 # Phase 9 报告 — Performance（性能审计 + macOS token + ImageCache 测试）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 8 提交 `c3aa992`
-- 状态：**实现完成，本地检查通过；Bitrise primary #64 FAILED（15 个编译错，见下方），主 agent 已修，待重跑 primary #65。**
+- 状态：**DONE — Bitrise primary #65 SUCCESS（2026-12-02 01:55，2m00s，187/187，0 失败）。**
 
 ## 0.1 Bitrise primary #64 FAILED（2026-12-02 01:47，15 个编译错，0 测试）
 
 - 15 处错全在新测试文件 `Tests/HAoMusicTests/ImageCachePerformanceTests.swift`，全是 `await` 写进了 `XCTAssert` 的 autoclosure 里（`try await cache.usage().bytes`、 `await cache.image(...)`、`await first.value`、`await counter.count` 共 11 行、15 个错）——正是 Phase 2 #17 的同款陷阱，任务书里明文警告过，协调人还是写了。
 - 修复（主 agent）：11 处一律先 `let x = await …` 取值、再对纯值断言；修完全仓 grep `XCTAssert.*await` 为 0，parse 已过。教训已记进 AGENTS.md：写测试时 grep 自己的文件，`XCTAssert` 行里出现 `await` 必须为 0。
+- **重跑 primary #65 SUCCESS（2026-12-02 01:55，2m00s，187/187，0 失败；结果已记进本报告，提交待补）。Phase 9 正式 DONE。**
+- **浏览器报告的 commit 哈希有误（主 agent 已核实）：** 报告写构建跑在 `1e4abcb9…`，但 `git ls-remote` 显示分支尖端就是修复提交 `dea81201bd6c671ee1069ca46273754f12f57513`，且 `1e4abcb` 不在本地任何历史里。构建是按分支尖端 `--depth=1` 拉取的，187/187 里含 6 个新测试、#64 的 15 个编译错全部消失，证明跑的就是修复后的代码——哈希是浏览器看错了，结果成立。
 - 规则复述：开工前已按任务书复述 7 条适用规则 + Phase 3/4/5/6/7/8 教训；无规则冲突，未就地决定任何冲突项（拿不准的选择全在 §5/§11）。
 
 ## 0. 结论
