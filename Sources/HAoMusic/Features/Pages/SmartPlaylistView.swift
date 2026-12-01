@@ -13,6 +13,7 @@ import SwiftUI
 /// local audio files are untouched (see `SmartPlaylistStore`).
 struct SmartPlaylistListView: View {
     @ObservedObject private var store = SmartPlaylistStore.shared
+    @EnvironmentObject private var settings: SettingsManager
 
     /// The draft being edited, or a fresh draft for "new". Editing a
     /// draft never touches the saved playlist until Save.
@@ -35,7 +36,7 @@ struct SmartPlaylistListView: View {
                 .padding(.top, Theme.Spacing.group)
             } else {
                 List {
-                    ForEach(store.playlists) { playlist in
+                    ForEach(SmartPlaylist.sorted(store.playlists, by: settings.smartPlaylistSort, matches: store.matches)) { playlist in
                         NavigationLink(value: Destination.smartPlaylist(playlist.id)) {
                             VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                                 Text(playlist.name)

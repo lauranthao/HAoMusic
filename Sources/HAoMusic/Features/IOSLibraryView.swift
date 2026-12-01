@@ -24,6 +24,7 @@ struct IOSLibraryView: View {
     @ObservedObject private var downloads = DownloadManager.shared
     @ObservedObject private var localMusic = LocalMusicStore.shared
     @ObservedObject private var smartPlaylists = SmartPlaylistStore.shared
+    @EnvironmentObject private var settings: SettingsManager
     @State private var editingSmartPlaylistDraft: SmartPlaylist?
     private let player = PlayerService.shared
 
@@ -181,7 +182,7 @@ struct IOSLibraryView: View {
                         if smartPlaylists.playlists.isEmpty {
                             ShelfEmptyRow(title: "还没有智能歌单")
                         } else {
-                            smartPlaylistList(smartPlaylists.playlists)
+                            smartPlaylistList(SmartPlaylist.sorted(smartPlaylists.playlists, by: settings.smartPlaylistSort, matches: smartPlaylists.matches))
                         }
                     }
 

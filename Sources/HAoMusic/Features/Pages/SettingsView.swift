@@ -109,7 +109,7 @@ struct SettingsView: View {
         Form {
             MusicAccountsSection(presentation: accountsPresentation)
 
-            Section("播放") {
+            Section("播放设置") {
                 Picker("音质", selection: $settings.audioQuality) {
                     ForEach(AudioQuality.allCases) { quality in
                         Text(quality.displayName).tag(quality)
@@ -129,8 +129,24 @@ struct SettingsView: View {
                 }
                 .accessibilityValue(settings.soundEffectPreset.displayName)
                 .accessibilityIdentifier("settingsSoundEffectsButton")
+                Toggle("播放页常亮", isOn: $settings.keepNowPlayingAwake)
+                Text("停留在播放页时屏幕不会自动锁定")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("允许与其他应用同时播放", isOn: $settings.mixWithOtherApps)
+                Text("锁屏、控制中心与车载将不显示播放的歌曲")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
                 #endif
+            }
+            #if os(macOS)
+            AutoMixSettingsSection()
+            #endif
+            Section("音乐来源") {
                 Toggle("灰色歌曲解锁", isOn: $settings.enableUnblock)
+                Text("需要已导入的自定义音源")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(.secondary)
                 NavigationLink(value: SettingsPage.audioSources) {
                     HStack {
                         Text("音源")
@@ -141,24 +157,8 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settingsAudioSourcesButton")
             }
-            #if os(iOS)
-            Section("杂项") {
-                Toggle("播放页常亮", isOn: $settings.keepNowPlayingAwake)
-                Text("停留在播放页时屏幕不会自动锁定")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(.secondary)
-                Toggle("允许与其他应用同时播放", isOn: $settings.mixWithOtherApps)
-                Text("锁屏、控制中心与车载将不显示播放的歌曲")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(.secondary)
-            }
-            #endif
-            #if os(macOS)
 
-            AutoMixSettingsSection()
-            #endif
-
-            Section("外观") {
+            Section("外观设置") {
                 Picker("主题", selection: $settings.appearance) {
                     ForEach(AppAppearance.allCases) { appearance in
                         Text(appearance.displayName).tag(appearance)
@@ -189,12 +189,17 @@ struct SettingsView: View {
                     }
                 }
                 #endif
-                // Audio visualizer (Phase 4, 0.2.0). Minimal entry here;
-                // Phase 7 regroups the settings pages.
+                // Audio visualizer (Phase 4, 0.2.0; regrouped Phase 7).
                 Toggle("显示可视化", isOn: $settings.visualizerEnabled)
                 Picker("可视化模式", selection: $settings.visualizerMode) {
                     ForEach(VisualizerMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(!settings.visualizerEnabled)
+                Picker("可视化位置", selection: $settings.visualizerPosition) {
+                    ForEach(VisualizerPosition.allCases) { position in
+                        Text(position.displayName).tag(position)
                     }
                 }
                 .disabled(!settings.visualizerEnabled)
@@ -255,7 +260,15 @@ struct SettingsView: View {
                 #endif
             }
 
-            Section("存储") {
+            Section("智能歌单") {
+                Picker("智能歌单排序", selection: $settings.smartPlaylistSort) {
+                    ForEach(SmartPlaylistSortOrder.allCases) { order in
+                        Text(order.displayName).tag(order)
+                    }
+                }
+            }
+
+            Section("存储设置") {
                 NavigationLink(value: SettingsPage.storage) {
                     Label("存储空间", systemImage: "internaldrive")
                 }

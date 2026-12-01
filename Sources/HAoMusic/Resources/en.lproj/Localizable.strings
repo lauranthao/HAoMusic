@@ -750,3 +750,15 @@
 "输入歌手…" = "Enter an artist…";
 "输入专辑…" = "Enter an album…";
 "编辑规则" = "Edit Rules";
+
+"播放设置" = "Playback Settings";
+"音乐来源" = "Music Sources";
+"外观设置" = "Appearance Settings";
+"存储设置" = "Storage Settings";
+"可视化位置" = "Visualizer Position";
+"标题下方" = "Below Title";
+"底部" = "Bottom";
+"智能歌单排序" = "Smart Playlist Order";
+"创建时间" = "Date Created";
+"匹配数" = "Match Count";
+"需要已导入的自定义音源" = "Requires imported custom sources";

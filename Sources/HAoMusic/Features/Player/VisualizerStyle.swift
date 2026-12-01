@@ -32,6 +32,26 @@ public enum VisualizerMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Where the visualizer strip sits in the player (Phase 7, 0.2.0).
+/// `.belowTitle` is the Phase 4 placement, directly under the title;
+/// `.bottom` moves the strip to the foot of the player column, below
+/// the transport. It applies wherever the strip renders (classic
+/// artwork layer on iOS + macOS, regular left column) — vinyl /
+/// immersive / minimal show no strip either way.
+public enum VisualizerPosition: String, CaseIterable, Identifiable {
+    case belowTitle
+    case bottom
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .belowTitle: return String(localized: "标题下方")
+        case .bottom: return String(localized: "底部")
+        }
+    }
+}
+
 /// What one frame of the visualizer should show. Decided by the view from
 /// `AudioSpectrum.tapState` + `isLive` + `player.isPlaying`; pure values,
 /// so the frame math is unit-testable without touching the audio singleton.

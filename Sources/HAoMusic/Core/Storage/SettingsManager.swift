@@ -123,6 +123,8 @@ final class SettingsManager: ObservableObject {
         static let landscapeNowPlayingStyle = "settings.landscapeNowPlayingStyle"
         static let visualizerEnabled = "settings.visualizerEnabled"
         static let visualizerMode = "settings.visualizerMode"
+        static let visualizerPosition = "settings.visualizerPosition"
+        static let smartPlaylistSort = "settings.smartPlaylistSort"
         static let openAlbumOnArtworkClick = "settings.openAlbumOnArtworkClick"
         static let swipeToComments = "settings.swipeToComments"
         static let showTranslation = "settings.showLyricsTranslation"
@@ -226,6 +228,19 @@ final class SettingsManager: ObservableObject {
 
     @Published var visualizerMode: VisualizerMode {
         didSet { UserDefaults.standard.set(visualizerMode.rawValue, forKey: Keys.visualizerMode) }
+    }
+
+    /// Where the visualizer strip sits in the player (Phase 7, 0.2.0).
+    /// `.belowTitle` is the Phase 4 placement; `.bottom` moves it to the
+    /// foot of the player column, below the transport.
+    @Published var visualizerPosition: VisualizerPosition {
+        didSet { UserDefaults.standard.set(visualizerPosition.rawValue, forKey: Keys.visualizerPosition) }
+    }
+
+    /// Order of the smart-playlist list (Phase 7, 0.2.0). `.created` is
+    /// the save order — the Phase 5 behaviour, and the default.
+    @Published var smartPlaylistSort: SmartPlaylistSortOrder {
+        didSet { UserDefaults.standard.set(smartPlaylistSort.rawValue, forKey: Keys.smartPlaylistSort) }
     }
 
     @Published var openAlbumOnArtworkClick: Bool {
@@ -486,6 +501,10 @@ final class SettingsManager: ObservableObject {
         visualizerEnabled = defaults.object(forKey: Keys.visualizerEnabled) as? Bool ?? true
         visualizerMode = defaults.string(forKey: Keys.visualizerMode)
             .flatMap(VisualizerMode.init) ?? .spectrum
+        visualizerPosition = defaults.string(forKey: Keys.visualizerPosition)
+            .flatMap(VisualizerPosition.init) ?? .belowTitle
+        smartPlaylistSort = defaults.string(forKey: Keys.smartPlaylistSort)
+            .flatMap(SmartPlaylistSortOrder.init) ?? .created
         openAlbumOnArtworkClick = defaults.object(forKey: Keys.openAlbumOnArtworkClick) as? Bool ?? true
         swipeToComments = defaults.object(forKey: Keys.swipeToComments) as? Bool ?? true
         showLyricsTranslation = defaults.object(forKey: Keys.showTranslation) as? Bool ?? true

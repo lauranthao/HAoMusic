@@ -31,6 +31,27 @@ enum SmartPlaylistMatchMode: String, Codable, CaseIterable {
     }
 }
 
+/// Order of the smart-playlist list (Phase 7, 0.2.0). `.created` is the
+/// save order — the Phase 5 behaviour, and the default.
+enum SmartPlaylistSortOrder: String, Codable, CaseIterable, Identifiable {
+    /// Saved order (creation order).
+    case created
+    /// By localized name.
+    case name
+    /// By live match count, most first.
+    case matchCount
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .created: return String(localized: "创建时间")
+        case .name: return String(localized: "名称")
+        case .matchCount: return String(localized: "匹配数")
+        }
+    }
+}
+
 /// A rule field. Only fields with a real on-device source are listed.
 enum SmartPlaylistField: String, Codable, CaseIterable {
     /// `Track.name`.
@@ -198,6 +219,30 @@ struct SmartPlaylist: Codable, Hashable, Identifiable {
         self.rules = rules
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    /// The playlists in display order (Phase 7, 0.2.0). Pure: the stored
+    /// order is untouched, this is a display order only. `.created` keeps
+    /// the saved order; `.name` sorts by localized name; `.matchCount`
+    /// sorts by live match count, most first, ties broken by name so the
+    /// order never shuffles between refreshes. A playlist with no matches
+    /// entry counts as zero.
+    static func sorted(_ playlists: [SmartPlaylist], by order: SmartPlaylistSortOrder, matches: [UUID: [Track]]) -> [SmartPlaylist] {
+        switch order {
+        case .created:
+            return playlists
+        case .name:
+            return playlists.sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+        case .matchCount:
+            return playlists.sorted {
+                let lhsCount = matches[$0.id]?.count ?? 0
+                let rhsCount = matches[$1.id]?.count ?? 0
+                if lhsCount != rhsCount { return lhsCount > rhsCount }
+                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
