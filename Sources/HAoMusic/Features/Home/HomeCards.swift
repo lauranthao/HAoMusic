@@ -184,7 +184,7 @@ struct FeaturedCardsRow: View {
     /// How many featured cards the row shows at most: the Hero plus the
     /// next five from the same platform's featured list.
     static let maxCards = 6
-    /// Widest a featured card gets: the 0.50 width below would stretch
+    /// Widest a featured card gets: the 0.86 width below would stretch
     /// the 340pt card past a useful shape on iPad / macOS columns.
     static let maxCardWidth: CGFloat = 480
 
@@ -192,63 +192,37 @@ struct FeaturedCardsRow: View {
     let onPlay: (Int) -> Void
     let onOpen: (Int) -> Void
 
-    /// Card width for a column of `availableWidth`: 50% of the content
-    /// column (contentInset on each side), so the cards read as separate
-    /// cards with a clear gap and the next card peeks in substantially —
-    /// chen 2026-12-01: the old 86% hero left the next card a sliver and
-    /// the row read as one continuous image; 62% (build 8) still read as
-    /// jammed together on his phone, uglier than 86% — so the cards go
-    /// smaller still, per his "把图标变小，这样不就行了". The floor
-    /// drops to 160 with it: at 0.50 the old 200 floor would have kept
-    /// every iPhone at 200pt and the change would barely show.
+    /// Card width for a column of `availableWidth`: 86% of the content
+    /// column (contentInset on each side), so the next card peeks in and
+    /// the row reads as swipeable — the same 0.86 the song-column shelves
+    /// use. Floored so an SE-width column still fits a readable card.
     static func cardWidth(availableWidth: CGFloat) -> CGFloat {
         let contentWidth = max(0, availableWidth - 2 * Theme.Layout.contentInset)
-        return min(maxCardWidth, max(160, contentWidth * 0.50))
+        return min(maxCardWidth, max(240, contentWidth * 0.86))
     }
 
-    /// Resting inset as a real item inside the stack, the `Shelf` /
-    /// feature-cards slide-under trick: the spacer plus the stack spacing
-    /// equals the resting inset (8 + 16 = 24). `Theme.Spacing.component`
-    /// (16) is the spacing the working rows use — the featured row's old
-    /// `section` (20) spacing died with its old container (see `body`).
-    static var edgeInset: some View {
-        Color.clear.frame(width: max(0, Theme.Layout.contentInset - Theme.Spacing.component), height: 1)
-    }
+    /// Row height: the 340pt card plus the shelf's 6pt breathing above
+    /// and below, the same breathing every other shelf carries.
+    static var rowHeight: CGFloat { FeaturedCard.cardHeight + 2 * Theme.Layout.shelfVerticalBreathing }
 
     var body: some View {
         if !playlists.isEmpty {
-            // Build 10 rebuilds the row on the pattern the page's working
-            // rows already use (`featureCards`: 每日推荐 / 私人漫游, and
-            // `Shelf`): a plain `ScrollView` + `HStack(spacing:
-            // component)` + clear edge spacers, no height pins, no
-            // GeometryReader, no `Platform.screenWidth` in the container.
-            // The one change that matters: the width lives INSIDE each
-            // card now (`FeaturedCard(width:)`, like `FeatureCard`'s 280
-            // and `CoverCard`'s `size`), after builds 3–9 proved the
-            // parent's `.frame(width:)` on this Button does not hold —
-            // chen's phone measured 205pt for a 186pt ask, 0 gap, first
-            // card half off-screen, in every container tried. The cards
-            // keep chen's smaller 0.50 width (build 9).
-            let cardWidth = Self.cardWidth(availableWidth: Platform.screenWidth)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: Theme.Spacing.component) {
-                    Self.edgeInset
+            GeometryReader { geometry in
+                let cardWidth = Self.cardWidth(availableWidth: geometry.size.width)
+                SectionShelfScroll(edgeInset: Theme.Layout.contentInset) {
                     ForEach(Array(playlists.prefix(Self.maxCards)), id: \.id) { playlist in
                         FeaturedCard(
-                            width: cardWidth,
                             coverURL: playlist.coverURL?.resizedImageURL(768),
                             title: playlist.name,
                             subtitle: playlist.copywriter,
                             onPlay: { onPlay(playlist.id) },
                             onOpen: { onOpen(playlist.id) }
                         )
+                        .frame(width: cardWidth)
                     }
-                    Self.edgeInset
                 }
-                .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
             }
-            .compatScrollClipDisabled()
-            .shelfEdgeClip()
+            .frame(height: Self.rowHeight)
         }
     }
 }
@@ -258,22 +232,16 @@ struct FeaturedCardsRow: View {
 /// page does not jump when the featured lists land.
 struct FeaturedCardsRowSkeleton: View {
     var body: some View {
-        let cardWidth = FeaturedCardsRow.cardWidth(availableWidth: Platform.screenWidth)
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: Theme.Spacing.component) {
-                FeaturedCardsRow.edgeInset
+        GeometryReader { geometry in
+            let cardWidth = FeaturedCardsRow.cardWidth(availableWidth: geometry.size.width)
+            SectionShelfScroll(edgeInset: Theme.Layout.contentInset) {
                 ForEach(0..<3, id: \.self) { _ in
                     FeaturedCardSkeleton()
                         .frame(width: cardWidth)
                 }
-                FeaturedCardsRow.edgeInset
             }
-            // Same container as the live row (see above); skeleton cards
-            // are plain views, not Buttons, so the parent frame holds.
-            .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
         }
-        .compatScrollClipDisabled()
-        .shelfEdgeClip()
+        .frame(height: FeaturedCardsRow.rowHeight)
     }
 }
 

@@ -11,16 +11,6 @@ struct HomeDiscoverySections: View {
     let onLogin: () -> Void
     let playPlaylist: (Int) -> Void
 
-    /// Home-size cover shelf: 160pt cards + 17pt titles use the shared
-    /// 218pt rows on iOS (the 224pt value was sized for the old 20pt
-    /// titles). Mirrors HomeView.homeCoverShelfHeight — same numbers,
-    /// kept local because the shared token must not move.
-    #if os(iOS)
-    private static let homeCoverShelfHeight: CGFloat = 218
-    #else
-    private static let homeCoverShelfHeight: CGFloat = 226
-    #endif
-
     var body: some View {
         ForEach(provider.homeDiscoverySlots, id: \.self) { slot in
             section(slot)
@@ -55,7 +45,7 @@ struct HomeDiscoverySections: View {
             default:
                 // Title bar matches the real 22pt section-title line
                 // (≈ 28), so the shelf does not jump when it lands.
-                SkeletonShelf(cardSize: 160, rowHeight: Self.homeCoverShelfHeight, titleHeight: 28)
+                SkeletonShelf(cardSize: 160, rowHeight: Theme.Layout.coverShelfHeight, titleHeight: 28)
                     .padding(.horizontal, Theme.Layout.contentInset)
             }
         } else {
@@ -82,7 +72,7 @@ struct HomeDiscoverySections: View {
     }
 
     private func playlistShelf(title: String, lists: [PlaylistSummary]) -> some View {
-        Shelf(title: LocalizedStringKey(title), largeTitle: true, rowHeight: Self.homeCoverShelfHeight) {
+        Shelf(title: LocalizedStringKey(title), largeTitle: true, rowHeight: Theme.Layout.coverShelfHeight) {
             ForEach(Array(lists.prefix(12).enumerated()), id: \.element.id) { index, playlist in
                 NavigationLink(value: Destination.playlist(playlist.id)) {
                     CoverCardBody(
@@ -135,7 +125,7 @@ struct HomeLoginPrompt: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.component) {
             Image(systemName: "person.crop.circle")
-                .font(.system(size: 40, weight: .regular))
+                .font(.system(size: Theme.Layout.emptyStateIconSize, weight: .regular))
                 .foregroundStyle(.tertiary)
             Text(title)
                 .font(Theme.Typography.cardTitle)

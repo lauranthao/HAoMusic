@@ -49,16 +49,15 @@ struct HomeView: View {
     /// column (see songColumnShelf). Same fallback.
     @State private var songShelfWidth: CGFloat = 0
 
-    /// Home-only metrics: cover rows match the shared Theme tokens
-    /// (218pt iOS / 226pt macOS) now that card titles are back to 17pt —
-    /// the 224/232pt rows were sized for the old 20pt titles. Section
-    /// spacing comes from the shared `Theme.Layout.sectionSpacing`
-    /// (28pt iOS / 34pt macOS).
+    /// Cover rows use the shared `Theme.Layout.coverShelfHeight`
+    /// (218pt iOS / 226pt macOS) directly — the old local copy duplicated
+    /// the token. Artist rows keep a local height on iOS (190pt: 160pt
+    /// artwork + 10pt gap + one name line); the token's 160pt fits only
+    /// the 128pt cells Search / artist detail use. Section spacing comes
+    /// from the shared `Theme.Layout.sectionSpacing` (28pt iOS / 34pt macOS).
     #if os(iOS)
-    private static let homeCoverShelfHeight: CGFloat = 218
     private static let homeArtistShelfHeight: CGFloat = 190
     #else
-    private static let homeCoverShelfHeight: CGFloat = 226
     private static let homeArtistShelfHeight: CGFloat = Theme.Layout.artistShelfHeight
     #endif
     /// Text under a home cover card: 17pt title + 13pt subtitle + gaps
@@ -149,7 +148,7 @@ struct HomeView: View {
             // same shape as HomeGreetingHeader.
             HStack(spacing: Theme.Spacing.component) {
                 SkeletonView(cornerRadius: Theme.Radius.large)
-                    .frame(width: 56, height: 56)
+                    .frame(width: Theme.Layout.avatarSize, height: Theme.Layout.avatarSize)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                     // Bar heights match the real line heights (34pt
@@ -175,12 +174,12 @@ struct HomeView: View {
             }
             // Title bar matches the real 22pt section-title line (≈ 28),
             // so the shelf does not jump when its content lands.
-            SkeletonShelf(cardSize: 160, rowHeight: Self.homeCoverShelfHeight, titleHeight: 28)
-            SkeletonShelf(cardSize: 160, rowHeight: Self.homeCoverShelfHeight, titleHeight: 28)
-            SkeletonShelf(cardSize: 160, rowHeight: Self.homeCoverShelfHeight, titleHeight: 28)
-            SkeletonShelf(cardSize: 160, rowHeight: Self.homeCoverShelfHeight, titleHeight: 28)
-            SkeletonShelf(cardSize: 160, rowHeight: Self.homeCoverShelfHeight, titleHeight: 28)
-            SkeletonShelf(cardSize: 160, rowHeight: Self.homeCoverShelfHeight, titleHeight: 28)
+            SkeletonShelf(cardSize: 160, rowHeight: Theme.Layout.coverShelfHeight, titleHeight: 28)
+            SkeletonShelf(cardSize: 160, rowHeight: Theme.Layout.coverShelfHeight, titleHeight: 28)
+            SkeletonShelf(cardSize: 160, rowHeight: Theme.Layout.coverShelfHeight, titleHeight: 28)
+            SkeletonShelf(cardSize: 160, rowHeight: Theme.Layout.coverShelfHeight, titleHeight: 28)
+            SkeletonShelf(cardSize: 160, rowHeight: Theme.Layout.coverShelfHeight, titleHeight: 28)
+            SkeletonShelf(cardSize: 160, rowHeight: Theme.Layout.coverShelfHeight, titleHeight: 28)
         }
         .padding(.top, Theme.Layout.pageTopPadding)
         .padding(.horizontal, Theme.Layout.contentInset)
@@ -204,7 +203,7 @@ struct HomeView: View {
             }
 
             if isNetease, !model.recommendPlaylists.isEmpty {
-                Shelf(title: "推荐歌单", largeTitle: true, rowHeight: Self.homeCoverShelfHeight) {
+                Shelf(title: "推荐歌单", largeTitle: true, rowHeight: Theme.Layout.coverShelfHeight) {
                     ForEach(Array(model.recommendPlaylists.prefix(12).enumerated()), id: \.element.id) { index, playlist in
                         playlistCard(playlist)
                             .staggeredAppearance(index: index, id: "home-rec-\(playlist.id)")
@@ -213,7 +212,7 @@ struct HomeView: View {
             }
 
             if isNetease, !model.radarPlaylists.isEmpty {
-                Shelf(title: "雷达歌单", largeTitle: true, rowHeight: Self.homeCoverShelfHeight) {
+                Shelf(title: "雷达歌单", largeTitle: true, rowHeight: Theme.Layout.coverShelfHeight) {
                     ForEach(model.radarPlaylists) { radar in
                         NavigationLink(value: Destination.radarPlaylist(radar.id)) {
                             CoverCardBody(

@@ -273,22 +273,13 @@ struct EmptyStateView: View {
 /// card, a bottom gradient carries a large title + subtitle in white,
 /// and a 48pt play button sits bottom-trailing.
 ///
-/// Width comes from the caller as `width` and is set on the card itself,
-/// the way `FeatureCard` (280) and `CoverCard` (`size`) size themselves
-/// inside their Button — never imposed from outside by the parent.
-/// Builds 3–9 proved the outside imposition does not hold: the parent's
-/// `.frame(width:)` on this Button rendered ~205pt for a 186pt ask, with
-/// 0 gap and the first card half off-screen, in every container tried
-/// (SectionShelfScroll, LazyHStack, HStack, with and without
-/// GeometryReader), while the self-sizing cards on the same page rendered
-/// their insets and gaps correctly. Height is `cardHeight` (340pt). White
+/// Width comes from the parent; height is `cardHeight` (340pt). White
 /// text needs no cover-luminance flip: the gradient runs to black 0.78
 /// at the bottom, so the title stays readable on any cover. No cover
 /// URL falls back to the accent gradient (same fallback as FeatureCard).
 /// The inner play button wins taps inside its 48pt circle; the card
 /// opens elsewhere.
 struct FeaturedCard: View {
-    let width: CGFloat
     let coverURL: URL?
     let title: String
     let subtitle: String?
@@ -347,9 +338,7 @@ struct FeaturedCard: View {
                 }
                 .padding(Theme.Spacing.section)
             }
-            // Width on the card itself (see the struct doc): the parent
-            // never frames this Button from outside.
-            .frame(width: width, height: Self.cardHeight)
+            .frame(height: Self.cardHeight)
             // Local 18pt radius: Radius.detail (16) is shared with the
             // detail Hero, Explore and 汽水首页, so it must not change.
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
