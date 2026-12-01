@@ -150,6 +150,15 @@ enum Theme {
         /// Row height for a shelf of cover cards: artwork, then up to two lines
         /// of title and one of subtitle.
         static let coverShelfHeight: CGFloat = 226
+        /// Height of the text under a cover card on macOS: 8pt gap +
+        /// two title lines (~19pt each at 15pt semibold) + 8pt gap +
+        /// one subtitle line (~14pt at 11pt). Derived from the shelf
+        /// reserve, not guessed: `coverShelfHeight` (226) − `cardSize`
+        /// (160) = 66 for this same stack — the two-row 新碟上架 shelf
+        /// sizes itself from this token, so it must match the single-row
+        /// reserve on the same platform (Phase 9; the old local 58 was
+        /// the iOS value and under-reserved macOS by 8pt).
+        static let coverCardTextHeight: CGFloat = 66
         /// Row height for a shelf of artist cards: circular artwork, one name.
         static let artistShelfHeight: CGFloat = 196
         static let shelfTitleLineLimit = 2

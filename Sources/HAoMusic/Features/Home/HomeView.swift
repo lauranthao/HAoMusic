@@ -60,10 +60,6 @@ struct HomeView: View {
     #else
     private static let homeArtistShelfHeight: CGFloat = Theme.Layout.artistShelfHeight
     #endif
-    /// Text under a home cover card: 17pt title + 13pt subtitle + gaps
-    /// (mirrors Theme.Layout.coverCardTextHeight).
-    private static let homeCoverCardTextHeight: CGFloat = 58
-
     var body: some View {
         if account.provider == .qishui {
             QishuiHomeView()
@@ -270,7 +266,7 @@ struct HomeView: View {
                 // itself — no GeometryReader child to pin a height for.
                 let width = newAlbumsWidth > 0 ? newAlbumsWidth : Platform.screenWidth
                 let size = max(160, Theme.Layout.fittedShelfCardSize(availableWidth: width, leadingInset: Theme.Layout.contentInset))
-                let twoRowHeight = (size + Self.homeCoverCardTextHeight) * 2 + Theme.Spacing.component
+                let twoRowHeight = (size + Theme.Layout.coverCardTextHeight) * 2 + Theme.Spacing.component
                 VStack(alignment: .leading, spacing: Theme.Layout.sectionHeaderSpacing) {
                     SectionHeader(title: "新碟上架", largeTitle: true)
                         .padding(.horizontal, Theme.Layout.contentInset)
