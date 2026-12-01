@@ -629,6 +629,12 @@ struct NowPlayingView: View {
                 .padding(.bottom, Theme.Spacing.small)
             #endif
 
+            // Audio visualizer, below-title placement (0.2.0 fix: the
+            // strip used to render only in classic/regular).
+            if settings.visualizerPosition == .belowTitle {
+                visualizerStrip
+            }
+
             ZStack {
                 if showsVinyl {
                     VStack(spacing: 16) {
@@ -710,6 +716,11 @@ struct NowPlayingView: View {
             }
             .padding(.bottom, Theme.Spacing.component)
             #endif
+
+            // Audio visualizer, bottom placement: foot of the column.
+            if settings.visualizerPosition == .bottom {
+                visualizerStrip
+            }
         }
         .padding(.horizontal, Theme.Spacing.component)
     }
@@ -737,7 +748,10 @@ struct NowPlayingView: View {
     }
 
     /// The visualizer strip, or nothing when off (no gap). One helper so
-    /// the three placement sites never drift apart (Phase 7, 0.2.0).
+    /// all placement sites never drift apart (Phase 7, 0.2.0; extended
+    /// to immersive/minimal/vinyl in the 0.2.0 fix — twelve sites total:
+    /// classic iOS/macOS, regular, immersive, minimal, vinyl × two
+    /// positions each).
     @ViewBuilder
     private var visualizerStrip: some View {
         if settings.visualizerEnabled {
@@ -989,6 +1003,7 @@ struct NowPlayingView: View {
         // MiniLyrics strip (80: three lines, ~79pt of content) plus its
         // spacing is reserved, so the cover can never push the transport /
         // utility row off-screen.
+        let visualizerHeight: CGFloat = settings.visualizerEnabled ? settings.visualizerMode.height : 0
         let middleHeight = size.height
             - NowPlayingPresentationMetrics.immersiveHeaderTopInset
             - ImmersiveArtworkTransition.compactArtworkDimension
@@ -1000,6 +1015,7 @@ struct NowPlayingView: View {
                   // 10pt is absorbed by the middle region's flexible
                   // spacers (SE: cover stays 245, MiniLyrics ±5.5pt soft
                   // overflow inside the 12/16pt gaps, controls on-screen).
+            - visualizerHeight // visualizer strip when enabled (0.2.0 fix).
         // Round 2: the 340 cap bound on every tall phone. Cap 380:
         // 390×844 → 358 (+18, width-bound), 402×874 → 370 (+30),
         // 430×932 → 380 (+40); SE 375×667 stays 245 (height-bound).
@@ -1031,6 +1047,13 @@ struct NowPlayingView: View {
                 including: showLyricsOnMobile || showQueueOnMobile ? .all : .none
             )
             .padding(.bottom, Theme.Spacing.control)
+
+            // Audio visualizer, below-title placement (0.2.0 fix: the
+            // strip used to render only in classic/regular — the default
+            // immersive mode showed nothing even with the switch on).
+            if settings.visualizerPosition == .belowTitle {
+                visualizerStrip
+            }
 
             ZStack {
                 immersiveArtworkContent(artworkDimension: artworkDimension)
@@ -1076,6 +1099,13 @@ struct NowPlayingView: View {
                 )
                 .allowsHitTesting(!lyricsControlsHidden)
                 .accessibilityHidden(lyricsControlsHidden)
+
+            // Audio visualizer, bottom placement: foot of the column,
+            // below the transport. Stays visible while the lyrics page
+            // is up; the artwork layer flexes above it.
+            if settings.visualizerPosition == .bottom {
+                visualizerStrip
+            }
         }
         .padding(.horizontal, Theme.Spacing.component)
         .overlayPreferenceValue(ImmersiveArtworkFramePreferenceKey.self) { frames in
@@ -1239,10 +1269,16 @@ struct NowPlayingView: View {
 
     private func minimalCompactLayout(size: CGSize) -> some View {
         let contentWidth = max(size.width - 32, 0)
+        // Visualizer strip height when enabled (0.2.0 fix: the strip
+        // used to render only in classic/regular); the artwork cap is
+        // taken off the remaining height so the strip never pushes the
+        // artwork into the controls. On tall phones the artwork is
+        // width-bound, so this changes nothing there.
+        let visualizerHeight: CGFloat = settings.visualizerEnabled ? settings.visualizerMode.height : 0
         // Round 2: cap 378 → 398. 390/402 were already width-bound
         // (358/370, unchanged); 430×932 → 398 (+20, full column);
         // SE 375×667 stays 320.2 (height-bound, unchanged).
-        let artworkDimension = min(contentWidth, size.height * 0.48, 398)
+        let artworkDimension = min(contentWidth, (size.height - visualizerHeight) * 0.48, 398)
 
         return VStack(spacing: 0) {
             ZStack(alignment: .top) {
@@ -1264,6 +1300,11 @@ struct NowPlayingView: View {
             // interactive drag path.
             .contentShape(Rectangle())
             .simultaneousGesture(minimalDismissGesture)
+
+            // Audio visualizer, below-title placement (0.2.0 fix).
+            if settings.visualizerPosition == .belowTitle {
+                visualizerStrip
+            }
 
             ZStack(alignment: .top) {
                 Color.clear
@@ -1297,6 +1338,12 @@ struct NowPlayingView: View {
             .padding(.bottom, 20)
 
             minimalControls
+
+            // Audio visualizer, bottom placement: foot of the column,
+            // below the transport.
+            if settings.visualizerPosition == .bottom {
+                visualizerStrip
+            }
         }
         .frame(width: contentWidth)
         .padding(.horizontal, Theme.Spacing.component)

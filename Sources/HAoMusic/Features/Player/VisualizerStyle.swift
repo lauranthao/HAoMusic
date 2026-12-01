@@ -35,9 +35,10 @@ public enum VisualizerMode: String, CaseIterable, Identifiable {
 /// Where the visualizer strip sits in the player (Phase 7, 0.2.0).
 /// `.belowTitle` is the Phase 4 placement, directly under the title;
 /// `.bottom` moves the strip to the foot of the player column, below
-/// the transport. It applies wherever the strip renders (classic
-/// artwork layer on iOS + macOS, regular left column) — vinyl /
-/// immersive / minimal show no strip either way.
+/// the transport. It applies wherever the strip renders — classic,
+/// regular, immersive, minimal and vinyl all render it (0.2.0 fix: the
+/// strip used to be classic/regular-only, so the default immersive mode
+/// showed nothing even with the switch on).
 public enum VisualizerPosition: String, CaseIterable, Identifiable {
     case belowTitle
     case bottom
