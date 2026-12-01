@@ -519,7 +519,7 @@ struct NowPlayingView: View {
 
     private var landscapeNowPlayingMetadata: some View {
         HStack(spacing: Theme.Spacing.control) {
-            NowPlayingArtworkView(size: 52, cornerRadius: Theme.Radius.large, image: artworkImage, displayedTrackID: displayedTrackID, isPlaying: player.isPlaying, onOpenDestination: onOpenDestination)
+            NowPlayingArtworkView(size: 52, cornerRadius: Theme.Radius.large, image: artworkImage, displayedTrackID: displayedArtworkTrackID, isPlaying: player.isPlaying, onOpenDestination: onOpenDestination)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
                 HStack(spacing: 6) {
@@ -814,7 +814,7 @@ struct NowPlayingView: View {
                     .transition(.opacity)
             } else {
                 VStack(spacing: Theme.Spacing.component) {
-                    NowPlayingArtworkView(size: artworkDim, image: artworkImage, displayedTrackID: displayedTrackID, isPlaying: player.isPlaying, onTapArtwork: { withAnimation(AppAnimation.spring) { showLyricsOnMobile = true } }, onOpenDestination: onOpenDestination)
+                    NowPlayingArtworkView(size: artworkDim, image: artworkImage, displayedTrackID: displayedArtworkTrackID, isPlaying: player.isPlaying, onTapArtwork: { withAnimation(AppAnimation.spring) { showLyricsOnMobile = true } }, onOpenDestination: onOpenDestination)
                     NowPlayingTrackMetaView(width: artworkDim, onOpenDestination: onOpenDestination, onOpenSoundEffects: { showSoundEffects = true })
                     MiniLyricsView {
                         withAnimation(AppAnimation.spring) {
@@ -855,7 +855,7 @@ struct NowPlayingView: View {
             // trailing buttons clear the top-trailing lyrics toggle.
             Spacer().frame(height: 64)
             HStack(spacing: Theme.Spacing.control) {
-                NowPlayingArtworkView(size: 72, cornerRadius: Theme.Radius.large, image: artworkImage, displayedTrackID: displayedTrackID, isPlaying: player.isPlaying, onTapArtwork: { showLyricsOnMobile = false }, onOpenDestination: onOpenDestination)
+                NowPlayingArtworkView(size: 72, cornerRadius: Theme.Radius.large, image: artworkImage, displayedTrackID: displayedArtworkTrackID, isPlaying: player.isPlaying, onTapArtwork: { showLyricsOnMobile = false }, onOpenDestination: onOpenDestination)
                 MinimalTrackInfoRow(
                     onOpenDestination: onOpenDestination,
                     onOpenSoundEffects: { showSoundEffects = true }
@@ -925,7 +925,7 @@ struct NowPlayingView: View {
                     if isPlayerMorphing {
                         Color.clear
                     } else {
-                        NowPlayingArtworkView(size: artworkDim, image: artworkImage, displayedTrackID: displayedTrackID, isPlaying: player.isPlaying, onTapArtwork: { showLyricsOnMobile = true }, onOpenDestination: onOpenDestination)
+                        NowPlayingArtworkView(size: artworkDim, image: artworkImage, displayedTrackID: displayedArtworkTrackID, isPlaying: player.isPlaying, onTapArtwork: { showLyricsOnMobile = true }, onOpenDestination: onOpenDestination)
                     }
                 }
                 .frame(width: artworkDim, height: artworkDim)
@@ -1228,7 +1228,7 @@ struct NowPlayingView: View {
                     .contentShape(Rectangle())
                     .onTapGesture(perform: toggleMinimalLyrics)
 
-                NowPlayingArtworkView(size: artworkDimension, image: artworkImage, displayedTrackID: displayedTrackID, isPlaying: player.isPlaying, onOpenDestination: onOpenDestination)
+                NowPlayingArtworkView(size: artworkDimension, image: artworkImage, displayedTrackID: displayedArtworkTrackID, isPlaying: player.isPlaying, onOpenDestination: onOpenDestination)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: toggleMinimalLyrics)
                     .accessibilityIdentifier("immersiveArtwork")
@@ -1344,7 +1344,7 @@ struct NowPlayingView: View {
                     }
                 )
             } else {
-                NowPlayingArtworkView(size: artworkSize, image: artworkImage, displayedTrackID: displayedTrackID, isPlaying: player.isPlaying, onOpenDestination: onOpenDestination)
+                NowPlayingArtworkView(size: artworkSize, image: artworkImage, displayedTrackID: displayedArtworkTrackID, isPlaying: player.isPlaying, onOpenDestination: onOpenDestination)
             }
             NowPlayingTrackMetaView(width: artworkSize, onOpenDestination: onOpenDestination, onOpenSoundEffects: { showSoundEffects = true })
 

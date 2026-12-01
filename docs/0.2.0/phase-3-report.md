@@ -1,7 +1,7 @@
 # Phase 3 报告 — Player（播放器视觉升级 + 大 UI 拆分）
 
 - 分支：`hao-music-0.2.0-deep`（HAoMusic2），基于 Phase 2 提交 `2d26ca8`
-- 状态：**代码完成；Bitrise primary #53 编译失败（2 个错，均已修，见 §8），待重新验证**
+- 状态：**代码完成；Bitrise primary #53 / #54 均编译失败（各 2 / 5 个错，均已修，见 §8），待重新验证**
 - 规则复述：开工前已按任务书复述 15 条适用规则；无规则冲突，未就地决定任何冲突项。
 
 ## 0. 结论
@@ -153,6 +153,9 @@ PlaybackEngine、PlayerService / PlayerServiceIOS、全部平台代码（网易/
    - `NowPlayingControlsView.swift:174`：`var action: @escaping () -> Void`——`@escaping` 只能写在函数参数上，不能写在存储属性上。原 `circleButton(...)` 是函数，`action` 参数的 `@escaping` 合法；改成 `struct NowPlayingCircleButton` 后照抄到了属性上。修法：删 `@escaping`（存储闭包默认就是 escaping），一行。
    - `NowPlayingControlsView.swift:358`：`struct Triangle` 与 `VinylTonearmView.swift:250` 的 `private struct Triangle` 重声明。原文件里它是 `private struct Triangle`，两份 private 同名各在各的文件里不冲突；搬到新文件时丢了 `private`，变成 internal，与 Vinyl 的那份撞了。核实：全仓 `Triangle()` 的调用只有 VinylTonearmView:208 一处（用它自己的那份），搬过来的这份零引用——是死代码。修法：直接删掉，不改名、不改 private。教训：拆分搬移类型时，`private` 必须跟着走；搬完 grep 全仓确认同名类型与引用点。
 
+5. **Bitrise primary #54 又败 5 个错（主 agent 修，2026-12-01 23:19）。** 上一份浏览器报告先误读成 “cannot find 'NowPlayingArtworkView' in scope”，拉完整日志核实后纠正：5 条全是 `cannot find 'displayedTrackID' in scope`（NowPlayingView.swift:522/858/928/1231/1347；#53 的两个旧错已消失；构建跑的是 ca713fb，已用 GIT_CLONE_COMMIT_HASH 核对）。根因：父视图的状态叫 `displayedArtworkTrackID`（:41 `@State`），拆分时 6 处调用点写成了 `displayedTrackID: displayedTrackID`——参数名（新组件的属性名）是对的，值用的变量名是错的（新组件内部才叫 `displayedTrackID`，父视图没有这个变量）。修法：6 处一律改 `displayedTrackID: displayedArtworkTrackID`（sed 全仓核对：父视图剩余裸 `displayedTrackID` 0 处；其余 `displayedArtworkTrackID` 引用 :381/:385/:404/:427/:1118/:1122/:1146 全是对的）。教训：拆分时组件属性名 ≠ 调用方变量名，调用点必须逐个对调用方的实际变量名，不能按组件属性名顺手写；`swiftc -parse` 照样查不出（名字错是类型错）。
+   - 另记 #54 日志里 1 条警告（与本阶段无关，不修）：`LocalMusicStore.swift:631` main actor 隔离的静态属性 `metadataRetryBatchSize` 在非隔离上下文引用，Swift 6 语言模式下会是错误——当前 SWIFT_VERSION 5.0 只报警告，留待后续阶段处理。
+
 ## 9. 本地验证证据
 
 - `swiftc -parse`（Swift 6.2 Linux）：`NowPlayingView.swift`、`NowPlayingBackdropView.swift`、`NowPlayingArtworkView.swift`、`NowPlayingControlsView.swift`、`NowPlayingMetadataView.swift`、`NowPlayingLyricsLayout.swift`、`NowPlayingQueuePresentation.swift`、`DesignSystem/Components.swift` —— **8/8 通过**（仅语法筛查，不是编译证明）。
@@ -165,7 +168,7 @@ PlaybackEngine、PlayerService / PlayerServiceIOS、全部平台代码（网易/
 
 | # | 任务 | 状态 |
 |---|---|---|
-| 1 | 主 agent 提交 + Bitrise primary（编译 + 117 测试） | PARTIAL：已提交 e7f09b3；primary #53 FAILED（2 个编译错，§8 第 4 条已修）；修复后重新触发 Bitrise，待结果 |
+| 1 | 主 agent 提交 + Bitrise primary（编译 + 117 测试） | PARTIAL：已提交 e7f09b3；primary #53 FAILED（2 个编译错，§8 第 4 条已修 ca713fb）；primary #54 FAILED（5 个编译错，§8 第 5 条已修）；修复后重新触发 Bitrise，待结果 |
 | 2 | 真机回归（§7 真机列：播放/切歌/歌词/队列/循环/收藏/均衡器） | NOT STARTED（待 chen 手机；Appetize 额度 2027-01-01 才恢复） |
 | 3 | macOS 目视：`trackMetaView` 标题 17→13、歌手 15→12；`homeCardTitle` 13→15（§3、§6.1） | NOT STARTED（Bitrise 验不到，需 Mac） |
 | 4 | `homeCoverCardTextHeight` macOS token | NOT STARTED（留 Phase 9，见 §6.3） |
