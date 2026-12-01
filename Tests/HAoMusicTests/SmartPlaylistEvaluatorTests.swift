@@ -74,15 +74,21 @@ final class SmartPlaylistEvaluatorTests: XCTestCase {
 
     func testDateBoundaryInclusive() {
         // Exactly N days ago still counts as "within the last N days".
-        let sevenDaysAgo = Date().addingTimeInterval(-7 * 86_400)
+        // The clock is injected so the boundary is exact: the evaluator
+        // and the test share one `now` — two separate Date() reads can
+        // never hit the boundary, because time moves between them.
+        let now = Date()
+        let sevenDaysAgo = now.addingTimeInterval(-7 * 86_400)
         XCTAssertTrue(SmartPlaylistEvaluator.matches(
             candidate(lastPlayedAt: sevenDaysAgo),
-            rule: SmartPlaylistRule(field: .lastPlayed, op: .withinLastDays, number: 7)))
+            rule: SmartPlaylistRule(field: .lastPlayed, op: .withinLastDays, number: 7),
+            now: now))
         // Just past the boundary does not.
-        let justOver = Date().addingTimeInterval(-7 * 86_400 - 60)
+        let justOver = now.addingTimeInterval(-7 * 86_400 - 60)
         XCTAssertFalse(SmartPlaylistEvaluator.matches(
             candidate(lastPlayedAt: justOver),
-            rule: SmartPlaylistRule(field: .lastPlayed, op: .withinLastDays, number: 7)))
+            rule: SmartPlaylistRule(field: .lastPlayed, op: .withinLastDays, number: 7),
+            now: now))
     }
 
     func testMissingDateNeverMatches() {

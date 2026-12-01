@@ -9,7 +9,7 @@ enum SmartPlaylistEvaluator {
     /// (an empty text must not fall through to `contains("")`, which
     /// would match every song). A date rule on a candidate without that
     /// date never matches — "unknown" is not "recent".
-    static func matches(_ candidate: SmartPlaylistCandidate, rule: SmartPlaylistRule) -> Bool {
+    static func matches(_ candidate: SmartPlaylistCandidate, rule: SmartPlaylistRule, now: Date = Date()) -> Bool {
         guard rule.isValid else { return false }
         let track = candidate.track
         switch rule.op {
@@ -49,30 +49,34 @@ enum SmartPlaylistEvaluator {
             }
             guard let date else { return false }
             // Boundary is inclusive: played exactly N days ago counts.
-            return date >= Date().addingTimeInterval(-TimeInterval(days * 86_400))
+            // `now` is a parameter (defaulting to the current time) so
+            // the boundary is testable: a test that builds "exactly N
+            // days ago" from its own Date() and lets the evaluator read
+            // a second, later Date() can never hit the boundary.
+            return date >= now.addingTimeInterval(-TimeInterval(days * 86_400))
         }
     }
 
     /// All of a playlist's rules against one candidate.
-    static func matches(_ candidate: SmartPlaylistCandidate, playlist: SmartPlaylist) -> Bool {
+    static func matches(_ candidate: SmartPlaylistCandidate, playlist: SmartPlaylist, now: Date = Date()) -> Bool {
         let validRules = playlist.rules.filter(\.isValid)
         // An empty (or all-invalid) rule set matches nothing: a playlist
         // the user has not configured must not silently swallow the
         // whole library.
         guard !validRules.isEmpty else { return false }
         switch playlist.matchMode {
-        case .all: return validRules.allSatisfy { matches(candidate, rule: $0) }
-        case .any: return validRules.contains { matches(candidate, rule: $0) }
+        case .all: return validRules.allSatisfy { matches(candidate, rule: $0, now: now) }
+        case .any: return validRules.contains { matches(candidate, rule: $0, now: now) }
         }
     }
 
     /// The playlist's matching tracks, in candidate order. Deduplicated
     /// by track id (the store merges sources, but the evaluator does not
     /// trust that — a candidate list built anywhere must not double-list).
-    static func evaluate(_ candidates: [SmartPlaylistCandidate], playlist: SmartPlaylist) -> [Track] {
+    static func evaluate(_ candidates: [SmartPlaylistCandidate], playlist: SmartPlaylist, now: Date = Date()) -> [Track] {
         var seen: Set<Int> = []
         var result: [Track] = []
-        for candidate in candidates where matches(candidate, playlist: playlist) {
+        for candidate in candidates where matches(candidate, playlist: playlist, now: now) {
             guard seen.insert(candidate.track.id).inserted else { continue }
             result.append(candidate.track)
         }

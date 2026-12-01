@@ -205,6 +205,9 @@ PlayerService / PlayerServiceIOS、PlaybackEngine、全部平台代码、缓存/
 - **同批顺手修掉 #54 日志遗留的警告**：`LocalMusicStore.swift:645`（Phase 5 加 14 行后行号从 631 移到 645）`warning: main actor-isolated static property 'metadataRetryBatchSize' can not be referenced from a nonisolated context; this is an error in the Swift 6 language mode`——`retryMissingMetadata(maxCount: Int = LocalMusicStore.metadataRetryBatchSize)` 的默认值同样在非隔离上下文求值。修法：`private static let metadataRetryBatchSize = 5` 标 `nonisolated`（纯常量，零行为变化）。该警告原定 Phase 9 修，同一类隔离问题、同一行修复成本，提前到本阶段清掉；Phase 9 不再背这项。
 - 日志里另有 1 条 `ONLY_ACTIVE_ARCH` 警告，是 xcodebuild 配置噪音，与本阶段无关，不动。
 - 修复后待 Bitrise primary #58（预期 155/155）。
+- **primary #58 FAILED（2026-12-02 00:32，2m37s，154/155）：编译已过，1 个测试失败**——`SmartPlaylistEvaluatorTests.testDateBoundaryInclusive`（:78 `XCTAssertTrue failed`），其余 154 个全过。根因是测试本身，不是求值器逻辑：测试用自己的 `Date()` 算出“正好 7 天前”，求值器在求值时又读了一个更晚的 `Date()` 当边界——时间在两次读数之间前进了，`sevenDaysAgo >= boundary` 永远为假。主 agent 在 Linux Swift 上复现证实：两次 `Date()` 读数 → false；共享一个 `now` → true，超界 60 秒 → false。
+- **修法（主 agent，提交待补）：求值器注入时钟**——`matches(_:rule:now: Date = Date())`、`matches(_:playlist:now:)`、`evaluate(_:playlist:now:)` 三处全加 `now` 参数并逐层透传，边界用 `now` 算；生产调用方（Store 的 `evaluate`）用默认值，行为零变化。测试 `testDateBoundaryInclusive` 改成共享一个 `now`（构造日期与断言都用它），精确边界从此可确定性测试。其余 13 个求值器测试不动（3 天/2 天的余量以天计，不存在竞态）。
+- 修复后待 Bitrise primary #59（预期 155/155）。
 
 ## 附：完整改动文件清单（交回用）
 
