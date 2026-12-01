@@ -220,38 +220,42 @@ struct FeaturedCardsRow: View {
 
     var body: some View {
         if !playlists.isEmpty {
-            GeometryReader { geometry in
-                let cardWidth = Self.cardWidth(availableWidth: geometry.size.width)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    // Plain HStack, not LazyHStack: builds 3–5 proved the
-                    // lazy stack drops this row's spacing and spacer items
-                    // (0 inset / 0 gap / ~27pt overlap in three different
-                    // containers), while build 6 proved the card width does
-                    // respond — so the lazy stack's layout is the broken
-                    // part. `Shelf`'s no-rowHeight path uses HStack the
-                    // same way; six hero cards eager is cheap.
-                    HStack(alignment: .top, spacing: Theme.Spacing.section) {
-                        Self.edgeInset
-                        ForEach(Array(playlists.prefix(Self.maxCards)), id: \.id) { playlist in
-                            FeaturedCard(
-                                coverURL: playlist.coverURL?.resizedImageURL(768),
-                                title: playlist.name,
-                                subtitle: playlist.copywriter,
-                                onPlay: { onPlay(playlist.id) },
-                                onOpen: { onOpen(playlist.id) }
-                            )
-                            .frame(width: cardWidth)
-                        }
-                        Self.edgeInset
+            // No GeometryReader: builds 3–7 proved the row's horizontal
+            // layout does not respond to its stack/spacing code while a
+            // GeometryReader wraps the ScrollView (SectionShelfScroll,
+            // spacer items, height pin and plain HStack all rendered
+            // pixel-identically broken: 0 inset, 0 gap, ~27pt overlap) —
+            // yet the working `Shelf` rows have no GeometryReader. The
+            // width comes from `Platform.screenWidth` instead; on iPhone
+            // that equals the container width.
+            let cardWidth = Self.cardWidth(availableWidth: Platform.screenWidth)
+            ScrollView(.horizontal, showsIndicators: false) {
+                // Plain HStack, not LazyHStack: builds 3–5 proved the lazy
+                // stack drops this row's spacing and spacer items, while
+                // build 6 proved the card width does respond — so the lazy
+                // stack's layout is the broken part. `Shelf`'s no-rowHeight
+                // path uses HStack the same way; six hero cards eager is cheap.
+                HStack(alignment: .top, spacing: Theme.Spacing.section) {
+                    Self.edgeInset
+                    ForEach(Array(playlists.prefix(Self.maxCards)), id: \.id) { playlist in
+                        FeaturedCard(
+                            coverURL: playlist.coverURL?.resizedImageURL(768),
+                            title: playlist.name,
+                            subtitle: playlist.copywriter,
+                            onPlay: { onPlay(playlist.id) },
+                            onOpen: { onOpen(playlist.id) }
+                        )
+                        .frame(width: cardWidth)
                     }
-                    // Pin the stack's height so the row holds its 352pt
-                    // footprint (340pt card + 6pt breathing each side).
-                    .frame(height: FeaturedCard.cardHeight)
-                    .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
+                    Self.edgeInset
                 }
-                .compatScrollClipDisabled()
-                .shelfEdgeClip()
+                // Pin the stack's height so the row holds its 352pt
+                // footprint (340pt card + 6pt breathing each side).
+                .frame(height: FeaturedCard.cardHeight)
+                .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
             }
+            .compatScrollClipDisabled()
+            .shelfEdgeClip()
             .frame(height: Self.rowHeight)
         }
     }
@@ -262,24 +266,22 @@ struct FeaturedCardsRow: View {
 /// page does not jump when the featured lists land.
 struct FeaturedCardsRowSkeleton: View {
     var body: some View {
-        GeometryReader { geometry in
-            let cardWidth = FeaturedCardsRow.cardWidth(availableWidth: geometry.size.width)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: Theme.Spacing.section) {
-                    FeaturedCardsRow.edgeInset
-                    ForEach(0..<3, id: \.self) { _ in
-                        FeaturedCardSkeleton()
-                            .frame(width: cardWidth)
-                    }
-                    FeaturedCardsRow.edgeInset
+        let cardWidth = FeaturedCardsRow.cardWidth(availableWidth: Platform.screenWidth)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: Theme.Spacing.section) {
+                FeaturedCardsRow.edgeInset
+                ForEach(0..<3, id: \.self) { _ in
+                    FeaturedCardSkeleton()
+                        .frame(width: cardWidth)
                 }
-                // Same HStack as the live row (see above).
-                .frame(height: FeaturedCard.cardHeight)
-                .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
+                FeaturedCardsRow.edgeInset
             }
-            .compatScrollClipDisabled()
-            .shelfEdgeClip()
+            // Same HStack as the live row (see above).
+            .frame(height: FeaturedCard.cardHeight)
+            .padding(.vertical, Theme.Layout.shelfVerticalBreathing)
         }
+        .compatScrollClipDisabled()
+        .shelfEdgeClip()
         .frame(height: FeaturedCardsRow.rowHeight)
     }
 }
