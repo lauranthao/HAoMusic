@@ -292,16 +292,22 @@ struct IOSMiniPlayerBar: View {
         30
     }
 
+    /// Title / artist sizes, measured off chen's reference screenshot
+    /// (2026-12-02: Apple Music mini player, 1260px wide @3x — title ink
+    /// 33px = 11pt, artist ink 29px = 9.7pt, so ~12pt / ~11pt fonts):
+    /// the 15pt / 12pt pair was too big next to the 30pt cover.
     private var titleFont: Font {
-        presentation.isInline ? Theme.Typography.badge.weight(.semibold) : Theme.Typography.secondary.weight(.semibold)
+        presentation.isInline
+            ? Theme.Typography.badge.weight(.semibold)
+            : .system(size: 12, weight: .semibold)
     }
 
     private var artistFont: Font {
-        presentation.isInline ? Theme.Typography.badge : Theme.Typography.caption
+        Theme.Typography.badge
     }
 
     private var metadataSpacing: CGFloat {
-        presentation.isInline ? Theme.Spacing.micro : Theme.Spacing.tight
+        Theme.Spacing.micro
     }
 
     private var nowPlayingAccessibilityLabel: String {
