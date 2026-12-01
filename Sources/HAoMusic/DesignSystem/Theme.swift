@@ -30,6 +30,9 @@ enum Theme {
         SettingsManager.hasStoredCustomAccent ? accent.darker(by: 0.15) : defaultAccentDeep
     }
 
+    /// Semantic green for success states.
+    static let success = Color.green
+
     /// Semantic red for errors and destructive actions. The app red
     /// (Theme.defaultAccent #EC4949), NOT system .red — and NOT the custom
     /// accent: deleting something must stay red whatever the accent is.
