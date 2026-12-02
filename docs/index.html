@@ -56,7 +56,7 @@
   .btn-ghost:hover { border-color: #c9c9cd; }
   .caption { text-align: center; font-size: 13px; color: var(--muted); margin-top: 12px; }
 
-  /* ---- CSS phone mocks (design mock, not screenshots) ---- */
+  /* ---- real screenshots ---- */
   .phones { display: flex; gap: 24px; justify-content: center; padding: 48px 0 8px; flex-wrap: wrap; }
   .phone {
     width: 232px; flex: 0 0 auto; background: #fff;
@@ -64,43 +64,8 @@
     box-shadow: 0 20px 48px rgba(0,0,0,.10);
     padding: 10px;
   }
-  .phone .screen { background: var(--bg-soft); border-radius: 32px; overflow: hidden; padding: 14px 14px 18px; min-height: 420px; }
-  .phone .island { width: 76px; height: 22px; background: #1d1d1f; border-radius: 999px; margin: 2px auto 14px; }
-  .phone .cover {
-    border-radius: 14px; aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
-    color: #fff; font-size: 44px; font-weight: 700;
-  }
-  .cover-red { background: linear-gradient(135deg, #EC4949, #b91f2e); }
-  .cover-dark { background: linear-gradient(135deg, #3a3a3f, #141416); }
-  .cover-warm { background: linear-gradient(135deg, #f59e0b, #EC4949); }
-  .phone .song { font-weight: 700; font-size: 16px; margin-top: 14px; }
-  .phone .artist { color: var(--muted); font-size: 14px; }
-  .phone .bar { height: 4px; background: #d9d9de; border-radius: 999px; margin-top: 18px; overflow: hidden; }
-  .phone .bar i { display: block; height: 100%; width: 42%; background: var(--accent); border-radius: 999px; }
-  .phone .times { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
-  .phone .controls { display: flex; justify-content: space-around; align-items: center; margin-top: 16px; font-size: 22px; color: var(--text); }
-  .phone .controls .play {
-    width: 52px; height: 52px; border-radius: 50%; background: var(--text); color: #fff;
-    display: flex; align-items: center; justify-content: center; font-size: 18px;
-  }
-  .lyric-line { padding: 9px 2px; font-size: 15px; color: var(--muted); }
-  .lyric-line.on { color: var(--text); font-weight: 700; font-size: 17px; }
-  .lyric-line.hot { color: var(--accent); font-weight: 700; font-size: 17px; }
-  .row-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .row-item:last-child { border-bottom: none; }
-  .row-item .thumb { width: 44px; height: 44px; border-radius: 8px; flex: 0 0 auto; }
-  .row-item .t { font-weight: 600; font-size: 15px; }
-  .row-item .a { color: var(--muted); font-size: 13px; }
-  .row-item .n { margin-left: auto; color: var(--muted); font-size: 14px; }
-  .mini-title { font-weight: 700; font-size: 19px; margin: 6px 0 4px; }
-  .profile-card { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
-  .profile-card .avatar { width: 44px; height: 44px; border-radius: 50%; background: linear-gradient(135deg, #3a3a3f, #141416); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; flex: 0 0 auto; }
-  .profile-card .t { font-weight: 700; font-size: 15px; }
-  .profile-card .a { color: var(--muted); font-size: 12px; }
-  .profile-card .n { margin-left: auto; color: var(--muted); font-size: 14px; }
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-  .tile { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 4px; text-align: center; font-size: 11px; font-weight: 600; }
-  .tile .ic { font-size: 18px; display: block; margin-bottom: 4px; }
+  .phone img.shot { display: block; width: 100%; height: auto; border-radius: 30px; }
+  .phone .shot-label { text-align: center; font-size: 14px; color: var(--muted); padding: 10px 0 4px; }
 
   /* ---- sections ---- */
   section { padding: 72px 0; }
@@ -130,8 +95,6 @@
   .dot-grey { background: #6e6e73; }
 
   /* lyrics */
-  .lyrics-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 48px; align-items: center; margin-top: 8px; }
-  @media (max-width: 820px) { .lyrics-grid { grid-template-columns: 1fr; gap: 32px; } }
   .bullets { list-style: none; margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
   .bullets li { font-size: 16px; padding-left: 26px; position: relative; }
   .bullets li::before { content: "✓"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
@@ -202,47 +165,21 @@
         <a class="btn btn-primary" href="https://github.com/lauranthao/HAoMusic/releases/tag/v0.1.8">下载 HAo Music</a>
         <a class="btn btn-ghost" href="https://github.com/lauranthao/HAoMusic" target="_blank" rel="noopener">GitHub</a>
       </div>
-      <div class="phones" aria-label="界面示意">
+      <div class="phones" aria-label="应用实际截图">
         <div class="phone">
-          <div class="screen">
-            <div class="island"></div>
-            <div class="cover cover-red">♪</div>
-            <div class="song">歌曲标题</div>
-            <div class="artist">歌手</div>
-            <div class="bar"><i></i></div>
-            <div class="times"><span>1:24</span><span>3:58</span></div>
-            <div class="controls"><span>⏮</span><span class="play">▶</span><span>⏭</span></div>
-          </div>
+          <img class="shot" src="screenshots/home.jpg" alt="首页">
+          <div class="shot-label">首页</div>
         </div>
         <div class="phone">
-          <div class="screen">
-            <div class="island"></div>
-            <div class="mini-title">歌词</div>
-            <div class="lyric-line">上一句歌词</div>
-            <div class="lyric-line on">正在唱的这一句</div>
-            <div class="lyric-line hot">下一句歌词</div>
-            <div class="lyric-line">再下一句歌词</div>
-            <div class="lyric-line">又一句歌词</div>
-          </div>
+          <img class="shot" src="screenshots/player.jpg" alt="播放器">
+          <div class="shot-label">播放器</div>
         </div>
         <div class="phone">
-          <div class="screen">
-            <div class="island"></div>
-            <div class="mini-title">我的</div>
-            <div class="profile-card"><div class="avatar">♪</div><div><div class="t">LaurantHAo</div><div class="a">网易云音乐 · 19 个歌单</div></div><span class="n">›</span></div>
-            <div class="tiles">
-              <div class="tile"><span class="ic">♪</span>本地音乐</div>
-              <div class="tile"><span class="ic">↓</span>我的下载</div>
-              <div class="tile"><span class="ic">☁</span>云盘</div>
-              <div class="tile"><span class="ic">▦</span>每日推荐</div>
-              <div class="tile"><span class="ic">☆</span>我的收藏</div>
-              <div class="tile"><span class="ic">◷</span>最近播放</div>
-            </div>
-            <div class="row-item"><div class="thumb cover-red"></div><div><div class="t">最近播放</div><div class="a">罗生门 (Follow)</div></div><span class="n">›</span></div>
-          </div>
+          <img class="shot" src="screenshots/profile.jpg" alt="我的">
+          <div class="shot-label">我的</div>
         </div>
       </div>
-      <p class="caption">界面示意（设计稿，非实际截图）</p>
+      <p class="caption">应用实际截图</p>
     </div>
   </section>
 
@@ -300,33 +237,15 @@
   <!-- 4. 歌词 -->
   <section>
     <div class="wrap">
-      <div class="lyrics-grid">
-        <div>
-          <p class="eyebrow">沉浸歌词</p>
-          <h2>歌词，跟音乐一起走。</h2>
-          <p class="lead">点一下封面，歌词就出现在封面位置；点歌词行，直接跳到那一句。逐行同步，跟着播放进度走。</p>
-          <ul class="bullets">
-            <li>逐行同步</li>
-            <li>点封面切换歌词</li>
-            <li>点歌词行跳转</li>
-            <li>跟随播放进度</li>
-          </ul>
-        </div>
-        <div class="phone" style="margin: 0 auto;">
-          <div class="screen">
-            <div class="island"></div>
-            <div class="mini-title">正在播放 · 歌词</div>
-            <div class="lyric-line">当微风轻轻吹过</div>
-            <div class="lyric-line">你是否想起我</div>
-            <div class="lyric-line on">这句正在唱</div>
-            <div class="lyric-line hot">下一句在这里</div>
-            <div class="lyric-line">故事还很长</div>
-            <div class="lyric-line">我们慢慢讲</div>
-            <div class="bar" style="margin-top: 24px;"><i style="width: 58%;"></i></div>
-            <div class="times"><span>2:10</span><span>3:45</span></div>
-          </div>
-        </div>
-      </div>
+      <p class="eyebrow">沉浸歌词</p>
+      <h2>歌词，跟音乐一起走。</h2>
+      <p class="lead">点一下封面，歌词就出现在封面位置；点歌词行，直接跳到那一句。逐行同步，跟着播放进度走。</p>
+      <ul class="bullets">
+        <li>逐行同步</li>
+        <li>点封面切换歌词</li>
+        <li>点歌词行跳转</li>
+        <li>跟随播放进度</li>
+      </ul>
     </div>
   </section>
 
