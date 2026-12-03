@@ -10,15 +10,16 @@ struct TrackListScrollView<Header: View, Rows: View, Footer: View>: View {
     @ViewBuilder var rows: (TrackListView.Layout) -> Rows
     @ViewBuilder var footer: () -> Footer
 
-    /// Anchored scroll position for the pop-back jump (chen's video,
-    /// 2026-12-03; same stale-offset restoration as LibrarySectionView):
-    /// the list lands ~118pt too far down on pop and snaps back ~0.3s
-    /// later. Rows carry `.id(track.id)` in TrackListView, so the anchor
-    /// is a track id; the header is the `Int.min` sentinel (the `.top`
-    /// anchor — no real track id is ever Int.min). Shared by every
-    /// track-list page (playlist / album / artist detail, daily songs,
-    /// downloaded, search songs lane), so one fix covers them all.
-    @State private var scrollID: Int?
+    /// Scroll position for the pop-back jump (chen's video, 2026-12-03;
+    /// same stale-offset restoration as LibrarySectionView): the list
+    /// lands ~118pt too far down on pop and snaps back ~0.3s later. The
+    /// `.scrollPosition` anchor (build 3) did not hold on device, so the
+    /// list keeps its offset at the UIKit level instead — see
+    /// ScrollOffsetKeeper. Shared by every track-list page (playlist /
+    /// album / artist detail, daily songs, downloaded, search songs
+    /// lane), so one fix covers them all. (The old anchor used the
+    /// header as the top sentinel; the keeper needs no ids.)
+    @StateObject private var offsetKeeper = ScrollOffsetKeeper()
 
     var body: some View {
         #if os(macOS)
@@ -34,19 +35,12 @@ struct TrackListScrollView<Header: View, Rows: View, Footer: View>: View {
         #else
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) {
-                // The header is the `.top` scroll anchor: its top edge is
-                // the content's top edge, so anchoring it restores exactly
-                // offset 0. `Int.min` is the sentinel — no real track id
-                // is ever Int.min. (A static stored property is not
-                // allowed in this generic type, so the value is inline.)
                 header()
-                    .id(Int.min)
                 if !trackIDs.isEmpty { rows(.stack) }
                 footer()
             }
-            .scrollTargetLayoutIfAvailable()
+            .background(ScrollOffsetProbe(keeper: offsetKeeper))
         }
-        .scrollPositionIfAvailable(id: $scrollID)
         #endif
     }
 }

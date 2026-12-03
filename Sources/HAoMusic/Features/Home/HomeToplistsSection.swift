@@ -60,11 +60,11 @@ struct HomeToplistsSection: View {
     }
 
     /// One chart card, extracted so `body` stays type-checkable: the
-    /// full HomeToplistPreview initializer plus `.id` / `.equatable` /
-    /// `.frame` / `.task` in the ForEach made the compiler give up on
-    /// the whole body ("unable to type-check this expression in
-    /// reasonable time", #119). The `.id` is the pop-back scroll anchor
-    /// for the home page (HomeScrollID.toplist).
+    /// full HomeToplistPreview initializer plus `.equatable` / `.frame` /
+    /// `.task` in the ForEach made the compiler give up on the whole
+    /// body ("unable to type-check this expression in reasonable time",
+    /// #119). (The old `.id` pop-back anchor lived here too; the home
+    /// page now keeps its offset with ScrollOffsetKeeper instead.)
     private func chartCard(_ chart: ToplistItem, width: CGFloat) -> some View {
         HomeToplistPreview(
             chart: chart,
@@ -83,7 +83,6 @@ struct HomeToplistsSection: View {
             }
         )
         .equatable()
-        .id(HomeScrollID.toplist(chart.id))
         .frame(width: width)
         .task { await model.loadToplistTracks(id: chart.id) }
     }

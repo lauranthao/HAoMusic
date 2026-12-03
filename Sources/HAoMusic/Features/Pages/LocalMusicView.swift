@@ -4,15 +4,6 @@ import UniformTypeIdentifiers
 /// 本地音乐：已拷进 Documents/LocalMusic 的音频文件，不用登录、不用联网就能听。
 /// 只播 iPhone 原生能解的格式；行上不挂下载、喜欢按钮，长按菜单只留播放、下一首播放、移除。
 
-/// Scroll anchor for the local music list: the top of the content, a
-/// track row, or an album/artist group card. Same pop-back jump as
-/// LibrarySectionView (chen's video, 2026-12-03).
-private enum LocalMusicScrollID: Hashable {
-    case top
-    case track(Int)
-    case group(String)
-}
-
 struct LocalMusicView: View {
     @ObservedObject private var store = LocalMusicStore.shared
     private let player = PlayerService.shared
@@ -29,8 +20,11 @@ struct LocalMusicView: View {
     @State private var confirmClearAll = false
     @State private var importTask: Task<Void, Never>?
 
-    /// Anchored scroll position (see LibrarySectionView).
-    @State private var scrollID: LocalMusicScrollID?
+    /// Scroll position for the root ScrollView (pop-back jump): the
+    /// `.scrollPosition` anchor (build 3) did not hold on device, so
+    /// the page keeps its offset at the UIKit level instead — see
+    /// ScrollOffsetKeeper.
+    @StateObject private var offsetKeeper = ScrollOffsetKeeper()
 
     private var query: String? { TrackSearch.query(searchText) }
     private var isSearching: Bool { query != nil }
@@ -60,13 +54,9 @@ struct LocalMusicView: View {
                 // Big title + avatar on the 24pt content edge (see
                 // PageTitleHeader); the title header carries the page-top
                 // padding now, so the header rows below drop their own.
-                // The header is the `.top` scroll anchor: the padded
-                // header's top edge is the content's top edge, so
-                // anchoring it restores exactly offset 0.
                 PageTitleHeader(title: "本地音乐")
                     .padding(.horizontal, Theme.Layout.contentInset)
                     .padding(.top, Theme.Layout.pageTopPadding)
-                    .id(LocalMusicScrollID.top)
                 #endif
                 if isSelecting { selectionHeader } else { header }
 
@@ -107,9 +97,8 @@ struct LocalMusicView: View {
                 PlayerClearanceSpacer()
                     .padding(.bottom, Theme.Layout.contentInset - 8)
             }
-            .scrollTargetLayoutIfAvailable()
+            .background(ScrollOffsetProbe(keeper: offsetKeeper))
         }
-        .scrollPositionIfAvailable(id: $scrollID)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the
@@ -334,7 +323,6 @@ struct LocalMusicView: View {
                 NavigationLink(destination: LocalMusicGroupView(kind: .album, initialTitle: group.name, trackIDs: group.tracks.map(\.id))) {
                     groupCard(name: group.name, count: group.tracks.count, icon: "square.stack")
                 }
-                .id(LocalMusicScrollID.group(group.name))
                 .buttonStyle(.plain)
             }
         }
@@ -347,7 +335,6 @@ struct LocalMusicView: View {
                 NavigationLink(destination: LocalMusicGroupView(kind: .artist, initialTitle: group.name, trackIDs: group.tracks.map(\.id))) {
                     groupCard(name: group.name, count: group.tracks.count, icon: "music.microphone")
                 }
-                .id(LocalMusicScrollID.group(group.name))
                 .buttonStyle(.plain)
             }
         }
@@ -420,7 +407,6 @@ struct LocalMusicView: View {
                     onToggleSelect: { toggleSelect(track) },
                     onRemove: { requestRemoval($0) }
                 )
-                .id(LocalMusicScrollID.track(track.id))
             }
         }
         .padding(.horizontal, Theme.Layout.contentInset - 10)

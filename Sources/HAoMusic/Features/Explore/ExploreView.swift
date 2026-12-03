@@ -220,23 +220,16 @@ final class ExploreViewModel: ObservableObject {
     }
 }
 
-/// Scroll-anchor ids for ExploreView's root ScrollView (pop-back jump):
-/// returning from a playlist / toplist detail, the page first landed
-/// ~118pt too far down and ~0.3s later snapped back — the system restores
-/// a stale absolute contentOffset while the NavigationStack chrome is
-/// still settling. Anchoring to content (top / card id) makes the offset
-/// follow the rows. Shared with ToplistsView (same ToplistGrid rows).
-private enum ExploreScrollID: Hashable {
-    case top
-    case playlist(Int)
-    case toplist(Int)
-}
-
 struct ExploreView: View {
     @StateObject private var model = ExploreViewModel.shared
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var player: PlayerService
-    @State private var scrollID: ExploreScrollID?
+    /// Scroll position for the root ScrollView (pop-back jump): the
+    /// `.scrollPosition` anchor (build 6) did not hold on device, so the
+    /// page keeps its offset at the UIKit level instead — see
+    /// ScrollOffsetKeeper. One keeper per page; ToplistsView below has
+    /// its own.
+    @StateObject private var offsetKeeper = ScrollOffsetKeeper()
 
     var body: some View {
         ScrollView {
@@ -246,7 +239,6 @@ struct ExploreView: View {
                 // PageTitleHeader): the system large title's frame starts
                 // at the nav bar's 16pt margin, ~4pt left of the content.
                 PageTitleHeader(title: "精选")
-                    .id(ExploreScrollID.top)
                     .padding(.horizontal, Theme.Layout.contentInset)
                     .padding(.top, Theme.Layout.pageTopPadding)
                 #endif
@@ -305,7 +297,6 @@ struct ExploreView: View {
                                             playPlaylist(playlist.id)
                                         }
                                     }
-                                    .id(ExploreScrollID.playlist(playlist.id))
                                     .buttonStyle(.plain)
                                     .staggeredAppearance(index: index, id: "explore-\(playlist.id)")
                                 }
@@ -343,9 +334,8 @@ struct ExploreView: View {
             // Same bottom breathing as the home page (contentInset − 8
             // below the clearance spacer).
             .padding(.bottom, Theme.Layout.contentInset - 8)
-            .scrollTargetLayoutIfAvailable()
+            .background(ScrollOffsetProbe(keeper: offsetKeeper))
         }
-        .scrollPositionIfAvailable(id: $scrollID)
         // No system title on iOS: the 34pt in-content title above is the
         // page title (same as home — the small nav title plus the big
         // in-content title showed the name twice at rest). macOS keeps
@@ -463,7 +453,6 @@ struct ToplistGrid: View {
                                 in: RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
                     .contentShape(Rectangle())
                 }
-                .id(ExploreScrollID.toplist(toplist.id))
                 .buttonStyle(.plain)
             }
         }
@@ -526,7 +515,11 @@ private struct ExploreToplistSkeleton: View {
 
 struct ToplistsView: View {
     @State private var toplists: [ToplistItem] = []
-    @State private var scrollID: ExploreScrollID?
+    /// Scroll position for the root ScrollView (pop-back jump): the
+    /// `.scrollPosition` anchor (build 6) did not hold on device, so the
+    /// page keeps its offset at the UIKit level instead — see
+    /// ScrollOffsetKeeper. Own keeper; ExploreView above has its own.
+    @StateObject private var offsetKeeper = ScrollOffsetKeeper()
     /// Set once the first load finishes (success or failure), so the
     /// skeleton shows only while loading — a loaded-empty list stays an
     /// empty grid, exactly as before.
@@ -540,7 +533,6 @@ struct ToplistsView: View {
                 // PageTitleHeader). Bottom 24pt + the grid/skeleton's 4pt
                 // top padding = the 28pt section gap.
                 PageTitleHeader(title: "排行榜")
-                    .id(ExploreScrollID.top)
                     .padding(.horizontal, Theme.Layout.contentInset)
                     .padding(.top, Theme.Layout.pageTopPadding)
                     .padding(.bottom, Theme.Layout.sectionSpacing - Theme.Layout.pageTopPadding)
@@ -558,9 +550,8 @@ struct ToplistsView: View {
                 }
                 PlayerClearanceSpacer()
             }
-            .scrollTargetLayoutIfAvailable()
+            .background(ScrollOffsetProbe(keeper: offsetKeeper))
         }
-        .scrollPositionIfAvailable(id: $scrollID)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the

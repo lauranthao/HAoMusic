@@ -16,6 +16,13 @@ struct QishuiHomeView: View {
     @State private var selectedMode: String?
     @State private var showingLogin = false
 
+    /// Scroll position for the root ScrollView (pop-back jump): this
+    /// page never had the `.scrollPosition` anchor the other home pages
+    /// got in build 6, and it pushes playlist / toplist details through
+    /// HomeToplistsSection + HomeDiscoverySections, so it would jump
+    /// the same way. Same ScrollOffsetKeeper as the other pages.
+    @StateObject private var offsetKeeper = ScrollOffsetKeeper()
+
     /// Listening-mode tile size. (Local constants — no Theme token exists
     /// for tile size, same as HomeToplistsSection.maxChartCardWidth.)
     /// W1 enlarges them with the rest of the home cards: 104×76 → 120×88.
@@ -57,6 +64,7 @@ struct QishuiHomeView: View {
             .padding(.top, Theme.Layout.pageTopPadding)
             .padding(.bottom, Theme.Layout.contentInset - 8)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ScrollOffsetProbe(keeper: offsetKeeper))
         }
         // No system title on iOS: the 34pt greeting above is the page
         // title (same as home). macOS keeps the title: the desktop band
