@@ -900,24 +900,26 @@ enum MusicAPI {
     /// - QQ: the vkey flow (`songURLResult`) — no official download endpoint
     ///   exists, so the vkey playback URL serves as a provisional resource
     ///   (HEAD probe for size, provisional checksum), exactly as before.
-    /// - Kugou: NO own step in this phase. The A leg implemented one
-    ///   (its own playback flow as a provisional resource), but enabling
-    ///   Kugou downloads is audit open item 7 — chen's call, not this
-    ///   phase's (see docs/0.3.0/phase-7c-kugou-download-analysis.md).
-    ///   The blocker is real: Kugou's playback flow has no trial
-    ///   handling anywhere and its result carries no duration, so a VIP
-    ///   song served as a trial clip would be stored as a full download.
-    ///   The implementation is preserved in the A-leg clone
-    ///   (HAoMusic2-p7a-b1-download, commit 797325a) and can be restored
-    ///   in one step once chen approves and the trial-field question is
-    ///   answered against real v5/url responses. Cloud-drive songs are
-    ///   excluded in any case (catalog: no cloud download).
-    /// - Bodian: NO own step in this phase either. The A leg implemented
-    ///   one (its own `audioUrl` flow, with `previewOnly` + a duration
-    ///   check), but Bodian downloads are audit grade C (unsupported)
-    ///   and adding a new download capability is outside this phase's
-    ///   scope ("按裁决调整" only). Same preservation as Kugou: the
-    ///   implementation sits in the A-leg clone (797325a) for chen's nod.
+    /// - Kugou: its own playback flow (`KugouMusicAPI.playback`, v5/url →
+    ///   tracker → web) as a provisional resource, labelled with the tier
+    ///   it actually served. Cloud-drive songs (`kugouCloud`) are excluded
+    ///   (catalog: no cloud download). Restored from the A leg
+    ///   (HAoMusic2-p7a-b1-download, 797325a) on chen's 2026-12-03 call.
+    ///   Trial guard: the v5/url trial field could NOT be determined from
+    ///   the server egress (all three playback channels answer 20028 /
+    ///   30020 there — see docs/0.3.0/phase-7-download-report.md), so
+    ///   there is no field-based pre-download check; the backstop is
+    ///   `OfflineAudioValidator`: a provisional resource is stored only
+    ///   after a full decode whose measured duration agrees with the
+    ///   track within max(5s, 10%), so a trial clip can never be stored
+    ///   as a complete download — the job fails as `.invalidAudio`
+    ///   instead. The field question stays open for a fail-fast check.
+    /// - Bodian: its own `audioUrl` flow as a provisional resource, labelled
+    ///   with the tier it actually served. Previews throw `previewOnly`
+    ///   inside `playback`, so no trial can slip in; the duration is also
+    ///   checked against the track (`downloadDurationAgrees`), as the
+    ///   NetEase builder does. Restored from the A leg (797325a) on
+    ///   chen's 2026-12-03 call.
     /// - Qishui: no own download step. Its `playback()` may return a local
     ///   decrypted file (encrypted streams are downloaded + decrypted by
     ///   `prepare`), not a remote file, so there is no remote URL to save
@@ -1011,17 +1013,49 @@ enum MusicAPI {
             if let connectivityError { throw connectivityError }
             return nil
         case .kugou:
-            // Held (coordinator): no own download step until chen decides
-            // audit open item 7 — see the doc comment above. The routing
-            // table still maps Kugou tracks to `.kugou`; only the step is
-            // off, so a Kugou track falls through to the unlock race and
-            // then to unavailable, exactly as before this phase.
+            // Kugou's own playback flow as a provisional resource, labelled
+            // with the tier it actually served. Cloud-drive songs are
+            // excluded (catalog: no cloud download). Trial clips are
+            // caught downstream by OfflineAudioValidator (full decode,
+            // measured duration must agree with the track within
+            // max(5s, 10%) for provisional resources) — see the doc
+            // comment above and docs/0.3.0/phase-7-download-report.md.
+            guard let song = track.platformSong, song.kugouCloud == nil else { return nil }
+            do {
+                let (result, _) = try await KugouMusicAPI.shared.playback(
+                    song: song, quality: ProviderAudioQuality(rawValue: level) ?? .current)
+                if let result, let url = URL(string: result.url), !isStreamURL(url) {
+                    return try await provisionalDownloadResource(
+                        url: url, track: track, source: song.source.name,
+                        quality: result.quality?.rawValue ?? AudioQuality.standard.rawValue,
+                        accountScope: accountScope)
+                }
+            } catch {
+                if error is CancellationError { throw error }
+                if ConnectivityFailure.matches(error) { throw error }
+                // Refused: no address from Kugou.
+            }
             return nil
         case .bodian:
-            // Held (coordinator): no own download step in this phase —
-            // Bodian downloads are audit grade C and adding the capability
-            // is outside this phase's scope. See the doc comment above;
-            // the A-leg implementation is preserved in its clone (797325a).
+            // Bodian's own audioUrl flow as a provisional resource, labelled
+            // with the tier it actually served. Previews throw inside
+            // `playback`; the duration must also agree with the track.
+            guard let song = track.platformSong, let reference = song.bodian else { return nil }
+            do {
+                let resource = try await BodianMusicAPI.shared.playback(
+                    reference, quality: AudioQuality(rawValue: level))
+                if let url = URL(string: resource.url), !isStreamURL(url),
+                   downloadDurationAgrees(resourceDurationMS: resource.durationMS, track: track) {
+                    return try await provisionalDownloadResource(
+                        url: url, track: track, source: song.source.name,
+                        quality: resource.quality.rawValue,
+                        accountScope: accountScope)
+                }
+            } catch {
+                if error is CancellationError { throw error }
+                if ConnectivityFailure.matches(error) { throw error }
+                // Refused (preview / no rights): no address from Bodian.
+            }
             return nil
         case .none:
             // Qishui, local and unknown tracks have no own download step.
@@ -1034,9 +1068,9 @@ enum MusicAPI {
     /// builder uses, which also rejects a trial URL passed off as the full
     /// song. A missing duration on either side cannot be checked, so it
     /// is accepted — the same trust the QQ vkey step already extends.
-    /// Currently exercised by tests only: the Kugou/Bodian download steps
-    /// it guards are held pending chen's call (see above), and this check
-    /// is part of restoring them.
+    /// Guards the Bodian download step (its `playback` reports a
+    /// duration); the Kugou step has no reported duration and relies on
+    /// `OfflineAudioValidator` instead (see above).
     static func downloadDurationAgrees(resourceDurationMS: Int, track: Track) -> Bool {
         guard resourceDurationMS > 0, track.duration > 0 else { return true }
         return abs(Double(resourceDurationMS) / 1000 - track.duration) <= max(2, track.duration * 0.03)

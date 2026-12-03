@@ -1822,6 +1822,7 @@
 				5C8D2262F0D3462FB9DD621D,
 				891AAA2CF17D00A7646B0636,
 				8BA8757C1E35E29C5BBC00B3,
+				862F2B7B5F1F46D1A7388C0A,
 				9201AD03DDE844018C8501D4,
 				69D15DF5820A436894379881,
 				8984E1BC221E4D53AB0789605A02060D,
@@ -1960,6 +1961,7 @@
 				476A32E397734D328F57B061,
 				555C30F47A64456E2ED1ED50,
 				8DAA9C2709EF8D03D37A6C1F,
+				C13B6286CCDB4689802787AF,
 				D745A1710B7B44018B724084,
 				7DDF16A40F214D459F10460B,
 				21FD4A2AA83C40F49E35863410EC6A68,
@@ -1989,7 +1991,9 @@
 		555C30F47A64456E2ED1ED50 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackIdentityTests.swift; sourceTree = "<group>"; };
 		891AAA2CF17D00A7646B0636 = {isa = PBXBuildFile; fileRef = 555C30F47A64456E2ED1ED50; };
 		8DAA9C2709EF8D03D37A6C1F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadIsolationTests.swift; sourceTree = "<group>"; };
+		C13B6286CCDB4689802787AF = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadTrialGuardTests.swift; sourceTree = "<group>"; };
 		8BA8757C1E35E29C5BBC00B3 = {isa = PBXBuildFile; fileRef = 8DAA9C2709EF8D03D37A6C1F; };
+		862F2B7B5F1F46D1A7388C0A = {isa = PBXBuildFile; fileRef = C13B6286CCDB4689802787AF; };
 		D745A1710B7B44018B724084 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsTests.swift; sourceTree = "<group>"; };
 		9201AD03DDE844018C8501D4 = {isa = PBXBuildFile; fileRef = D745A1710B7B44018B724084; };
 		7DDF16A40F214D459F10460B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayCountStoreTests.swift; sourceTree = "<group>"; };
