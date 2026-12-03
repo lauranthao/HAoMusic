@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os.log
 import UniformTypeIdentifiers
 
 enum CachingAudioResourceLoaderError: LocalizedError {
@@ -35,6 +36,7 @@ enum CachingAudioResourceLoaderError: LocalizedError {
 /// writing the same bytes into one sparse temporary file. Once all byte ranges
 /// are present, the file is atomically promoted by `AudioCache`.
 final class CachingAudioResourceLoader: NSObject {
+    private static let log = Logger(subsystem: "sb.moe.kumone", category: "audio-cache")
     let assetURL: URL
 
     /// Moves to the CDN twin when its host cannot be reached (see
@@ -210,14 +212,14 @@ final class CachingAudioResourceLoader: NSObject {
             if let cacheLeaseID {
                 Task {
                     do { try await cache.release(cacheLeaseID) } catch {
-                        print("Audio cache could not release its resource-loader lease: \(error)")
+                        Self.log.error("Audio cache could not release its resource-loader lease: \(error)")
                     }
                 }
             }
             if shouldDiscard, let writeSession {
                 Task {
                     do { try await cache.discard(writeSession) } catch {
-                        print("Audio cache could not discard its temporary file: \(error)")
+                        Self.log.error("Audio cache could not discard its temporary file: \(error)")
                     }
                 }
             }
@@ -253,7 +255,7 @@ final class CachingAudioResourceLoader: NSObject {
             do {
                 try await cache.discard(writeSession)
             } catch {
-                print("Audio cache could not discard a cancelled write: \(error)")
+                Self.log.error("Audio cache could not discard a cancelled write: \(error)")
             }
         }
     }
@@ -377,7 +379,7 @@ final class CachingAudioResourceLoader: NSObject {
                 do {
                     try reader.close()
                 } catch {
-                    print("Audio cache could not close its reader: \(error)")
+                    Self.log.error("Audio cache could not close its reader: \(error)")
                 }
             }
             while pending.deliveredOffset < range.upperBound,
@@ -514,10 +516,10 @@ final class CachingAudioResourceLoader: NSObject {
             contentLength: parsedRange.totalLength,
             maximumSizeMB: maximumCacheSizeMB
         ) else {
-            print(CachingAudioResourceLoaderError.fileExceedsCacheLimit(
+            Self.log.error("\(CachingAudioResourceLoaderError.fileExceedsCacheLimit(
                 contentLength: parsedRange.totalLength,
                 maximumSizeMB: maximumCacheSizeMB
-            ).localizedDescription)
+            ).localizedDescription)")
             beginRangeStreaming(
                 contentLength: parsedRange.totalLength,
                 contentType: responseContentType,
@@ -566,13 +568,13 @@ final class CachingAudioResourceLoader: NSObject {
                         do {
                             try fileHandle.close()
                         } catch {
-                            print("Audio cache could not close an unused temporary file: \(error)")
+                            Self.log.error("Audio cache could not close an unused temporary file: \(error)")
                         }
                         Task {
                             do {
                                 try await cache.discard(writeSession)
                             } catch {
-                                print("Audio cache could not discard an unused write session: \(error)")
+                                Self.log.error("Audio cache could not discard an unused write session: \(error)")
                             }
                         }
                         completionHandler(.cancel)
@@ -597,7 +599,7 @@ final class CachingAudioResourceLoader: NSObject {
                         completionHandler(.cancel)
                         return
                     }
-                    print("Audio cache write disabled for this track: \(failureDescription)")
+                    Self.log.error("Audio cache write disabled for this track: \(failureDescription)")
                     self.beginRangeStreaming(
                         contentLength: parsedRange.totalLength,
                         contentType: responseContentType,
@@ -690,7 +692,7 @@ final class CachingAudioResourceLoader: NSObject {
             return
         }
         redirectsToRemoteAsset = true
-        print("Audio cache bypassed for this track: \(error.localizedDescription)")
+        Self.log.error("Audio cache bypassed for this track: \(error.localizedDescription)")
         let loadingRequests = pendingRequests.values.map(\.loadingRequest)
         pendingRequests.removeAll()
         cancelNetworkTasks()
@@ -707,7 +709,7 @@ final class CachingAudioResourceLoader: NSObject {
                 do {
                     try await cache.discard(writeSession)
                 } catch {
-                    print("Audio cache could not discard a bypassed write: \(error)")
+                    Self.log.error("Audio cache could not discard a bypassed write: \(error)")
                 }
             }
         }
@@ -929,7 +931,7 @@ final class CachingAudioResourceLoader: NSObject {
                                 do {
                                     try await cache.release(leaseID)
                                 } catch {
-                                    print("Audio cache could not release a cancelled cache lease: \(error)")
+                                    Self.log.error("Audio cache could not release a cancelled cache lease: \(error)")
                                 }
                             }
                             return
@@ -943,7 +945,7 @@ final class CachingAudioResourceLoader: NSObject {
                                 do {
                                     try await cache.discard(writeSession)
                                 } catch {
-                                    print("Audio cache could not discard a non-persistent write: \(error)")
+                                    Self.log.error("Audio cache could not discard a non-persistent write: \(error)")
                                 }
                             }
                             return
@@ -959,7 +961,7 @@ final class CachingAudioResourceLoader: NSObject {
                             do {
                                 try await cache.discard(writeSession)
                             } catch {
-                                print("Audio cache could not discard a failed completed track: \(error)")
+                                Self.log.error("Audio cache could not discard a failed completed track: \(error)")
                             }
                         }
                         return
@@ -977,7 +979,7 @@ final class CachingAudioResourceLoader: NSObject {
         do {
             try fileHandle.close()
         } catch {
-            print("Audio cache could not close its temporary file: \(error)")
+            Self.log.error("Audio cache could not close its temporary file: \(error)")
         }
     }
 
@@ -985,7 +987,7 @@ final class CachingAudioResourceLoader: NSObject {
         guard !cachingDisabled else { return }
         cachingDisabled = true
         if let failureDescription {
-            print("Audio cache write disabled for this track: \(failureDescription)")
+            Self.log.error("Audio cache write disabled for this track: \(failureDescription)")
         }
         closeFileHandle()
         let pendingRequestIDs = Array(pendingRequests.keys)
@@ -1000,7 +1002,7 @@ final class CachingAudioResourceLoader: NSObject {
             do {
                 try await cache.discard(writeSession)
             } catch {
-                print("Audio cache could not discard a failed write: \(error)")
+                Self.log.error("Audio cache could not discard a failed write: \(error)")
             }
         }
     }
@@ -1013,7 +1015,7 @@ final class CachingAudioResourceLoader: NSObject {
             do {
                 try await cache.release(cacheLeaseID)
             } catch {
-                print("Audio cache could not release its resource-loader lease: \(error)")
+                Self.log.error("Audio cache could not release its resource-loader lease: \(error)")
             }
         }
     }

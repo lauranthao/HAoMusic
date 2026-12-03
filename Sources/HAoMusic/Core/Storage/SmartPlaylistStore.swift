@@ -1,4 +1,5 @@
 import Foundation
+import os.log
 
 /// Smart-playlist storage (Phase 5, 0.2.0): the saved rules plus their
 /// live matches. The rules live in one JSON file next to the playlist
@@ -15,6 +16,7 @@ import Foundation
 /// touches a track, a download or a local audio file.
 @MainActor
 final class SmartPlaylistStore: ObservableObject {
+    private static let log = Logger(subsystem: "sb.moe.kumone", category: "smart-playlist")
     static let shared = SmartPlaylistStore()
 
     static nonisolated func defaultFileURL() -> URL {
@@ -65,7 +67,7 @@ final class SmartPlaylistStore: ObservableObject {
             try JSONEncoder().encode(playlists).write(to: fileURL, options: .atomic)
             try DownloadFileProtection.protect(fileURL)
         } catch {
-            print("SmartPlaylistStore: failed to save \(fileURL): \(error)")
+            Self.log.error("SmartPlaylistStore: failed to save \(fileURL): \(error)")
         }
     }
 

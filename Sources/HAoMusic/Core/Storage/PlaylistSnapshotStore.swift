@@ -1,4 +1,5 @@
 import Foundation
+import os.log
 
 struct PlaylistSnapshot: Codable {
     var detail: PlaylistDetail
@@ -47,6 +48,7 @@ struct PlaylistSnapshot: Codable {
 
 /// Library metadata is app data, independent of evictable audio and artwork.
 actor PlaylistSnapshotStore {
+    private static let log = Logger(subsystem: "sb.moe.kumone", category: "playlist-snapshot")
     static let shared = PlaylistSnapshotStore(directory: HAoPaths.applicationSupport.appendingPathComponent("playlists"))
     let directory: URL
     private var refreshes: [URL: (token: UUID, background: Bool)] = [:]
@@ -100,7 +102,7 @@ actor PlaylistSnapshotStore {
     func save(_ snapshot: PlaylistSnapshot, scope: String, token: UUID) throws -> Bool {
         let url = file(id: snapshot.detail.id, scope: scope)
         guard refreshes[url]?.token == token else {
-            print("Playlist snapshot for \(snapshot.detail.id) superseded by a newer refresh; discarding.")
+            Self.log.info("Playlist snapshot for \(snapshot.detail.id) superseded by a newer refresh; discarding.")
             return false
         }
         var snapshot = snapshot

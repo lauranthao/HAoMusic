@@ -1,4 +1,5 @@
 import Foundation
+import os.log
 
 /// Local per-track play counts (Phase 4, 0.3.0).
 ///
@@ -30,6 +31,7 @@ import Foundation
 /// unknown future version loads as empty instead of crashing.
 @MainActor
 final class PlayCountStore {
+    private static let log = Logger(subsystem: "sb.moe.kumone", category: "play-count")
     static let shared = PlayCountStore()
 
     static nonisolated func defaultFileURL() -> URL {
@@ -106,7 +108,7 @@ final class PlayCountStore {
             try JSONEncoder().encode(envelope).write(to: fileURL, options: .atomic)
             try DownloadFileProtection.protect(fileURL)
         } catch {
-            print("PlayCountStore: failed to save \(fileURL): \(error)")
+            Self.log.error("PlayCountStore: failed to save \(fileURL): \(error)")
         }
     }
 }
