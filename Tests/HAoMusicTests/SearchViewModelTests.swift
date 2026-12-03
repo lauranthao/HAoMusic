@@ -71,6 +71,27 @@ final class SearchViewModelTests: XCTestCase {
         }
     }
 
+    // MARK: - Provider-change reload (pop-back jump)
+
+    /// The .task(id: authenticationKey) that calls reloadForProviderChange
+    /// re-runs on every appear, not only when the provider changes. A
+    /// same-key call must be a no-op: it used to clear every result and
+    /// re-fetch them on every return to the page, which made the whole
+    /// page jump. (0.3.0 build 11, chen's "很多页面估计也是这个问题".)
+    func testReloadForProviderChangeIsNoopOnSameAuthKey() {
+        let model = SearchViewModel(query: "test")
+        // First call records the current key (nothing to clear yet).
+        model.reloadForProviderChange()
+        // Simulate loaded results, as after a successful search.
+        model.songs = oneSong()
+        model.loadedTabs = [.all]
+        // Second call with the same key is the pop-back case: the
+        // results must stay on screen, not be cleared and re-fetched.
+        model.reloadForProviderChange()
+        XCTAssertFalse(model.songs.isEmpty, "same-key reload must keep results on screen")
+        XCTAssertTrue(model.loadedTabs.contains(.all), "same-key reload must keep the tab loaded")
+    }
+
     // MARK: - History insert rules (pure step behind record)
 
     func testHistoryInsertingIgnoresEmptyQuery() {

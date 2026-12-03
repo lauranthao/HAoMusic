@@ -95,6 +95,10 @@ final class SearchViewModel: ObservableObject {
     private var suggestionsQuery = ""
     /// Bumped on every query change so responses to an older query are dropped.
     private var generation = 0
+    /// The auth key the current results were loaded for. reloadForProviderChange
+    /// is called by a .task(id:) that re-runs on every appear, so this is
+    /// what tells a real provider/login change apart from a pop-back.
+    private var authKeyForResults: String?
     /// The in-flight suggestions fetch, if any. It is a detached Task
     /// (created inside load), so the enclosing .task cannot cancel it —
     /// setQuery cancels it explicitly, and cancelPendingWork cancels it
@@ -245,7 +249,15 @@ final class SearchViewModel: ObservableObject {
     /// results on screen. The search field text is untouched (the view
     /// owns it); the tab falls back to .all when the new platform does
     /// not support the old tab.
+    ///
+    /// The .task(id: authenticationKey) that calls this re-runs on every
+    /// appear, not only when the provider changes — so a same-key call
+    /// must be a no-op. It used to clear every result and re-fetch them
+    /// on every return to the page, which made the whole page jump.
     func reloadForProviderChange() {
+        let key = MusicProviderContext.shared.authenticationKey
+        guard key != authKeyForResults else { return }
+        authKeyForResults = key
         if !Self.supports(tab, provider: MusicProviderContext.shared.current) {
             tab = .all
         }
