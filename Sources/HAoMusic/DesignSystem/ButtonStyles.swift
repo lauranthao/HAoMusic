@@ -24,8 +24,14 @@ struct InteractiveCardStyle: ButtonStyle {
             .animation(AppAnimation.spring, value: isHovering)
             .onHover { isHovering = $0 }
         #else
+        // iOS: the same press scale as macOS (0.98) plus the dim, so a
+        // card feels pressed rather than just fading. The scale is
+        // deliberately small — a 160pt card only shrinks ~3pt — and it
+        // rides the same spring macOS uses for press.
         configuration.label
+            .scaleEffect(configuration.isPressed ? pressScale : 1.0)
             .opacity(configuration.isPressed ? 0.8 : 1.0)
+            .animation(AppAnimation.spring, value: configuration.isPressed)
         #endif
     }
 }
