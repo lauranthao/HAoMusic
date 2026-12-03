@@ -77,12 +77,20 @@ struct Track: Codable, Hashable, Identifiable {
     /// instead. Any track with a platform handle from another service —
     /// or a QQ mid — is not a NetEase id and must never reach the NetEase
     /// endpoint (B1): it either fails silently or resolves the wrong song.
+    /// Every foreign handle field is checked, not just `qqMid`: a track
+    /// decoded from persisted JSON can carry a handle (`kugouHash` /
+    /// `qishuiTrackID` / `bodianMusicID`) without its `platformSong`
+    /// (the decoder reads the handles independently), and such a track
+    /// is foreign even when its `platformSong` is missing.
     /// Local tracks also read `true` here (no platform handle); they never
     /// reach the endpoint in playback (the local-file branch returns
     /// first), and the prefetcher tolerates the failed lookup.
     var isNetEaseResolvable: Bool {
         (platformSong?.source == .netease || platformSong == nil)
             && (qqMid?.isEmpty ?? true)
+            && (kugouHash?.isEmpty ?? true)
+            && (qishuiTrackID?.isEmpty ?? true)
+            && (bodianMusicID?.isEmpty ?? true)
     }
     var duration: TimeInterval { TimeInterval(durationMS) / 1000 }
     var subtitle: String? { transNames.first ?? alias.first }

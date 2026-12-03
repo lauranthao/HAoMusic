@@ -70,4 +70,34 @@ final class TrackIdentityTests: XCTestCase {
         let track = Track(localID: -1, name: "Local Song", artist: "Artist", album: "Album", durationMS: 180000)
         XCTAssertTrue(track.isNetEaseResolvable, "a local track carries no foreign handle")
     }
+
+    // MARK: - Phase 7 A (0.3.0): the predicate checks EVERY foreign handle
+
+    private func decodeTrack(json: String) throws -> Track {
+        try JSONDecoder().decode(Track.self, from: Data(json.utf8))
+    }
+
+    func testDecodedKugouHandleWithoutPlatformSongIsNotResolvable() throws {
+        // The case the old predicate missed: a persisted track can carry a
+        // foreign handle without its `platformSong` (the decoder reads the
+        // handles independently), and a positive id must not rescue it.
+        let track = try decodeTrack(json: #"{"id": 123456, "name": "Kugou Song", "kugouHash": "hash-1"}"#)
+        XCTAssertFalse(track.isNetEaseResolvable, "a Kugou handle without a platform song is still foreign")
+    }
+
+    func testDecodedQishuiHandleWithoutPlatformSongIsNotResolvable() throws {
+        let track = try decodeTrack(json: #"{"id": 123456, "name": "Qishui Song", "qishuiTrackID": "qs-1"}"#)
+        XCTAssertFalse(track.isNetEaseResolvable, "a Qishui handle without a platform song is still foreign")
+    }
+
+    func testDecodedBodianHandleWithoutPlatformSongIsNotResolvable() throws {
+        let track = try decodeTrack(json: #"{"id": 123456, "name": "Bodian Song", "bodianMusicID": "bd-1"}"#)
+        XCTAssertFalse(track.isNetEaseResolvable, "a Bodian handle without a platform song is still foreign")
+    }
+
+    func testDecodedLegacyNetEaseTrackIsResolvable() throws {
+        // Control: a positive id with no handle at all is still NetEase.
+        let track = try decodeTrack(json: #"{"id": 123456, "name": "NetEase Song"}"#)
+        XCTAssertTrue(track.isNetEaseResolvable, "a handle-less track with a positive id is NetEase")
+    }
 }

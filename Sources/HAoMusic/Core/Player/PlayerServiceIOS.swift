@@ -850,6 +850,12 @@ final class PlayerService: ObservableObject {
         guard isFMMode, let track = currentTrack else { return }
         Task {
             await fmAdvance(manual: true)
+            // Strict per-platform isolation (B1): `/radio/trash/add` is
+            // NetEase-only (catalog `.fmFeedback`: QQ/Kugou nil) — a
+            // foreign FM track's id must never reach it. The advance
+            // already happened; there is nothing to record for a foreign
+            // track, so skip silently instead of failing with a toast.
+            guard track.isNetEaseResolvable else { return }
             do {
                 try await MusicAPI.fmTrash(id: track.id)
             } catch {
