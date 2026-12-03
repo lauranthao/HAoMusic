@@ -87,31 +87,33 @@ final class LyricsTests: XCTestCase {
 
     func testAlphas_BeforeWordStartsEverythingIsDim() {
         let line = line(text: "hi", words: [LyricWord(text: "hi", start: 1.0, duration: 1.0)])
+        // XCTest's array overload takes a per-element tolerance array,
+        // not a scalar: accuracy must be [Double] of the same length.
         XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 0.0),
-                       [0.28, 0.28], accuracy: 0.001)
+                       [0.28, 0.28], accuracy: [0.001, 0.001])
     }
 
     func testAlphas_MidWordLightsLetterByLetter() {
         let line = line(text: "hi", words: [LyricWord(text: "hi", start: 1.0, duration: 1.0)])
         // Halfway through the first letter's 0.5 s slot: 0.28 + 0.72 * 0.5.
         XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 1.25),
-                       [0.64, 0.28], accuracy: 0.001)
+                       [0.64, 0.28], accuracy: [0.001, 0.001])
     }
 
     func testAlphas_AfterWordEndsEverythingIsBright() {
         let line = line(text: "hi", words: [LyricWord(text: "hi", start: 1.0, duration: 1.0)])
         XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 2.0),
-                       [1.0, 1.0], accuracy: 0.001)
+                       [1.0, 1.0], accuracy: [0.001, 0.001])
         XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 3.0),
-                       [1.0, 1.0], accuracy: 0.001)
+                       [1.0, 1.0], accuracy: [0.001, 0.001])
     }
 
     func testAlphas_PunctuationLightsWithPreviousLetter() {
         let line = line(text: "hi!", words: [LyricWord(text: "hi!", start: 0, duration: 1.0)])
         XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 0.25),
-                       [0.64, 0.28, 0.28], accuracy: 0.001)
+                       [0.64, 0.28, 0.28], accuracy: [0.001, 0.001, 0.001])
         XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 1.0),
-                       [1.0, 1.0, 1.0], accuracy: 0.001)
+                       [1.0, 1.0, 1.0], accuracy: [0.001, 0.001, 0.001])
     }
 
     func testAlphas_EmptyWordsReturnEmpty() {
