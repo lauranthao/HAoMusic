@@ -434,10 +434,17 @@ struct NowPlayingView: View {
         lastArtworkImage = image
         // The new cover is in: advance the on-screen identity so the
         // cover + backdrop crossfade to it now (not at tap time).
+        // R2: only the first arrival per track bumps the backdrop
+        // generation — seeded, preview and full used to bump it three
+        // times, re-rendering the blurred backdrop three times for one
+        // cover. Later arrivals still update the cover and palette, so a
+        // failed full image leaves the preview backdrop instead of a
+        // stale one from the previous track.
+        let isFirstArrival = displayedArtworkTrackID != player.currentTrack?.id
         displayedArtworkTrackID = player.currentTrack?.id
-        // Every arrival — seeded, preview, full — bumps the backdrop
-        // generation so each swap dissolves instead of cutting.
-        artworkGeneration += 1
+        if isFirstArrival {
+            artworkGeneration += 1
+        }
     }
     #endif
 
@@ -1157,6 +1164,13 @@ struct NowPlayingView: View {
         VStack(spacing: Theme.Spacing.component) {
             NowPlayingScrubber()
             CompactTransportControls()
+            #if os(iOS)
+            // Phase 2: volume is back on the now-playing page (chen
+            // 2026-12-03, per the task book) — under the transport,
+            // where Apple Music puts it. The vinyl layout shares this
+            // block, so it gets the row too.
+            NowPlayingVolumeRow()
+            #endif
             CompactSecondaryControls(
                 showsLyrics: showLyricsOnMobile,
                 showsQueue: showQueueOnMobile,

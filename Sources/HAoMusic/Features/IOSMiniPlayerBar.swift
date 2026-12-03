@@ -217,9 +217,16 @@ struct IOSMiniPlayerBar: View {
 
             Button(action: player.togglePlayPause) {
                 Group {
-                    // symbolEffect is iOS 17+: below that the icon swaps
-                    // with no morph, exactly as before.
-                    if #available(iOS 17.0, *) {
+                    if player.isResolving && player.isPlaying {
+                        // B2: the URL is still resolving — a spinner over
+                        // silence, not a pause glyph that promises sound.
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .tint(.primary)
+                            .controlSize(.small)
+                    } else if #available(iOS 17.0, *) {
+                        // symbolEffect is iOS 17+: below that the icon swaps
+                        // with no morph, exactly as before.
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.system(size: 15, weight: .semibold))
                             .contentTransition(.symbolEffect(.replace))

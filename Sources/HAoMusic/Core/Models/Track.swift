@@ -71,6 +71,19 @@ struct Track: Codable, Hashable, Identifiable {
     let platformSong: ProviderSong?
 
     var artistNames: String { artists.map(\.name).joined(separator: " / ") }
+
+    /// Whether `id` may be sent to the NetEase endpoint: NetEase tracks
+    /// carry no platform song of their own, and QQ tracks carry a mid
+    /// instead. Any track with a platform handle from another service —
+    /// or a QQ mid — is not a NetEase id and must never reach the NetEase
+    /// endpoint (B1): it either fails silently or resolves the wrong song.
+    /// Local tracks also read `true` here (no platform handle); they never
+    /// reach the endpoint in playback (the local-file branch returns
+    /// first), and the prefetcher tolerates the failed lookup.
+    var isNetEaseResolvable: Bool {
+        (platformSong?.source == .netease || platformSong == nil)
+            && (qqMid?.isEmpty ?? true)
+    }
     var duration: TimeInterval { TimeInterval(durationMS) / 1000 }
     var subtitle: String? { transNames.first ?? alias.first }
 

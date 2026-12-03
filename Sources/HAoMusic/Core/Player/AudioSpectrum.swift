@@ -98,6 +98,14 @@ final class AudioSpectrum: ObservableObject {
         store.waveformSnapshot(sampleCount: sampleCount)
     }
 
+    /// R1: per-bucket min/max of the latest raw mono samples, oldest
+    /// first, each in `-1...1` — the same values `waveformBuckets` would
+    /// compute from `waveformSnapshot`, without the 24k intermediate
+    /// array. Main thread only.
+    func waveformBucketRanges(sampleCount: Int, bucketCount: Int) -> [(min: Float, max: Float)] {
+        store.waveformBucketRanges(sampleCount: sampleCount, bucketCount: bucketCount)
+    }
+
 
     #if os(macOS)
     /// One buffer of the engine's final output. Called on a real-time audio
@@ -321,6 +329,45 @@ private final class SpectrumStore: @unchecked Sendable {
                 memcpy(base.advanced(by: first), waveformRing,
                        (count - first) * MemoryLayout<Float>.size)
             }
+        }
+        return out
+    }
+
+    /// R1: bucket the latest `sampleCount` raw mono samples straight out
+    /// of the ring — min/max per bucket, oldest first — without copying
+    /// them into a 24k snapshot array first. Same boundaries as
+    /// `VisualizerStyle.waveformBuckets` (which buckets an array), so the
+    /// view's output is unchanged; only the intermediate allocation is
+    /// gone. Short of data the front is silence, as with the snapshot.
+    func waveformBucketRanges(sampleCount: Int, bucketCount: Int) -> [(min: Float, max: Float)] {
+        guard bucketCount > 0 else { return [] }
+        let count = min(max(sampleCount, 0), Self.waveformCapacity)
+        guard count > 0 else { return [] }
+        let buckets = min(bucketCount, count)
+        let capacity = Self.waveformCapacity
+        let head = Int(waveformHead.pointee)
+        // Same start as `waveformSnapshot`: `count <= capacity` and
+        // `head >= 0`, so one `+ capacity` is enough to bring a negative
+        // start back into range.
+        let start = (head - count + capacity) % capacity
+        let perBucket = Double(count) / Double(buckets)
+        var out: [(min: Float, max: Float)] = []
+        out.reserveCapacity(buckets)
+        for b in 0..<buckets {
+            let lo = Int(Double(b) * perBucket)
+            let hi = min(Int(Double(b + 1) * perBucket), count)
+            guard hi > lo else {
+                out.append((min: 0, max: 0))
+                continue
+            }
+            var minV: Float = 1
+            var maxV: Float = -1
+            for i in lo..<hi {
+                let v = min(max(waveformRing[(start + i) % capacity], -1), 1)
+                if v < minV { minV = v }
+                if v > maxV { maxV = v }
+            }
+            out.append((min: minV, max: maxV))
         }
         return out
     }

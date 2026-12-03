@@ -18,6 +18,28 @@ enum RepeatMode: String, CaseIterable {
     }
 }
 
+/// B3: one pre-resolved official URL for the next track — the address the
+/// playback resolve chain would find, captured while the current song is
+/// ending so the advance installs it instead of resolving again.
+private struct PreresolvedURL {
+    let trackID: Int
+    let url: URL
+    /// The quality the official chain actually served (NetEase tier), or
+    /// nil when the address came from QQ / a platform `songURLs` call,
+    /// which report no tier.
+    let servedQuality: String?
+    /// The source name the official branch would have published
+    /// (`unblockSource`), so the pre-resolved install reads the same.
+    let sourceName: String?
+    /// Whether the address goes through the caching loader (`loadResolvedURL`,
+    /// NetEase origin) or installs directly (`installResolvedAsset`, QQ /
+    /// platform origin) — the two paths have different caching policies,
+    /// and the pre-resolved install must keep the one its origin uses.
+    let cacheable: Bool
+    let durationMS: Int?
+    let createdAt: Date
+}
+
 /// Where the current queue came from — used for playback reporting and UI affordances.
 enum PlaySource: Codable, Equatable {
     case playlist(Int)
@@ -125,6 +147,12 @@ final class PlayerService: ObservableObject {
     @Published private(set) var source: PlaySource = .none
     @Published private(set) var isPlaying = false
     @Published private(set) var isBuffering = false
+    /// B2: true while the current track's URL is still being resolved.
+    /// `isPlaying` is set before any audio exists, so the transport and
+    /// mini player show a spinner while this is set instead of a pause
+    /// glyph over silence. Cleared when the resolve task returns; a
+    /// superseding `startPlaying` sets it again for its own generation.
+    @Published private(set) var isResolving = false
     @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var servedQuality: String?
     @Published private(set) var unblockSource: String?
@@ -205,6 +233,20 @@ final class PlayerService: ObservableObject {
     private var statusObservation: NSKeyValueObservation?
     private var itemStatusObservation: NSKeyValueObservation?
     private var resolveGeneration = 0
+    /// B11: the one waiter for an installed item's outcome, if any. The
+    /// KVO callback on `item.status` (or the 12 s timeout) resumes it, so
+    /// `waitForItemOutcome` no longer polls. At most one waiter exists:
+    /// a superseding `startPlaying` resumes any pending one with
+    /// `.superseded` before the new resolve begins.
+    private var pendingOutcomeContinuation: CheckedContinuation<ResolvedURLLoadResult, Never>?
+    private var pendingOutcomeGeneration: Int?
+    /// B3: the next track's official URL, resolved while the current song
+    /// is ending so the advance does not wait on the network. Keyed by
+    /// track id and time-boxed (60 s); a stale entry is never installed.
+    /// Only the official chain is pre-resolved — never the unlock chain,
+    /// whose toasts and failure-memory writes belong to real playback.
+    private var preresolvedURL: PreresolvedURL?
+    private var preresolveTask: Task<Void, Never>?
     /// A seek made while no item is installed yet (resolving): the time
     /// observer would otherwise pull `progress` back to 0, and the load
     /// would start from the captured `resumeAt` (01-F09). The install
@@ -283,7 +325,7 @@ final class PlayerService: ObservableObject {
             try setSessionCategory(mixing: sessionMixesWithOthers)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
-            print("Failed to activate audio session: \(error)")
+            Self.resolveLog.error("Failed to activate audio session: \(String(describing: error))")
         }
 
         // The mix switch takes effect immediately, without restarting playback.
@@ -363,6 +405,10 @@ final class PlayerService: ObservableObject {
                     self.progress = seconds
                     NowPlayingManager.shared.updateElapsed(seconds, rate: self.isPlaying ? 1 : 0)
                 }
+                // B3: the song is ending — resolve the next track's official
+                // URL now, so the advance installs it instead of waiting on
+                // the network. The helper no-ops outside the last 10 s.
+                self.maybePreresolveNext()
                 if self.isPlaying, self.lastPlaybackCheckpoint.duration(to: .now) >= .seconds(20) {
                     self.persistState()
                 }
@@ -841,11 +887,21 @@ final class PlayerService: ObservableObject {
         // A new advance starts clean; a failure below re-sets it.
         fmErrorMessage = nil
         if fmUpcoming.isEmpty {
-            if qishuiFeedState != nil {
+            if let feedState = qishuiFeedState {
                 // Qishui scene feed continues page by page.
-                if let page = try? await QishuiMusicAPI.shared.feedPage(qishuiFeedState!) {
+                do {
+                    let page = try await QishuiMusicAPI.shared.feedPage(feedState)
                     qishuiFeedState = page.state
                     fmUpcoming = (try? PlatformMusicAPI.shared.tracks(page.songs)) ?? []
+                } catch {
+                    // B10: a dead feed is a failure to report, not an
+                    // empty scene — a cancelled fetch just ends the
+                    // advance silently (the listener is still on the
+                    // current song).
+                    guard !(error is CancellationError) else { return }
+                    qishuiFeedState = nil
+                    reportFMFailure(PlaybackFailure.describe(error))
+                    return
                 }
                 if fmUpcoming.isEmpty {
                     qishuiFeedState = nil
@@ -871,10 +927,20 @@ final class PlayerService: ObservableObject {
         pendingAutoAdvance = true
         startPlaying(track, manual: manual)
         if fmUpcoming.count < 1 {
-            if qishuiFeedState != nil {
-                if let page = try? await QishuiMusicAPI.shared.feedPage(qishuiFeedState!) {
+            if let feedState = qishuiFeedState {
+                do {
+                    let page = try await QishuiMusicAPI.shared.feedPage(feedState)
                     qishuiFeedState = page.state
                     fmUpcoming.append(contentsOf: (try? PlatformMusicAPI.shared.tracks(page.songs)) ?? [])
+                } catch {
+                    // B10: the refill runs in the background while the
+                    // new song is already playing — a failed page only
+                    // means the next advance refills then; report it so
+                    // the failure is visible instead of silently empty.
+                    // A cancelled refill is superseded, not a failure.
+                    if !(error is CancellationError) {
+                        reportFMFailure(PlaybackFailure.describe(error))
+                    }
                 }
             } else if let more = try? await fetchFMTracks() {
                 fmUpcoming.append(contentsOf: more)
@@ -999,6 +1065,17 @@ final class PlayerService: ObservableObject {
         pendingAutoAdvance = false
         pendingAudioResourceLoader?.cancel()
         pendingAudioResourceLoader = nil
+        // A superseding track cancels the previous track's pre-resolve and
+        // any item-outcome wait (B3/B11): their results belong to the old
+        // generation and must not install or resume anything.
+        preresolveTask?.cancel()
+        preresolveTask = nil
+        preresolvedURL = nil
+        if let continuation = pendingOutcomeContinuation {
+            pendingOutcomeContinuation = nil
+            pendingOutcomeGeneration = nil
+            continuation.resume(returning: .superseded)
+        }
         finishPlaybackReporting(completed: false)
         // A new track voids a seek aimed at the previous resolve (01-F09);
         // a seek made during *this* resolve is stored again by seek().
@@ -1023,6 +1100,10 @@ final class PlayerService: ObservableObject {
         isTrial = false
         lyrics = nil
         isPlaying = true
+        // B2: the URL is still resolving at this point — the transport and
+        // mini player show a spinner until the resolve task below clears
+        // this (a local file resolves in the same runloop, so no flash).
+        isResolving = true
         lyricsCursor.activeIndex = nil
         lastLyricsCursorTime = 0
         // Before the URL is even resolved: holds the bars still rather than
@@ -1049,6 +1130,12 @@ final class PlayerService: ObservableObject {
 
         Task {
             await resolveAndLoad(track, generation: generation, localLease: localLease, resumeAt: resumeAt)
+            // B2: the resolve is over for this generation — drop the
+            // spinner. A superseding startPlaying already set the flag
+            // for its own generation, so only clear when still current.
+            if generation == resolveGeneration {
+                isResolving = false
+            }
         }
         Task {
             await loadLyrics(for: track, generation: generation)
@@ -1128,7 +1215,7 @@ final class PlayerService: ObservableObject {
                     return
                 }
             } catch {
-                print("Audio cache lookup failed: \(error)")
+                Self.resolveLog.error("Audio cache lookup failed: \(String(describing: error))")
             }
         }
 
@@ -1137,6 +1224,26 @@ final class PlayerService: ObservableObject {
             if cacheEnabled, await loadFallbackCache(for: track, generation: generation, allowsUnblock: allowsUnblock, resumeAt: resumeAt) { return }
             guard generation == resolveGeneration else { return }
             unavailableOffline(track, generation: generation)
+            return
+        }
+
+        // B3: a URL pre-resolved while the previous song was ending —
+        // install it instead of resolving again. Local files, leases and
+        // the cache above already won; this only replaces the network
+        // branches below. Never consumed on the official-failed retry:
+        // the official stream is marked dead for this track there.
+        if !officialFailed, let pre = takePreresolvedURL(for: track) {
+            unblockSource = pre.sourceName
+            servedQuality = pre.servedQuality
+            if pre.cacheable {
+                _ = await loadResolvedURL(track, url: pre.url, durationMS: pre.durationMS,
+                                          generation: generation, resumeAt: resumeAt)
+            } else {
+                _ = await installResolvedAsset(AVURLAsset(url: pre.url), for: track,
+                                               generation: generation,
+                                               durationMS: pre.durationMS,
+                                               resumeAt: resumeAt)
+            }
             return
         }
 
@@ -1188,7 +1295,12 @@ final class PlayerService: ObservableObject {
 
         var data: SongURLData?
         do {
-            if !officialFailed {
+            // Strict per-platform isolation (B1): a foreign platform's id
+            // must never reach the NetEase endpoint. QQ tracks already fell
+            // through the vkey branch above and KuGou/Qishui/Bodian tracks
+            // the `songURLs` branch; what is left for NetEase is a NetEase
+            // track (or a legacy track with no platform handle at all).
+            if !officialFailed, track.isNetEaseResolvable {
                 // The requested tier, then standard — and when no tier
                 // returns an address, the first refusal record, so the
                 // caller can say why (its code/fee) rather than only that
@@ -1460,7 +1572,7 @@ final class PlayerService: ObservableObject {
                 resourceLoader = loader
                 asset = cachedAsset
             } catch {
-                print("Audio source will play without caching: \(error)")
+                Self.resolveLog.error("Audio source will play without caching: \(String(describing: error))")
             }
         }
 
@@ -1509,7 +1621,7 @@ final class PlayerService: ObservableObject {
             )
             return true
         } catch {
-            print("Audio cache fallback lookup failed: \(error)")
+            Self.resolveLog.error("Audio cache fallback lookup failed: \(String(describing: error))")
             return false
         }
     }
@@ -1557,10 +1669,18 @@ final class PlayerService: ObservableObject {
             case .readyToPlay:
                 Task { @MainActor in
                     self?.itemBecameReady(generation: generation)
+                    // B11: the open loop may be waiting on this item —
+                    // resume it. Outside the loop there is no waiter and
+                    // this is a no-op.
+                    self?.resumeOutcome(.loaded, generation: generation)
                 }
             case .failed:
                 let error = item.error
                 Task { @MainActor in
+                    // B11: resume the open loop's wait first — the
+                    // handlers below early-return while the loop owns
+                    // the failure, so this is the loop's only signal.
+                    self?.resumeOutcome(.failed, generation: generation)
                     if let sourceID {
                         self?.handleUnblockItemFailure(track: track, generation: generation, sourceID: sourceID, error: error)
                     } else {
@@ -1642,25 +1762,44 @@ final class PlayerService: ObservableObject {
     }
 
     /// Waits for an installed item to become ready or fail, so the
-    /// third-party loop knows whether the stream actually opened. A stream
-    /// still undecided after 12 s reports failure: the old "success"
-    /// made the caller toast "已使用第三方音源" for a stream that may
-    /// never have opened. The loop then tries the next source, and the
-    /// toast is only shown once a stream really opens (see
-    /// resolveAndLoadUnblocked). A superseded generation ends the wait
-    /// at once.
+    /// third-party loop knows whether the stream actually opened. The
+    /// item's status callback resumes the wait (B11) instead of polling:
+    /// a stream still undecided after 12 s reports failure, and a
+    /// superseded generation ends the wait at once.
     private func waitForItemOutcome(_ item: AVPlayerItem, generation: Int) async -> ResolvedURLLoadResult {
-        let deadline = Date().addingTimeInterval(12)
-        while Date() < deadline {
-            guard generation == resolveGeneration else { return .superseded }
-            switch item.status {
-            case .readyToPlay: return .loaded
-            case .failed: return .failed
-            default: break
-            }
-            try? await Task.sleep(for: .milliseconds(100))
+        // The item may already have decided before the wait starts (a fast
+        // open): answer at once instead of waiting for a status callback
+        // that will never fire again.
+        switch item.status {
+        case .readyToPlay: return .loaded
+        case .failed: return .failed
+        default: break
         }
-        return .failed
+        guard generation == resolveGeneration else { return .superseded }
+        return await withCheckedContinuation { continuation in
+            // A superseding startPlaying takes and resumes this before the
+            // new resolve begins, so at most one waiter exists here.
+            pendingOutcomeContinuation = continuation
+            pendingOutcomeGeneration = generation
+            // The 12 s ceiling the poll used to enforce: an undecided
+            // stream reports failure so the open loop tries the next source.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(12))
+                self.resumeOutcome(.failed, generation: generation)
+            }
+        }
+    }
+
+    /// B11: resumes the pending item-outcome wait, if it belongs to this
+    /// generation. Take-and-clear first so a second status callback (or a
+    /// superseding `startPlaying`) can never resume the same continuation
+    /// twice.
+    private func resumeOutcome(_ result: ResolvedURLLoadResult, generation: Int) {
+        guard pendingOutcomeGeneration == generation,
+              let continuation = pendingOutcomeContinuation else { return }
+        pendingOutcomeContinuation = nil
+        pendingOutcomeGeneration = nil
+        continuation.resume(returning: result)
     }
 
     private func handleUnblockItemFailure(
@@ -1791,7 +1930,7 @@ final class PlayerService: ObservableObject {
             do {
                 try await AudioCache.shared.release(leaseID)
             } catch {
-                print("Audio cache could not release its playback lease: \(error)")
+                Self.resolveLog.error("Audio cache could not release its playback lease: \(String(describing: error))")
             }
         }
     }
@@ -1901,6 +2040,92 @@ final class PlayerService: ObservableObject {
     private func nextCandidates() -> [PlaybackQueueCandidate] {
         PlaybackQueuePlan.next(queue: activeQueue, currentIndex: currentIndex, inserted: playNextList,
                                fm: fmUpcoming, isFM: isFMMode, repeatAll: repeatMode == .all)
+    }
+
+    // MARK: - B3: next-track pre-resolve
+
+    /// The next track worth pre-resolving, if any. Mirrors the advance
+    /// (`nextCandidates().first` is what the queue advances to), so the
+    /// pre-resolved address is the one playback will actually want.
+    private func nextTrackForPreresolve() -> Track? {
+        nextCandidates().first?.track
+    }
+
+    /// B3: resolves the next track's official URL while the current song
+    /// is ending, so the advance installs it instead of waiting on the
+    /// network. Called from the clock observer when the remaining time
+    /// drops under 10 s; a no-op when there is nothing to resolve, the
+    /// next track is local/downloaded, or a pre-resolve is already in
+    /// flight. Only the official chain runs — never the unlock chain, whose
+    /// toasts and failure-memory writes belong to real playback — and no
+    /// failure is recorded or reported: a missed pre-resolve just means
+    /// the advance resolves normally.
+    private func maybePreresolveNext() {
+        guard isPlaying, !usesOfflineQueue, repeatMode != .one,
+              let current = currentTrack, duration > 0,
+              duration - progress < 10,
+              let next = nextTrackForPreresolve(),
+              next.id != current.id,
+              preresolveTask == nil,
+              preresolvedURL?.trackID != next.id,
+              !LocalMusicStore.shared.isLocal(next.id),
+              !DownloadManager.shared.isDownloaded(trackID: next.id)
+        else { return }
+        let generation = resolveGeneration
+        preresolveTask = Task { [weak self] in
+            guard let self else { return }
+            let quality = SettingsManager.shared.audioQuality.rawValue
+            if let pre = await self.preresolveOfficialURL(for: next, quality: quality) {
+                guard !Task.isCancelled, generation == self.resolveGeneration else { return }
+                self.preresolvedURL = pre
+            }
+            // If startPlaying cancelled this task it already cleared the
+            // slot; only clear it when this task still owns it.
+            if !Task.isCancelled {
+                self.preresolveTask = nil
+            }
+        }
+    }
+
+    /// B3: the official chain only, in the same order `resolveAndLoad`
+    /// runs it — QQ vkey, then the platform's `songURLs`, then NetEase
+    /// (strict per-platform isolation: a foreign id never reaches the
+    /// NetEase endpoint). No unlock chain, no trials, no failure memory.
+    private func preresolveOfficialURL(for track: Track, quality: String) async -> PreresolvedURL? {
+        if let qqMid = track.qqMid, !qqMid.isEmpty {
+            guard let url = await QQMusicAPI.shared.playbackURL(for: track, quality: quality) else { return nil }
+            return PreresolvedURL(trackID: track.id, url: url, servedQuality: nil,
+                                  sourceName: "QQ 音乐", cacheable: false,
+                                  durationMS: track.durationMS > 0 ? track.durationMS : nil,
+                                  createdAt: Date())
+        }
+        if let song = track.platformSong, song.source != .qq, song.source != .netease {
+            let urls = await PlatformMusicAPI.shared.songURLs(for: track, quality: quality)
+            guard let url = urls.first else { return nil }
+            return PreresolvedURL(trackID: track.id, url: url, servedQuality: nil,
+                                  sourceName: song.source.name, cacheable: false,
+                                  durationMS: track.durationMS > 0 ? track.durationMS : nil,
+                                  createdAt: Date())
+        }
+        guard track.isNetEaseResolvable else { return nil }
+        guard let data = try? await MusicAPI.preferredSongURL(ids: [track.id], level: quality),
+              let url = data.firstPlayableURL else { return nil }
+        return PreresolvedURL(trackID: track.id, url: url,
+                              servedQuality: data.servedQuality,
+                              sourceName: nil, cacheable: true,
+                              durationMS: track.durationMS > 0 ? track.durationMS : nil,
+                              createdAt: Date())
+    }
+
+    /// B3: takes the pre-resolved URL for this track, if it is still fresh
+    /// (60 s). A stale entry — the listener skipped away and came back —
+    /// is dropped: signed URLs may have expired, and the advance resolves
+    /// normally instead.
+    private func takePreresolvedURL(for track: Track) -> PreresolvedURL? {
+        guard let pre = preresolvedURL, pre.trackID == track.id else { return nil }
+        preresolvedURL = nil
+        guard Date().timeIntervalSince(pre.createdAt) < 60 else { return nil }
+        return pre
     }
 
     /// Everything the prefetch window depends on. `@Published` fires before

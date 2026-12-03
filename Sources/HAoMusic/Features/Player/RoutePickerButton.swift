@@ -112,7 +112,7 @@ import AppKit
 /// A popover rather than a `Menu`: a menu cannot carry the explanatory hint
 /// for the empty AirPlay section, a two-line row ("系统默认" over the device
 /// it resolves to) or icon wells, and the player bar already hosts a popover
-/// (`VolumeControl`) without focus or dismissal trouble. Rows are listed
+/// (the volume slider) without focus or dismissal trouble. Rows are listed
 /// from `AudioOutputDevices.sections`, which only ever contains devices that
 /// can actually be selected.
 ///

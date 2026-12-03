@@ -168,6 +168,11 @@ final class KaraokeLineView: NSView {
     private var playing = false
     private var displayLink: CADisplayLink?
 
+    // B13: safety net — `stop()` already invalidates the link, but a view
+    // dropped without stopping must not leave a live display link
+    // retaining it (and firing into a deallocated target).
+    deinit { displayLink?.invalidate() }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -253,6 +258,11 @@ final class KaraokeLineView: UIView {
     private var content = KaraokeLineContent()
     private var playing = false
     private var displayLink: CADisplayLink?
+
+    // B13: safety net — `stop()` already invalidates the link, but a view
+    // dropped without stopping must not leave a live display link
+    // retaining it (and firing into a deallocated target).
+    deinit { displayLink?.invalidate() }
 
     override init(frame: CGRect) {
         super.init(frame: frame)

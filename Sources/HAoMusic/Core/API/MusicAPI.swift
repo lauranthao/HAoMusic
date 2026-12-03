@@ -896,9 +896,12 @@ enum MusicAPI {
         // NetEase at the requested tier, then standard — same as playback.
         // The player endpoint returns the same SongURLData the download
         // endpoint would, including md5/size, so the existing resource
-        // builder (and its checks) applies unchanged.
+        // builder (and its checks) applies unchanged. Strict per-platform
+        // isolation (B1): the id gate alone is not the rule — a foreign
+        // track must never reach the NetEase endpoint even if its id is
+        // positive, so the isolation predicate is checked as well.
         var connectivityError: Error?
-        if track.id > 0 {
+        if track.id > 0, track.isNetEaseResolvable {
             var tiers = [level]
             if level != AudioQuality.standard.rawValue { tiers.append(AudioQuality.standard.rawValue) }
             for tier in tiers {

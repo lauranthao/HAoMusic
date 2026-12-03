@@ -110,7 +110,10 @@ final class SleepTimer: ObservableObject {
     }
 
     func schedule(afterMinutes minutes: Int) {
-        precondition(minutes > 0, "Sleep timer duration must be positive")
+        // B6: a zero or negative delay used to be a crash (`precondition`);
+        // it is now a no-op. The only caller passes 15/30/45/60/90, but a
+        // timer must never be able to take the app down.
+        guard minutes > 0 else { return }
 
         pendingExpiredDeadline = false
         deadlineTask?.cancel()

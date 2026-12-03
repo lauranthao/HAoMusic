@@ -56,7 +56,8 @@ public enum VisualizerPosition: String, CaseIterable, Identifiable {
 /// What one frame of the visualizer should show. Decided by the view from
 /// `AudioSpectrum.tapState` + `isLive` + `player.isPlaying`; pure values,
 /// so the frame math is unit-testable without touching the audio singleton.
-enum VisualizerDrive {
+/// Equatable so the view can pick its tick rate from the drive (R3).
+enum VisualizerDrive: Equatable {
     /// Real measurements: the tap is feeding us and the player is playing.
     case live(levels: [Float])
     /// Untappable source, still playing: the established decorative sine

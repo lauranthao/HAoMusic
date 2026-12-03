@@ -51,10 +51,33 @@ actor OfflineMetadataStore {
         return hasLyrics && hasArtwork
     }
 
+    /// Lyrics for offline storage, from the track's own service (§2.3):
+    /// QQ via its own lyric call, KuGou / Qishui / Bodian via the platform
+    /// call, NetEase via the NetEase call. The old callers used the NetEase
+    /// call for every track, which throws `requireNetease` for foreign
+    /// tracks — so foreign tracks stored no lyrics at all. Mirrors the
+    /// dispatch in `PlayerServiceIOS.loadLyrics`; the QQ mapping is the
+    /// same construction it uses.
+    static func offlineLyrics(for track: Track) async -> LyricResponse? {
+        if let qqMid = track.qqMid, !qqMid.isEmpty {
+            guard let qqLyrics = try? await QQMusicAPI.shared.lyric(songmid: qqMid),
+                  let original = qqLyrics.original, !original.isEmpty else { return nil }
+            return LyricResponse(
+                lrc: .init(lyric: original),
+                tlyric: qqLyrics.translation.map { LyricResponse.LyricBody(lyric: $0) },
+                romalrc: nil, yrc: nil, ytlrc: nil, yromalrc: nil,
+                lyricUser: nil, transUser: nil, nolyric: nil, uncollected: nil)
+        }
+        if let song = track.platformSong, song.source != .qq, song.source != .netease {
+            return try? await PlatformMusicAPI.shared.lyric(id: track.id)
+        }
+        return try? await MusicAPI.lyric(id: track.id)
+    }
+
     func fetchDisplayData(track: Track, scope: String) async {
         guard !Task.isCancelled else { return }
         do { try save(track: track, scope: scope) } catch { return }
-        async let response = try? MusicAPI.lyric(id: track.id)
+        async let response = await Self.offlineLyrics(for: track)
         async let cover = fetchArtwork(track: track)
         if let response = await response { try? save(lyrics: response, trackID: track.id, scope: scope) }
         if let (url, data) = await cover { try? saveArtwork(data, url: url, scope: scope) }

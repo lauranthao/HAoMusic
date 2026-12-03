@@ -45,7 +45,6 @@ final class QueuePrefetcher {
     private var windowBytes: Int64 = 0
     private var visitedTrackIDs: Set<Int> = []
     private var windowStopped = false
-    private(set) var completedTrackIDs: [Int] = []
 
     init(cache: AudioCache = .shared, limits: PrefetchLimits = .init(),
          cacheLimitMB: @escaping () async -> Int = { await SettingsManager.shared.effectiveAudioCacheSizeMB() },
@@ -81,7 +80,6 @@ final class QueuePrefetcher {
         }
         cancel()
         request = next
-        completedTrackIDs = []
         windowBytes = 0
         visitedTrackIDs = next.map { Set([$0.currentTrackID]) } ?? []
         windowStopped = false
@@ -148,7 +146,6 @@ final class QueuePrefetcher {
                 guard let stored else { continue }
                 windowBytes += stored
                 await completion(track, request.scope)
-                if isCurrent(ticket) { completedTrackIDs.append(track.id) }
             } catch {
                 guard isCurrent(ticket) else { return }
                 // Network trouble ends this window rather than retrying on a
@@ -232,11 +229,10 @@ final class QueuePrefetcher {
     /// the cache when they play. Trials and songs it refuses are left to
     /// playback, which knows how to fall back.
     static func resolveSongURL(track: Track, quality: String) async throws -> QueuePrefetchSource? {
-        // NetEase tracks carry no platform song of their own; any track
-        // with a platform handle from another service — or a QQ mid — is
-        // not a NetEase id and must never reach the NetEase endpoint.
-        guard track.platformSong?.source == .netease || track.platformSong == nil,
-              track.qqMid?.isEmpty ?? true,
+        // Strict per-platform isolation (B1): the predicate on Track is
+        // the single statement of this rule — a foreign track's id must
+        // never reach the NetEase endpoint.
+        guard track.isNetEaseResolvable,
               let data = try await MusicAPI.songURLRetrying(ids: [track.id], level: quality).first,
               data.freeTrialInfo == nil, let string = data.url,
               let url = track.remotePlaybackURL(string) else { return nil }
@@ -246,7 +242,10 @@ final class QueuePrefetcher {
     /// The words and artwork a cached song shows offline, like a download.
     static func keepPlaybackData(track: Track, scope: String?) async {
         guard let scope else { return }
-        let lyrics = try? await MusicAPI.lyric(id: track.id)
+        // Lyrics come from the track's own service (§2.3): the old
+        // NetEase-only call threw `requireNetease` for foreign tracks and
+        // stored nothing for them.
+        let lyrics = await OfflineMetadataStore.offlineLyrics(for: track)
         guard !Task.isCancelled else { return }
         await OfflineMetadataStore.shared.keepPlaybackData(track: track, lyrics: lyrics, scope: scope)
     }

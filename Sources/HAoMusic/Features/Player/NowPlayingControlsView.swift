@@ -15,6 +15,21 @@ struct NowPlayingControlsView: View {
     @EnvironmentObject private var account: MusicAccountManager
 
     var body: some View {
+        VStack(spacing: Theme.Spacing.component) {
+            transportRow
+            #if os(iOS)
+            // Phase 2: volume is back on the now-playing page (chen
+            // 2026-12-03, per the task book) — under the transport,
+            // where Apple Music puts it.
+            NowPlayingVolumeRow()
+            #endif
+        }
+    }
+
+    /// The transport row (shuffle / prev / play / next / AirPlay /
+    /// repeat), kept as its own view so the volume row below it stays a
+    /// separate concern.
+    private var transportRow: some View {
         // Equal-width slots so the row always fits the screen: fixed-size
         // buttons in a plain HStack summed wider than a phone (≈430pt with
         // the like button on macOS), overflowing the layout and shoving the
@@ -118,11 +133,15 @@ struct NowPlayingControlsView: View {
         Button {
             player.togglePlayPause()
         } label: {
-            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: glyphSize, weight: .bold))
-                .foregroundStyle(.white)
-                .modifier(PlayPauseSymbolEffect())
-                .frame(width: diameter, height: diameter)
+            if isShowingResolveSpinner(player) {
+                ResolveSpinner(diameter: diameter)
+            } else {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: glyphSize, weight: .bold))
+                    .foregroundStyle(.white)
+                    .modifier(PlayPauseSymbolEffect())
+                    .frame(width: diameter, height: diameter)
+            }
         }
         .buttonStyle(TransportPressButtonStyle())
         .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
@@ -159,6 +178,62 @@ struct NowPlayingControlsView: View {
         #else
         player.toggleShuffle()
         #endif
+    }
+}
+
+#if os(iOS)
+/// Phase 2 (0.3.0): the player volume row — speaker icons around a
+/// slider bound to `player.volume` (AVPlayer, player-local; persisted
+/// as `player.volume`, default 0.8). chen 2026-12-03: the music player
+/// gets volume back, per the task book. iOS only: the macOS player
+/// keeps its own volume handling. The page is forced dark, so the row
+/// is white-on-dark like the rest of the transport.
+struct NowPlayingVolumeRow: View {
+    @EnvironmentObject private var player: PlayerService
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.small) {
+            Image(systemName: "speaker.fill")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Slider(value: $player.volume, in: 0...1)
+                .tint(.white)
+                .accessibilityLabel("音量")
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 20)
+                .accessibilityHidden(true)
+        }
+    }
+}
+#endif
+
+/// B2: whether the play/pause slot should show a resolving spinner —
+/// the URL is still resolving while the player already claims to be
+/// playing, so a pause glyph would promise sound over silence. iOS
+/// only: the macOS service has no resolve flag.
+private func isShowingResolveSpinner(_ player: PlayerService) -> Bool {
+    #if os(iOS)
+    player.isResolving && player.isPlaying
+    #else
+    false
+    #endif
+}
+
+/// B2: the resolving spinner — a white circular indicator in the
+/// play/pause slot.
+private struct ResolveSpinner: View {
+    var diameter: CGFloat = 80
+
+    var body: some View {
+        ProgressView()
+            .progressViewStyle(.circular)
+            .tint(.white)
+            .controlSize(.large)
+            .frame(width: diameter, height: diameter)
     }
 }
 
@@ -289,10 +364,14 @@ struct CompactTransportControls: View {
             .accessibilityLabel(player.isFMMode ? "不喜欢" : "上一首")
 
             Button(action: player.togglePlayPause) {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 44, weight: .bold))
-                    .modifier(PlayPauseSymbolEffect())
-                    .frame(maxWidth: .infinity, minHeight: 80)
+                if isShowingResolveSpinner(player) {
+                    ResolveSpinner(diameter: 80)
+                } else {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 44, weight: .bold))
+                        .modifier(PlayPauseSymbolEffect())
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                }
             }
             .buttonStyle(TransportPressButtonStyle())
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")

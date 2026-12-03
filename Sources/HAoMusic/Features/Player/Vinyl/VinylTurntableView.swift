@@ -15,6 +15,11 @@ public struct VinylTurntableView: View {
     @State private var dragOffset: CGFloat = 0
     @State private var isDragging = false
     @State private var isTransitioningTrack = false
+    /// B7: the delayed resets, kept so a new swipe or track change — or
+    /// the view going away — cancels the pending one instead of letting
+    /// a stale reset land on the new track.
+    @State private var slideResetTask: Task<Void, Never>?
+    @State private var transitionTask: Task<Void, Never>?
     @ObservedObject private var windowVisibility = MainWindowVisibility.shared
 
     public init(
@@ -71,14 +76,37 @@ public struct VinylTurntableView: View {
         .onChange(of: trackId) { _ in
             // Temporarily lift tonearm on track change
             isTransitioningTrack = true
-            Task { @MainActor in
+            transitionTask?.cancel()
+            transitionTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 320_000_000)
+                guard !Task.isCancelled else { return }
                 isTransitioningTrack = false
             }
+        }
+        .onDisappear {
+            slideResetTask?.cancel()
+            transitionTask?.cancel()
         }
     }
 
     // MARK: - Gestures
+
+    /// B7: the slide-out reset, as a cancellable task: the disc jumps to
+    /// the far side and springs back to centre 0.22 s later. A new swipe
+    /// cancels the pending reset so the disc never snaps back under the
+    /// wrong track.
+    private func scheduleSlideReset(from offset: CGFloat) {
+        slideResetTask?.cancel()
+        slideResetTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
+            dragOffset = offset
+            withAnimation(AppAnimation.spring) {
+                dragOffset = 0
+                isDragging = false
+            }
+        }
+    }
 
     private func dragAndSwipeGesture(discSize: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 8)
@@ -102,26 +130,14 @@ public struct VinylTurntableView: View {
                         dragOffset = -discSize * 1.25
                     }
                     onNextTrack?()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                        dragOffset = discSize * 1.25
-                        withAnimation(AppAnimation.spring) {
-                            dragOffset = 0
-                            isDragging = false
-                        }
-                    }
+                    scheduleSlideReset(from: discSize * 1.25)
                 } else if translation > swipeThreshold || velocity > 100 {
                     // Swipe Right -> Previous Track (上一首)
                     withAnimation(AppAnimation.quick) {
                         dragOffset = discSize * 1.25
                     }
                     onPreviousTrack?()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                        dragOffset = -discSize * 1.25
-                        withAnimation(AppAnimation.spring) {
-                            dragOffset = 0
-                            isDragging = false
-                        }
-                    }
+                    scheduleSlideReset(from: -discSize * 1.25)
                 } else {
                     // Reset back to center
                     withAnimation(AppAnimation.spring) {

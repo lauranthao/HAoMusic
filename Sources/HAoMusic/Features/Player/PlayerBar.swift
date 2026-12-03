@@ -251,8 +251,9 @@ struct PlayerBar: View {
             RoutePickerButton(diameter: 26, glyphSize: 13,
                               tint: .secondary, background: .clear)
             #endif
-            // No volume control in the music player (chen): volume lives
-            // in the video/live players only.
+            // Volume lives on the now-playing page (Phase 2, chen's call);
+            // the player bar keeps only the route picker, so the bar stays
+            // a transport row rather than a second volume row.
         }
     }
 

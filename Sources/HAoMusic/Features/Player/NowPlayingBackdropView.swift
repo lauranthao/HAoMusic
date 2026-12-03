@@ -17,10 +17,14 @@ import Combine
 /// palette orbs at saturation 1.35 — is gone: the backdrop is the
 /// cover now, not its palette. (The landscape karaoke page keeps its
 /// own StaticKaraokeBackdrop — the P2-5 deferred item — untouched.)
-/// The image crossfades on `imageID`, which bumps on every artwork
-/// arrival — not on the track id, because the preview and the full
-/// image arrive under the same track and the preview→full swap would
-/// otherwise cut hard on a full-screen blurred image (chen 2026-12-02).
+/// R2: the blur runs on a quarter-size render (radius 20, scaled back
+/// up 4x — 80 effective) instead of the full screen: the blur cost
+/// follows the layer size, so this is ~16x less work for the same look.
+/// The image crossfades on `imageID`, which bumps on the first artwork
+/// arrival per track (R2) — not on the track id, because the preview
+/// and the full image arrive under the same track and the preview→full
+/// swap would otherwise cut hard on a full-screen blurred image
+/// (chen 2026-12-02).
 struct NowPlayingBackdropView: View {
     let image: PlatformImage?
     let colors: ArtworkColors
@@ -33,10 +37,14 @@ struct NowPlayingBackdropView: View {
                     Image(platformImage: image)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .scaleEffect(1.24)
-                        .blur(radius: 80)
+                        // R2: blur a quarter-size render, then scale it
+                        // back up — radius 20 at quarter size reads as
+                        // 80 at full size, for ~1/16th the blur cost.
+                        .frame(width: geo.size.width / 4, height: geo.size.height / 4)
+                        .blur(radius: 20)
                         .saturation(0.92)
+                        .scaleEffect(4 * 1.24)
+                        .frame(width: geo.size.width, height: geo.size.height)
                         // A new image is a new identity: the old cover
                         // dissolves out and the new one in instead of
                         // cutting (driven by the animation on `imageID`

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Waveform: the last ~half second of real mono samples from
-/// `AudioSpectrum.waveformSnapshot`, reduced to per-column min/max buckets
+/// `AudioSpectrum.waveformBucketRanges`, reduced to per-column min/max buckets
 /// and drawn as a smooth filled wave in the HAo accent. Rounded and
 /// organic (Dribbble audio-waves reference) — never a sharp zigzag.
 ///
@@ -63,11 +63,15 @@ struct SpectrumWaveformView: View {
                 buckets: VisualizerStyle.decorativeBuckets(count: bucketCount, elapsed: elapsed)
             )
         case .live:
-            let samples = spectrum.waveformSnapshot(
-                sampleCount: VisualizerStyle.waveformWindowSamples)
+            // R1: bucket straight out of the ring — no 24k snapshot
+            // array per frame. The ranges are the same values
+            // `waveformBuckets` computed from the snapshot.
+            let ranges = spectrum.waveformBucketRanges(
+                sampleCount: VisualizerStyle.waveformWindowSamples,
+                bucketCount: bucketCount)
             wavePath(
                 size: size,
-                buckets: VisualizerStyle.waveformBuckets(samples: samples, bucketCount: bucketCount)
+                buckets: ranges.map { WaveformBucket(min: $0.min, max: $0.max) }
             )
         }
     }

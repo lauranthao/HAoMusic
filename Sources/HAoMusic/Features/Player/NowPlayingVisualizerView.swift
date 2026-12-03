@@ -72,7 +72,11 @@ struct VisualizerBandFrame<Content: View>: View {
         if reduceMotion {
             content(levels(date: Date()))
         } else {
-            TimelineView(.periodic(from: .now, by: VisualizerStyle.tickInterval)) { timeline in
+            // R3: the decorative drive is a slow sine drift, not audio —
+            // 10 fps is plenty, and the TimelineView recreates when the
+            // drive changes so the interval follows it. Live and flat
+            // keep the 30 fps tick.
+            TimelineView(.periodic(from: .now, by: drive() == .decorative ? 0.1 : VisualizerStyle.tickInterval)) { timeline in
                 content(levels(date: timeline.date))
             }
         }

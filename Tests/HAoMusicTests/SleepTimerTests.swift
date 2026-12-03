@@ -77,6 +77,28 @@ final class SleepTimerTests: XCTestCase {
                        "persisted deadline must be the deadline the timer is counting down to")
     }
 
+    // MARK: - B6: non-positive delays are no-ops, not crashes
+
+    func testScheduleZeroMinutesIsNoop() {
+        let timer = makeTimer()
+        timer.schedule(afterMinutes: 0)
+
+        XCTAssertEqual(timer.state, .inactive, "schedule(afterMinutes: 0) must be a no-op, not a crash or a countdown")
+        XCTAssertFalse(timer.isCountdownLive, "schedule(afterMinutes: 0) must not arm a countdown task")
+        XCTAssertNil(UserDefaults.standard.object(forKey: Keys.countdownDeadline),
+                     "schedule(afterMinutes: 0) must not persist a deadline")
+    }
+
+    func testScheduleNegativeMinutesIsNoop() {
+        let timer = makeTimer()
+        timer.schedule(afterMinutes: -5)
+
+        XCTAssertEqual(timer.state, .inactive, "schedule(afterMinutes: -5) must be a no-op, not a crash or a countdown")
+        XCTAssertFalse(timer.isCountdownLive, "schedule(afterMinutes: -5) must not arm a countdown task")
+        XCTAssertNil(UserDefaults.standard.object(forKey: Keys.countdownDeadline),
+                     "schedule(afterMinutes: -5) must not persist a deadline")
+    }
+
     // MARK: - Restore across "process death"
 
     func testCountdownRestoresAfterRecreation() {
