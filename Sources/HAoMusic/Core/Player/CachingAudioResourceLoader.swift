@@ -516,10 +516,11 @@ final class CachingAudioResourceLoader: NSObject {
             contentLength: parsedRange.totalLength,
             maximumSizeMB: maximumCacheSizeMB
         ) else {
-            Self.log.error("\(CachingAudioResourceLoaderError.fileExceedsCacheLimit(
+            let limitError = CachingAudioResourceLoaderError.fileExceedsCacheLimit(
                 contentLength: parsedRange.totalLength,
                 maximumSizeMB: maximumCacheSizeMB
-            ).localizedDescription)")
+            )
+            Self.log.error("\(limitError.localizedDescription)")
             beginRangeStreaming(
                 contentLength: parsedRange.totalLength,
                 contentType: responseContentType,
