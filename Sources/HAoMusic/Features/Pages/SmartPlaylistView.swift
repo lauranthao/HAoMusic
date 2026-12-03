@@ -23,6 +23,14 @@ struct SmartPlaylistListView: View {
     var body: some View {
         Group {
             if store.playlists.isEmpty {
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader). The empty state below fills the
+                // remaining space; the button stays at the bottom.
+                PageTitleHeader(title: "智能歌单")
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                    .padding(.top, Theme.Layout.pageTopPadding)
+                #endif
                 EmptyStateView(
                     icon: "wand.and.stars",
                     title: "还没有智能歌单",
@@ -36,6 +44,21 @@ struct SmartPlaylistListView: View {
                 .padding(.top, Theme.Spacing.group)
             } else {
                 List {
+                    #if os(iOS)
+                    // Big title + avatar on the 24pt content edge (see
+                    // PageTitleHeader); the row scrolls with the list
+                    // like every other browsing page's title. Separator
+                    // hidden: the title is chrome, not a row. The whole
+                    // 28pt section gap below it lives in this row: the
+                    // first playlist row has no top padding of its own.
+                    PageTitleHeader(title: "智能歌单")
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: Theme.Layout.pageTopPadding,
+                                                  leading: Theme.Layout.contentInset,
+                                                  bottom: Theme.Layout.sectionSpacing,
+                                                  trailing: Theme.Layout.contentInset))
+                    #endif
                     ForEach(SmartPlaylist.sorted(store.playlists, by: settings.smartPlaylistSort, matches: store.matches)) { playlist in
                         NavigationLink(value: Destination.smartPlaylist(playlist.id)) {
                             VStack(alignment: .leading, spacing: Theme.Spacing.tight) {
@@ -61,7 +84,13 @@ struct SmartPlaylistListView: View {
                 .listStyle(.plain)
             }
         }
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("智能歌单")
+        #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -138,7 +167,13 @@ struct SmartPlaylistDetailView: View {
                     subtitle: "这个智能歌单可能已被删除。")
             }
         }
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle(playlist?.name ?? "智能歌单")
+        #endif
         .toolbar {
             if playlist != nil {
                 ToolbarItem(placement: .primaryAction) {
@@ -185,6 +220,14 @@ struct SmartPlaylistDetailView: View {
     private func detail(_ playlist: SmartPlaylist) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.group) {
+                #if os(iOS)
+                // Big title + avatar on the 24pt content edge (see
+                // PageTitleHeader). The outer stack's top padding is
+                // the page-top padding (4pt iOS / 16pt macOS), so the
+                // title needs no padding of its own.
+                PageTitleHeader(title: playlist.name)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+                #endif
                 VStack(alignment: .leading, spacing: Theme.Spacing.component) {
                     Text(playlist.summary)
                         .font(Theme.Typography.secondary)
@@ -208,6 +251,9 @@ struct SmartPlaylistDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                // 24pt group spacing + this 4pt = the 28pt section gap
+                // below the title that every browsing page uses.
+                .padding(.top, Theme.Spacing.tight)
                 .padding(.horizontal, Theme.Layout.contentInset)
 
                 if tracks.isEmpty {
@@ -220,7 +266,10 @@ struct SmartPlaylistDetailView: View {
                     TrackListView(tracks: tracks, style: .full, source: .none)
                 }
             }
-            .padding(.top, Theme.Spacing.component)
+            // Page-top padding (4pt iOS / 16pt macOS): on iOS it is the
+            // title's top inset; on macOS it is the content's top
+            // inset, unchanged from the 16pt it had before.
+            .padding(.top, Theme.Layout.pageTopPadding)
         }
     }
 }

@@ -266,7 +266,7 @@ HAoMusic2/
 |---|---|---|
 | 近期热播区 | 未设门的 `.navigationTitle("近期热播")`——大标题页又带小导航标题 | HomeToplistsSection.swift:233（TrendingSongsView） |
 | 智能歌单页 | 两处未设门标题 + 无 PageTitleHeader | SmartPlaylistView.swift:64、:141 |
-| 歌单详情 Hero | Hero 标题 24pt，token 是 22pt | PlaylistDetailHero.swift:620、:633、:656 |
+| 歌单详情 Hero | ~~Hero 标题 24pt，token 是 22pt~~（误判，Phase 1 已划掉：:620/:633/:656 是 60pt 圆形玻璃按钮里的 SF Symbol 图标，不是标题；真标题在 :63/:359，早已用 `detailHeroTitle` 22pt token） | Features/Detail/PlaylistDetailHero.swift |
 | 登录 Sheet | 直接 material 绕过 `compatGlass` | LoginSheet.swift:198 |
 | 播放队列页 | 直接 material 绕过 `compatGlass` | IOSPlaybackQueueView.swift:55 |
 | 曲目列表 | 直接 material 绕过 `compatGlass` | TrackList.swift:343 |
@@ -341,7 +341,7 @@ HAoMusic2/
 | Features/Home/HomeViewModel.swift | 状态机 + 1800s 重载保护复核；加载失败重试路径 |
 | Features/Home/HomeToplistsSection.swift:233 | 删未设门的 `.navigationTitle("近期热播")`，或包进 PageTitleHeader 门控 |
 | Features/Home/SmartPlaylistView.swift:64、:141 | 两处标题加 PageTitleHeader 门控 |
-| Features/Home/PlaylistDetailHero.swift:620、:633、:656 | Hero 标题 24pt → token 22pt |
+| ~~Features/Detail/PlaylistDetailHero.swift:620、:633、:656~~ | ~~Hero 标题 24pt → token 22pt~~（误判，已取消：三处是按钮图标；标题已用 22pt token） |
 | DesignSystem/Theme.swift、Components.swift | 首页用到的 token 缺口补齐（若有） |
 | 新增：Tests/HAoMusicTests/HomeViewModelTests.swift（如无） | 首页状态机单测 |
 
@@ -596,7 +596,7 @@ HAoMusic2/
 |---|---|---|
 | P1-1 | B1：跨平台曲目 id 可能落入网易接口（播错歌/静默失败） | 疑似 / 待验证（代码链路明确，行为待真机复现） |
 | P1-2 | 大标题页带小导航标题（TrendingSongsView、SmartPlaylistView ×2） | 已确认（静态） |
-| P1-3 | Hero 标题 24pt vs token 22pt | 已确认（静态） |
+| P1-3 | ~~Hero 标题 24pt vs token 22pt~~ | **误判，已划掉**（Phase 1 核实：三处 24pt 是 60pt 玻璃按钮里的 SF Symbol 图标，标题已用 22pt token） |
 | P1-4 | 离线歌词预取缺口（非网易曲目无歌词） | 已确认分支缺失（静态）；影响待真机验证 |
 
 ### P2

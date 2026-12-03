@@ -175,7 +175,7 @@ enum Theme {
         static let coverShelfHeight: CGFloat = 218
         /// Height of the text under a cover card: 8pt gap + headline title
         /// line (~22pt) + 8pt gap + subheadline subtitle line (~20pt).
-        /// Mirrors CoverCard's VStack. Re-derived in Phase 2a when the card
+        /// Mirrors CoverCardBody's VStack. Re-derived in Phase 2a when the card
         /// title/subtitle moved onto Typography.cardTitle/.secondary
         /// (was 46 for 13pt/11pt text). Shelves whose cards use a fitted size
         /// (smaller than `cardSize`) must size their rows from

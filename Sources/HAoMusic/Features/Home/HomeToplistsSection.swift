@@ -221,7 +221,19 @@ struct TrendingSongsView: View {
         // 16pt sits below the spacer, the bottom breathing every
         // browsing page uses.
         TrackListScrollView(trackIDs: tracks.map(\.id), spacing: Theme.Layout.pageTopPadding) {
+            #if os(iOS)
+            // Big title + avatar on the 24pt content edge (see
+            // PageTitleHeader); the title header carries the page-top
+            // padding, and the 28pt section gap below it is composed
+            // like the footer: this bottom padding plus the scroll
+            // view's spacing (pageTopPadding).
+            PageTitleHeader(title: "近期热播")
+                .padding(.horizontal, Theme.Layout.contentInset)
+                .padding(.top, Theme.Layout.pageTopPadding)
+                .padding(.bottom, 28 - Theme.Layout.pageTopPadding)
+            #else
             EmptyView()
+            #endif
         } rows: { layout in
             TrackListView(tracks: tracks, source: .none, layout: layout)
                 .padding(.horizontal, Theme.Layout.contentInset - 10)
@@ -230,11 +242,14 @@ struct TrendingSongsView: View {
                 .padding(.top, 28 - Theme.Layout.pageTopPadding)
                 .padding(.bottom, Theme.Layout.contentInset - 8)
         }
+        // No system title on iOS: the big title is the in-content
+        // PageTitleHeader above (chen 2026-12-02: a small title next to
+        // the big one reads the name twice at rest). macOS keeps the
+        // title: the desktop band reads it from the window title.
+        #if os(macOS)
         .navigationTitle("近期热播")
+        #endif
         // Plain background: cover bleed lives only behind the player and
         // detail headers, never as a full-page tint.
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 }

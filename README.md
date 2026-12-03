@@ -3,7 +3,7 @@
 一个 iPhone 听歌应用：多个音乐平台装进一个应用里。登录哪个平台，就看到哪个平台的样子——推荐、榜单、精选、搜索都跟着账号走，不用在几个应用之间来回切。
 
 ![iOS 16+](https://img.shields.io/badge/iOS-16.0%2B-black)
-![Version](https://img.shields.io/badge/version-0.2.0-red)
+![Version](https://img.shields.io/badge/version-0.1.8-red)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 ## 安装

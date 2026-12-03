@@ -28,7 +28,10 @@ struct DailySongsView: View {
                     .padding(.top, Theme.Layout.pageTopPadding)
                     #endif
                 if isLoading {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                    // Skeleton rows in the track-row shape (see
+                    // SongRowsSkeleton): the bare spinner read as a
+                    // stall on a page whose rows are the content.
+                    SongRowsSkeleton(rows: 8)
                 } else if let errorMessage {
                     ErrorStateView(message: errorMessage) { Task { await load() } }
                         .frame(minHeight: 300)
