@@ -353,13 +353,15 @@ final class SearchViewModel: ObservableObject {
     /// Merged song search: all five platforms in parallel, each batch
     /// published into `songs` the moment it lands (re-sorted by
     /// provider priority, deduped by title + artist), so the first
-    /// result does not wait for the slowest platform. Returns whether
-    /// at least one platform delivered: a single timed-out platform
-    /// is not a page failure, but all five failing is.
-    private func loadMergedSongs(keyword: String, limitPerPlatform: Int, requestGeneration: Int) async -> Bool {
+    /// result does not wait for the slowest platform. Returns the
+    /// merged list (empty when all five platforms failed: a single
+    /// timed-out platform is not a page failure, but all five
+    /// failing is). The merged list is returned instead of read
+    /// back from `songs`: a TaskGroup child task cannot read
+    /// @MainActor state synchronously.
+    private func loadMergedSongs(keyword: String, limitPerPlatform: Int, requestGeneration: Int) async -> [Track] {
         mergedSongBatches.removeAll()
         songs = []
-        var anyDelivered = false
         await withTaskGroup(of: (MusicProvider, [Track]?).self) { group in
             for provider in MergedSearch.providerPriority {
                 group.addTask { (provider, await self.mergedSongBatch(provider: provider, keyword: keyword, limit: limitPerPlatform)) }
@@ -370,12 +372,11 @@ final class SearchViewModel: ObservableObject {
                     return
                 }
                 guard let batch else { continue }
-                anyDelivered = true
                 mergedSongBatches[provider] = batch
                 songs = MergedSearch.merge(mergedSongBatches)
             }
         }
-        return anyDelivered
+        return MergedSearch.merge(mergedSongBatches)
     }
 
     /// Suggestion rows for a query, from the current platform's real
@@ -486,20 +487,19 @@ final class SearchViewModel: ObservableObject {
             var anyLaneFailed = false
             await withTaskGroup(of: (AllSearchLane, MusicAPI.SearchResult?).self) { group in
                 // Merged songs: all five platforms in parallel, each
-                // batch publishing into `songs` on arrival. The lane's
-                // SearchResult is only the delivery signal — the list
-                // itself is already published by loadMergedSongs, so
+                // batch publishing into `songs` on arrival. The lane
+                // carries the merged list loadMergedSongs returned
+                // (the same list it already published per batch), so
                 // the loop's `case .songs` assignment just re-assigns
-                // the same final list (or clears it when nothing was
-                // delivered). The other three lanes stay
-                // current-platform: their detail pages are
-                // platform-scoped, so merging them would navigate to
-                // the wrong platform's detail page.
+                // it (or clears it when nothing was delivered). The
+                // other three lanes stay current-platform: their
+                // detail pages are platform-scoped, so merging them
+                // would navigate to the wrong platform's detail page.
                 group.addTask {
-                    let delivered = await self.loadMergedSongs(keyword: trimmed, limitPerPlatform: 12, requestGeneration: requestGeneration)
-                    let result: MusicAPI.SearchResult? = delivered
-                        ? MusicAPI.SearchResult(songs: self.songs, albums: nil, artists: nil, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
-                        : nil
+                    let merged = await self.loadMergedSongs(keyword: trimmed, limitPerPlatform: 12, requestGeneration: requestGeneration)
+                    let result: MusicAPI.SearchResult? = merged.isEmpty
+                        ? nil
+                        : MusicAPI.SearchResult(songs: merged, albums: nil, artists: nil, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
                     return (AllSearchLane.songs, result)
                 }
                 group.addTask { (AllSearchLane.artists, await self.cappedSearch(trimmed, .artists, 10, 0)) }
@@ -531,9 +531,9 @@ final class SearchViewModel: ObservableObject {
             // publishes per platform as batches land. A single
             // platform failing is not a page failure; all five
             // failing is (retryable via the error row).
-            let delivered = await loadMergedSongs(keyword: trimmed, limitPerPlatform: 30, requestGeneration: requestGeneration)
+            let merged = await loadMergedSongs(keyword: trimmed, limitPerPlatform: 30, requestGeneration: requestGeneration)
             guard generation == requestGeneration else { return }
-            if delivered { failedTabs.remove(tab) } else { loadedTabs.remove(tab); failedTabs.insert(tab) }
+            if merged.isEmpty { loadedTabs.remove(tab); failedTabs.insert(tab) } else { failedTabs.remove(tab) }
         case .artists:
             let result = await cappedSearch(trimmed, .artists, 50, 0)
             guard generation == requestGeneration else { return }
