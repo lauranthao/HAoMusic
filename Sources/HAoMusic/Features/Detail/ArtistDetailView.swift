@@ -500,7 +500,7 @@ private struct SimilarArtistCell: View {
                     .clipShape(Circle())
                     .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
                 Text(artist.name)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(Theme.Typography.artistName)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
             }
