@@ -2103,6 +2103,22 @@ final class PlayerService: ObservableObject {
         }
     }
 
+    /// B3: whether a NetEase answer may be pre-resolved. Pure, so the
+    /// regression test can call it without a player. A trial fragment
+    /// must never be pre-resolved: the normal chain treats trial data
+    /// specially (fallback cache, then the unlock chain, then a trial
+    /// toast — and `loadResolvedURL` skips the caching loader while
+    /// `isTrial` is set), but a pre-resolved entry carries no trial flag,
+    /// so installed through `loadResolvedURL` with `isTrial` still false
+    /// a trial clip would be cached as if it were the whole song and
+    /// labelled with the requested tier — and the cache's own "trials are
+    /// never cached" assumption would break for every later play. Refuse
+    /// trials here so the advance resolves normally instead; the same
+    /// rule the prefetcher already applies (`QueuePrefetcher.resolveSongURL`).
+    static nonisolated func isPreresolvableNetEaseData(_ data: SongURLData) -> Bool {
+        data.freeTrialInfo == nil && !(data.url?.isEmpty ?? true)
+    }
+
     /// B3: the official chain only, in the same order `resolveAndLoad`
     /// runs it — QQ vkey, then the platform's `songURLs`, then NetEase
     /// (strict per-platform isolation: a foreign id never reaches the
@@ -2129,6 +2145,7 @@ final class PlayerService: ObservableObject {
         }
         guard track.isNetEaseResolvable else { return nil }
         guard let data = try? await MusicAPI.preferredSongURL(ids: [track.id], level: quality),
+              Self.isPreresolvableNetEaseData(data),
               let urlString = data.url, !urlString.isEmpty,
               let url = track.remotePlaybackURL(urlString) else { return nil }
         return PreresolvedURL(trackID: track.id, url: url,
