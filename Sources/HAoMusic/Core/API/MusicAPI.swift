@@ -856,28 +856,114 @@ enum MusicAPI {
     /// below — the official download endpoint refuses VIP songs (non-200 or
     /// a trial clip) that the player endpoint serves, so a song you can play
     /// could not be downloaded. Kept for the compatibility probe only.
+    /// Strict per-platform isolation (B1): the endpoint below is NetEase's,
+    /// so a foreign track's id must never reach it.
     static func songDownloadResource(track: Track, level: String, accountScope: String,
                                      client: MusicClient = .shared) async throws -> OfflineAudioResource {
+        guard track.isNetEaseResolvable, track.id > 0 else { throw OfflineAudioError.unavailable }
         let data = try await songDownloadURL(id: track.id, level: level, client: client)
         return try downloadResource(data: data, track: track, accountScope: accountScope)
     }
 
-    /// Downloads resolve through the *playback* chain, not the official
-    /// download endpoint. Order mirrors playback — QQ vkey, NetEase at the
-    /// requested tier then standard, then the unlock race with the same
-    /// sources and timeouts — and the first full-length, non-stream URL
+    /// Which platform's own download chain serves a track — the routing
+    /// table for `songPlaybackDownloadResource`, stated once so the
+    /// resolver and its tests read the same rule. Pure: no network, no
+    /// singletons. Decided by the track's handles alone, never by the
+    /// id's sign and never by which provider tab is currently open (a
+    /// download job may resolve long after the listener switched tabs).
+    /// Qishui has no case on purpose: its `playback()` may return a local
+    /// decrypted file, not a remote file, so it has no own download step
+    /// (see `ownPlatformDownloadResource`).
+    enum OwnPlatformDownload: Equatable {
+        case qq, netease, kugou, bodian, none
+    }
+
+    /// The own-platform download step for a track: QQ by its mid, NetEase
+    /// by the isolation predicate + a positive id (legacy NetEase tracks
+    /// carry no platform song), Kugou/Bodian by the platform song's
+    /// source. Anything else — Qishui, local, unknown — has no own step.
+    static func ownPlatformDownload(for track: Track) -> OwnPlatformDownload {
+        if let qqMid = track.qqMid, !qqMid.isEmpty { return .qq }
+        if track.id > 0, track.isNetEaseResolvable { return .netease }
+        switch track.platformSong?.source {
+        case .kugou: return .kugou
+        case .bodian: return .bodian
+        default: return .none
+        }
+    }
+
+    /// Downloads resolve through the track's OWN platform only — strict
+    /// per-platform isolation (B1), the same ruling as playback (Phase 2).
+    /// Each platform's step, and what it may use:
+    /// - NetEase: the playback endpoint at the requested tier then standard
+    ///   (`songURLRetrying`), with the strict resource builder (md5/size).
+    /// - QQ: the vkey flow (`songURLResult`) — no official download endpoint
+    ///   exists, so the vkey playback URL serves as a provisional resource
+    ///   (HEAD probe for size, provisional checksum), exactly as before.
+    /// - Kugou: its own playback flow (`KugouMusicAPI.playback`, v5/url →
+    ///   tracker → web) as a provisional resource, labelled with the tier
+    ///   it actually served. The catalog's `downloadResource` is a phantom
+    ///   (named, never ported — audit §7.1, open item 7, needs chen's call),
+    ///   so this leg does NOT port it; playback-URL reuse is the same
+    ///   precedent QQ already sets. Cloud-drive songs (`kugouCloud`) are
+    ///   excluded — the catalog states no cloud download.
+    /// - Bodian: its own `audioUrl` flow as a provisional resource, labelled
+    ///   with the tier it actually served. Previews throw `previewOnly`
+    ///   inside `playback`, so no trial can slip in; the duration is also
+    ///   checked against the track, as the NetEase builder does.
+    /// - Qishui: no own download step. Its `playback()` may return a local
+    ///   decrypted file (encrypted streams are downloaded + decrypted by
+    ///   `prepare`), not a remote file, so there is no remote URL to save
+    ///   and reusing it would download the song twice. Download stays
+    ///   unsupported (audit §7.1 grade C) until a remote-URL path exists.
+    /// - Local / unknown tracks: no official step.
+    ///
+    /// What the unlock race is, and is not: it runs ONLY the user's own
+    /// imported custom sources (`UnblockService` → `CustomAudioSourceProvider`;
+    /// no built-in mirror or platform provider remains). A custom source is
+    /// the listener's own import, searched by song name — it is not another
+    /// platform's official data, so running it after the track's own
+    /// platform has no address is NOT a cross-platform fallback. It is the
+    /// same race playback runs, with the same sources and timeouts.
+    ///
+    /// Order mirrors playback, and the first full-length, non-stream URL
     /// wins. Quality is labelled with the tier that actually served the
-    /// file, never the tier that was asked for. Only three cases cannot
-    /// download: no source has an address (all grey), the address is an
-    /// HLS playlist, or the only address is a trial clip.
+    /// file, never the tier that was asked for. A dead network throws its
+    /// connectivity error (from ANY platform's step) so the job waits for
+    /// the network instead of failing as "unavailable". Only three cases
+    /// cannot download: no source has an address (all grey), the address is
+    /// an HLS playlist, or the only address is a trial clip.
     static func songPlaybackDownloadResource(track: Track, level: String, accountScope: String,
                                             client: MusicClient = .shared) async throws -> OfflineAudioResource {
         try Task.checkCancellation()
-        // A QQ search result plays straight from QQ (vkey flow) — same as
-        // playback. vkey reports the bitrate it actually served, which is
-        // the honest quality label; it reports no checksum or size, so the
-        // resource is provisional until verification (see below).
-        if let qqMid = track.qqMid, !qqMid.isEmpty {
+        if let resource = try await ownPlatformDownloadResource(track: track, level: level, accountScope: accountScope, client: client) {
+            return resource
+        }
+        if await CustomSourceStore.shared.hasEnabledSources {
+            do {
+                return try await unlockDownloadResource(track: track, accountScope: accountScope)
+            } catch {
+                if error is CancellationError { throw error }
+                // No address from any unlock source.
+            }
+        }
+        throw OfflineAudioError.unavailable
+    }
+
+    /// The track's own platform's download step, and nothing else. Returns
+    /// the resource when the platform serves a downloadable address, nil
+    /// when it has none (the caller then tries the unlock race). Throws
+    /// only a connectivity failure — a dead network must leave the job
+    /// waiting, not failed as "unavailable" — or cancellation.
+    private static func ownPlatformDownloadResource(track: Track, level: String, accountScope: String,
+                                                    client: MusicClient) async throws -> OfflineAudioResource? {
+        switch ownPlatformDownload(for: track) {
+        case .qq:
+            // A QQ search result downloads straight from QQ (vkey flow) —
+            // same as playback. vkey reports the bitrate it actually served,
+            // which is the honest quality label; it reports no checksum or
+            // size, so the resource is provisional until verification.
+            guard let qqMid = track.qqMid, !qqMid.isEmpty else { return nil }
             do {
                 if let result = try await QQMusicAPI.shared.songURLResult(
                     songmid: qqMid, mediaMid: track.qqMediaMid,
@@ -890,18 +976,16 @@ enum MusicAPI {
                 }
             } catch {
                 if error is CancellationError { throw error }
-                // vkey refused: fall through to NetEase / unlock.
+                if ConnectivityFailure.matches(error) { throw error }
+                // vkey refused: no address from QQ.
             }
-        }
-        // NetEase at the requested tier, then standard — same as playback.
-        // The player endpoint returns the same SongURLData the download
-        // endpoint would, including md5/size, so the existing resource
-        // builder (and its checks) applies unchanged. Strict per-platform
-        // isolation (B1): the id gate alone is not the rule — a foreign
-        // track must never reach the NetEase endpoint even if its id is
-        // positive, so the isolation predicate is checked as well.
-        var connectivityError: Error?
-        if track.id > 0, track.isNetEaseResolvable {
+            return nil
+        case .netease:
+            // NetEase at the requested tier, then standard — same as
+            // playback. The player endpoint returns the same SongURLData
+            // the download endpoint would, including md5/size, so the
+            // existing resource builder (and its checks) applies unchanged.
+            var connectivityError: Error?
             var tiers = [level]
             if level != AudioQuality.standard.rawValue { tiers.append(AudioQuality.standard.rawValue) }
             for tier in tiers {
@@ -914,21 +998,66 @@ enum MusicAPI {
                     continue
                 }
             }
-        }
-        // The service refused, or offers only a trial: the unlock race.
-        // A dead network must leave the job waiting for the network, not
-        // failed as "unavailable" — the manager only retries the former —
-        // so skip the race and report the connectivity error instead.
-        if let connectivityError { throw connectivityError }
-        if await CustomSourceStore.shared.hasEnabledSources {
+            // The service refused, or offers only a trial. A dead network
+            // must leave the job waiting for the network, not failed as
+            // "unavailable" — the manager only retries the former.
+            if let connectivityError { throw connectivityError }
+            return nil
+        case .kugou:
+            // Kugou's own playback flow as a provisional resource, labelled
+            // with the tier it actually served. Cloud-drive songs are
+            // excluded (catalog: no cloud download).
+            guard let song = track.platformSong, song.kugouCloud == nil else { return nil }
             do {
-                return try await unlockDownloadResource(track: track, accountScope: accountScope)
+                let (result, _) = try await KugouMusicAPI.shared.playback(
+                    song: song, quality: ProviderAudioQuality(rawValue: level) ?? .current)
+                if let result, let url = URL(string: result.url), !isStreamURL(url) {
+                    return try await provisionalDownloadResource(
+                        url: url, track: track, source: song.source.name,
+                        quality: result.quality?.rawValue ?? AudioQuality.standard.rawValue,
+                        accountScope: accountScope)
+                }
             } catch {
                 if error is CancellationError { throw error }
-                // No address from any unlock source.
+                if ConnectivityFailure.matches(error) { throw error }
+                // Refused: no address from Kugou.
             }
+            return nil
+        case .bodian:
+            // Bodian's own audioUrl flow as a provisional resource, labelled
+            // with the tier it actually served. Previews throw inside
+            // `playback`; the duration must also agree with the track.
+            guard let song = track.platformSong, let reference = song.bodian else { return nil }
+            do {
+                let resource = try await BodianMusicAPI.shared.playback(
+                    reference, quality: AudioQuality(rawValue: level))
+                if let url = URL(string: resource.url), !isStreamURL(url),
+                   downloadDurationAgrees(resourceDurationMS: resource.durationMS, track: track) {
+                    return try await provisionalDownloadResource(
+                        url: url, track: track, source: song.source.name,
+                        quality: resource.quality.rawValue,
+                        accountScope: accountScope)
+                }
+            } catch {
+                if error is CancellationError { throw error }
+                if ConnectivityFailure.matches(error) { throw error }
+                // Refused (preview / no rights): no address from Bodian.
+            }
+            return nil
+        case .none:
+            // Qishui, local and unknown tracks have no own download step.
+            return nil
         }
-        throw OfflineAudioError.unavailable
+    }
+
+    /// Whether a platform's reported duration agrees with the track: when
+    /// both are known they must match within the same tolerance the NetEase
+    /// builder uses, which also rejects a trial URL passed off as the full
+    /// song. A missing duration on either side cannot be checked, so it
+    /// is accepted — the same trust the QQ vkey step already extends.
+    static func downloadDurationAgrees(resourceDurationMS: Int, track: Track) -> Bool {
+        guard resourceDurationMS > 0, track.duration > 0 else { return true }
+        return abs(Double(resourceDurationMS) / 1000 - track.duration) <= max(2, track.duration * 0.03)
     }
 
     /// One unlock winner, as a downloadable resource. Unlock sources report
@@ -1010,6 +1139,10 @@ enum MusicAPI {
     }
 
     static func songDownloadURL(id: Int, level: String, client: MusicClient = .shared) async throws -> SongURLData {
+        // Strict per-platform isolation (B1): this is the NetEase download
+        // endpoint — a foreign track's id (a stable negative hash) must
+        // never reach it.
+        guard id > 0 else { throw OfflineAudioError.unavailable }
         struct Response: Decodable { let data: SongURLData? }
         let body = try await client.eapi("/song/enhance/download/url/v1",
                                          ["id": id, "level": level, "immerseType": "c51"])
@@ -1075,7 +1208,13 @@ enum MusicAPI {
 
     /// Through the eapi, as the like above: the same radio endpoints, the
     /// same risk control.
+    /// Strict per-platform isolation (B1): `/radio/trash/add` is NetEase's
+    /// FM feedback endpoint (catalog `.fmFeedback`: QQ/Kugou nil) — a
+    /// foreign FM track's id must never reach it. The call sites gate on
+    /// `isNetEaseResolvable`; this guard is the second lock, matching the
+    /// sibling endpoints (`lyric`, `similarSongs`, `playlistBrief`).
     static func fmTrash(id: Int) async throws {
+        guard id > 0 else { throw MusicProviderError.missingTrack }
         _ = try await eapi(CodeOnly.self, "/radio/trash/add",
                            ["alg": "RT", "songId": String(id), "time": "25"])
     }

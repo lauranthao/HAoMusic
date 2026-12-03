@@ -906,6 +906,12 @@ final class PlayerService: ObservableObject {
         guard isFMMode, let track = currentTrack else { return }
         Task {
             await fmAdvance(manual: true)
+            // Strict per-platform isolation (B1): `/radio/trash/add` is
+            // NetEase-only (catalog `.fmFeedback`: QQ/Kugou nil) — a
+            // foreign FM track's id must never reach it. The advance
+            // already happened; there is nothing to record for a foreign
+            // track, so skip silently instead of failing with a toast.
+            guard track.isNetEaseResolvable else { return }
             do {
                 try await MusicAPI.fmTrash(id: track.id)
             } catch {
@@ -1275,10 +1281,19 @@ final class PlayerService: ObservableObject {
         }
         var data: SongURLData?
         do {
-            // The requested tier, then standard — and when no tier returns
-            // an address, the first refusal record, so the caller can say
-            // why (its code/fee) rather than only that playback failed.
-            data = try await MusicAPI.preferredSongURL(ids: [track.id], level: quality)
+            // Strict per-platform isolation (B1): a foreign platform's id
+            // must never reach the NetEase endpoint. QQ tracks already fell
+            // through the vkey branch above and KuGou/Qishui/Bodian tracks
+            // the `songURLs` branch; what is left for NetEase is a NetEase
+            // track (or a legacy track with no platform handle at all).
+            // Same gate as iOS `resolveAndLoad`.
+            if !officialFailed, track.isNetEaseResolvable {
+                // The requested tier, then standard — and when no tier
+                // returns an address, the first refusal record, so the
+                // caller can say why (its code/fee) rather than only that
+                // playback failed.
+                data = try await MusicAPI.preferredSongURL(ids: [track.id], level: quality)
+            }
             guard !Task.isCancelled else { return SourceResolution(source: nil, officialReason: nil, failures: []) }
         } catch {
             // Kept for the 无法播放 toast: a request that failed is not the
