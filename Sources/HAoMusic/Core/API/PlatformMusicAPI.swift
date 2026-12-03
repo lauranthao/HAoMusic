@@ -1459,6 +1459,7 @@ extension PlatformMusicAPI {
 
     func followQQArtist(id: Int, follow: Bool) async throws {
         guard provider == .qq, let artist = catalog.artists[id], artist.source == .qq else { throw MusicProviderError.missingTrack }
+        try requireQQCollectionWrites()
         let ticket = MusicProviderContext.shared.ticket
         try await QQMusicAPI.shared.followArtist(mid: artist.id, follow: follow, name: artist.name)
         try MusicProviderContext.shared.check(ticket)
