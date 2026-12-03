@@ -481,7 +481,7 @@ struct IOSLibraryView: View {
     }
 
     private func createdPlaylistList(_ playlists: [PlaylistSummary]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
                 NavigationLink(value: Destination.playlist(playlist.id)) {
                     HStack(spacing: Theme.Spacing.small) {
@@ -522,7 +522,7 @@ struct IOSLibraryView: View {
     /// but a rule set has no cover art — a 56pt accent-tinted tile with
     /// the smart-playlist glyph instead.
     private func smartPlaylistList(_ playlists: [SmartPlaylist]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
                 NavigationLink(value: Destination.smartPlaylist(playlist.id)) {
                     HStack(spacing: Theme.Spacing.small) {
@@ -563,7 +563,7 @@ struct IOSLibraryView: View {
 
     private func playlistShelf(_ playlists: [PlaylistSummary]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: Theme.Spacing.component) {
+            LazyHStack(alignment: .top, spacing: Theme.Spacing.component) {
                 ForEach(playlists) { playlist in
                     NavigationLink(value: Destination.playlist(playlist.id)) {
                         CoverCardBody(
@@ -577,13 +577,14 @@ struct IOSLibraryView: View {
                     .buttonStyle(.interactiveCard)
                 }
             }
+            .frame(height: Theme.Layout.coverShelfHeight)
             .padding(.horizontal, Theme.Layout.contentInset)
         }
     }
 
     private func albumShelf(_ albums: [AlbumSummary]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: Theme.Spacing.component) {
+            LazyHStack(alignment: .top, spacing: Theme.Spacing.component) {
                 ForEach(albums) { album in
                     NavigationLink(value: Destination.album(album.id)) {
                         CoverCardBody(
@@ -597,13 +598,14 @@ struct IOSLibraryView: View {
                     .buttonStyle(.interactiveCard)
                 }
             }
+            .frame(height: Theme.Layout.coverShelfHeight)
             .padding(.horizontal, Theme.Layout.contentInset)
         }
     }
 
     private func artistShelf(_ artists: [ArtistSummary]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: Theme.Spacing.component) {
+            LazyHStack(alignment: .top, spacing: Theme.Spacing.component) {
                 ForEach(artists) { artist in
                     NavigationLink(value: Destination.artist(artist.id)) {
                         // Same cell as the search / similar-artist shelves
@@ -622,6 +624,7 @@ struct IOSLibraryView: View {
                     .buttonStyle(.interactiveCard)
                 }
             }
+            .frame(height: Theme.Layout.artistShelfHeight)
             .padding(.horizontal, Theme.Layout.contentInset)
         }
     }
