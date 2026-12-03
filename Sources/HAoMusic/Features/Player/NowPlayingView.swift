@@ -662,7 +662,9 @@ struct NowPlayingView: View {
                 onOpenDestination: onOpenDestination,
                 onOpenSoundEffects: { showSoundEffects = true }
             )
-                .padding(.bottom, 10)
+                // Same header-to-content gap as the immersive layout
+                // (12pt): the vinyl header used a literal 10pt.
+                .padding(.bottom, Theme.Spacing.control)
             #else
             Spacer().frame(height: 30)
             NowPlayingTrackMetaView(width: discDimension, onOpenDestination: onOpenDestination, onOpenSoundEffects: { showSoundEffects = true })
@@ -1382,7 +1384,7 @@ struct NowPlayingView: View {
                 minimalDismissGesture,
                 including: showLyricsOnMobile ? .none : .all
             )
-            .padding(.bottom, 20)
+            .padding(.bottom, Theme.Spacing.section)
 
             minimalControls
 
@@ -1422,7 +1424,7 @@ struct NowPlayingView: View {
             // same 16pt column line as the cover, like the classic and
             // immersive modes.
             NowPlayingScrubber()
-                .padding(.top, 20)
+                .padding(.top, Theme.Spacing.section)
             MinimalTransportControls(
                 backdrop: colors,
                 showQueue: $showQueueOnMobile,
