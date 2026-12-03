@@ -55,7 +55,7 @@ struct DisclaimerView: View {
                     VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                         Image(systemName: "exclamationmark.shield")
                             .font(.system(size: 28, weight: .medium))
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(Theme.accentText)
                             .accessibilityHidden(true)
                         Text("免责声明")
                             .font(Theme.Typography.pageTitle)

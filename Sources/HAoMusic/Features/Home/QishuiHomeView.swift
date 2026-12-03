@@ -103,7 +103,7 @@ struct QishuiHomeView: View {
                         VStack(alignment: .leading, spacing: Theme.Spacing.small) {
                             Image(systemName: icon(for: scene.mode))
                                 .font(.system(size: Self.tileIconSize, weight: .medium))
-                                .foregroundStyle(selectedMode == scene.mode ? Theme.accent : .primary)
+                                .foregroundStyle(selectedMode == scene.mode ? Theme.accentText : .primary)
                             Text(scene.title)
                                 .font(Theme.Typography.caption.weight(.medium))
                                 .foregroundStyle(.primary)
@@ -114,7 +114,7 @@ struct QishuiHomeView: View {
                         .background(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
                             .fill(.quaternary.opacity(selectedMode == scene.mode ? 0.9 : 0.5)))
                         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous)
-                            .strokeBorder(selectedMode == scene.mode ? Theme.accent.opacity(0.6) : .clear, lineWidth: 1))
+                            .strokeBorder(selectedMode == scene.mode ? Theme.accentText.opacity(0.6) : .clear, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }

@@ -22,7 +22,7 @@ public struct HAoMusicMacApp: App {
                 .environmentObject(account)
                 .environmentObject(settings)
                 .environmentObject(toasts)
-                .tint(Theme.accent)
+                .tint(Theme.accentText)
                 .preferredColorScheme(settings.appearance.colorScheme)
                 .frame(minWidth: Theme.Layout.minWindowWidth,
                        minHeight: Theme.Layout.minWindowHeight)
@@ -121,7 +121,7 @@ public struct HAoMusicMacApp: App {
             MenuBarPlayer()
                 .environmentObject(player)
                 .environmentObject(account)
-                .tint(Theme.accent)
+                .tint(Theme.accentText)
         } label: {
             MenuBarPlayerLabel()
         }
@@ -136,7 +136,7 @@ public struct HAoMusicMacApp: App {
                 })
                 .environmentObject(account)
                 .environmentObject(settings)
-                .tint(Theme.accent)
+                .tint(Theme.accentText)
                 .preferredColorScheme(settings.appearance.colorScheme)
         }
     }

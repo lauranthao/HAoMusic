@@ -1823,6 +1823,7 @@
 				9201AD03DDE844018C8501D4,
 				69D15DF5820A436894379881,
 				5E9B74A1C82D40F6B3A8D6E2,
+				8CF30800FBD7AF7837414E74,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1939,6 +1940,7 @@
 				85C78255061CA5FB5F10BCD2,
 				D267B759CD4ECC08CED31C04,
 				8F3A21C7D04E4B9A6C1D5E7F,
+				171F2A52E06605FD4DF49070,
 				EA32C5043F2541DF8B41834D,
 				793AFED586B5480D8193908C,
 				00BD318F26F427BF7CE60C01,
@@ -1972,8 +1974,10 @@
 		9201AD03DDE844018C8501D4 = {isa = PBXBuildFile; fileRef = D745A1710B7B44018B724084; };
 		7DDF16A40F214D459F10460B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayCountStoreTests.swift; sourceTree = "<group>"; };
 		8F3A21C7D04E4B9A6C1D5E7F = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KugouSearchSuggestionsTests.swift; sourceTree = "<group>"; };
+		171F2A52E06605FD4DF49070 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentTextContrastTests.swift; sourceTree = "<group>"; };
 		69D15DF5820A436894379881 = {isa = PBXBuildFile; fileRef = 7DDF16A40F214D459F10460B; };
 		5E9B74A1C82D40F6B3A8D6E2 = {isa = PBXBuildFile; fileRef = 8F3A21C7D04E4B9A6C1D5E7F; };
+		8CF30800FBD7AF7837414E74 = {isa = PBXBuildFile; fileRef = 171F2A52E06605FD4DF49070; };
 		EA32C5043F2541DF8B41834D = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTests.swift; sourceTree = "<group>"; };
 		A12B6D268E654F7FA0F4E4B8 = {isa = PBXBuildFile; fileRef = EA32C5043F2541DF8B41834D; };
 		B4A9C106AAE048D789F5CD8B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentColorTests.swift; sourceTree = "<group>"; };

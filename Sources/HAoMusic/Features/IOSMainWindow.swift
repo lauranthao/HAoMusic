@@ -112,7 +112,7 @@ public struct IOSMainWindow: View {
 
     public var body: some View {
         UpstreamGate { gatedBody }
-            .tint(Theme.accent)
+            .tint(Theme.accentText)
             .preferredColorScheme(settings.appearance.colorScheme)
     }
 
@@ -125,7 +125,7 @@ public struct IOSMainWindow: View {
             .environmentObject(settings)
             .environmentObject(toasts)
             .environmentObject(artworkStore)
-            .tint(Theme.accent)
+            .tint(Theme.accentText)
             .preferredColorScheme(settings.appearance.colorScheme)
             .environment(\.openLogin, { showLogin = true })
             .environment(\.presentSettingsSheet, { showSettings = true })
@@ -216,7 +216,7 @@ public struct IOSMainWindow: View {
                 .environmentObject(settings)
                 .environmentObject(toasts)
                 .environmentObject(artworkStore)
-                .tint(Theme.accent)
+                .tint(Theme.accentText)
                 .preferredColorScheme(settings.appearance.colorScheme)
                 .environment(\.openLogin, { showLogin = true })
                 .environment(\.openDestination, openDestination)

@@ -165,7 +165,7 @@ struct NowPlayingView: View {
                             } label: {
                                 Image(systemName: showLyricsOnMobile ? "music.note" : "quote.bubble")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(showLyricsOnMobile ? Theme.accent : .primary.opacity(0.85))
+                                    .foregroundStyle(showLyricsOnMobile ? Theme.accentText : .primary.opacity(0.85))
                                     .frame(width: 36, height: 36)
                                     .background(.primary.opacity(0.12), in: Circle())
                             }
@@ -520,7 +520,7 @@ struct NowPlayingView: View {
 
             NowPlayingCircleButton(
                 icon: "list.bullet", size: 15,
-                tint: showQueueOnMobile ? Theme.accent : nil
+                tint: showQueueOnMobile ? Theme.accentText : nil
             ) {
                 withAnimation(AppAnimation.spring) {
                     showQueueOnMobile.toggle()
@@ -584,7 +584,7 @@ struct NowPlayingView: View {
                 } label: {
                     Image(systemName: liked ? "heart.fill" : "heart")
                         .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(liked ? Theme.accent : .white.opacity(0.85))
+                        .foregroundStyle(liked ? Theme.accentText : .white.opacity(0.85))
                         .frame(width: 48, height: 48)
                         .contentShape(Rectangle())
                 }

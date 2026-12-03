@@ -200,7 +200,7 @@ struct StorageSpaceView: View {
                 Button("清除") { pendingClear = category }
                     .buttonStyle(.plain)
                     .font(Theme.Typography.secondary)
-                    .foregroundStyle(Theme.destructive)
+                    .foregroundStyle(Theme.destructiveText)
                     .disabled(busy || (model.snapshot?[category] ?? 0) == 0)
             }
         }

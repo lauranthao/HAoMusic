@@ -597,7 +597,7 @@ struct PlaylistPrimaryActions<More: View>: View {
                         .font(Theme.Typography.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 60)
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.accentText)
                         .compatGlass(interactive: true, in: Capsule())
                 }
                 .buttonStyle(.plain)

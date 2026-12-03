@@ -57,7 +57,7 @@ struct SyncSettingsSection: View {
                 #endif
             }
             if let error = errorMessage {
-                Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.destructive)
+                Text(error).font(Theme.Typography.caption).foregroundStyle(Theme.destructiveText)
             }
         }
         .loginPassphraseAlert(mode: $passphraseMode) { mode, passphrase, confirmation in

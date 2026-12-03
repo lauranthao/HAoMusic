@@ -116,7 +116,7 @@ struct MusicAccountsSection: View {
             Text(item.provider.name).font(Theme.Typography.caption).foregroundStyle(.secondary).lineLimit(1)
             Text(membershipTitle(item))
                 .font(Theme.Typography.secondary)
-                .foregroundStyle(item.membership?.membership.isMember == true ? Theme.accent : .secondary)
+                .foregroundStyle(item.membership?.membership.isMember == true ? Theme.accentText : .secondary)
                 .lineLimit(1)
         }
         .padding(.bottom, Theme.Spacing.tight)
@@ -181,7 +181,7 @@ struct MusicAccountsSection: View {
             if provider.supports(.login) {
                 Button("登录") { presentation.addingProvider = provider }
                     .font(Theme.Typography.caption.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentText)
                     .buttonStyle(.borderless)
                     .lineLimit(1)
             }
@@ -287,13 +287,13 @@ struct AccountActionStyle: ViewModifier {
         // Plain lets a Menu render its SwiftUI label instead of a native pop-up button.
         .buttonStyle(.plain)
         .labelStyle(AccountActionLabelStyle())
-        .foregroundStyle(Theme.accent)
-        .tint(Theme.accent)
+        .foregroundStyle(Theme.accentText)
+        .tint(Theme.accentText)
         #else
         content
             .labelStyle(AccountActionLabelStyle())
-            .foregroundStyle(Theme.accent)
-            .tint(Theme.accent)
+            .foregroundStyle(Theme.accentText)
+            .tint(Theme.accentText)
         #endif
     }
 }

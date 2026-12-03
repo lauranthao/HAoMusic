@@ -90,6 +90,7 @@ struct SmartPlaylistEditor: View {
                         Button("删除智能歌单", role: .destructive) {
                             showDeleteConfirm = true
                         }
+                        .foregroundStyle(Theme.destructiveText)
                     }
                 }
             }

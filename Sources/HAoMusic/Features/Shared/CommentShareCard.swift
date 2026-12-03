@@ -219,7 +219,7 @@ struct CommentShareSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         #endif
-        .tint(Theme.accent)
+        .tint(Theme.accentText)
         .accessibilityIdentifier("commentShareSheet")
         .task { await render() }
     }

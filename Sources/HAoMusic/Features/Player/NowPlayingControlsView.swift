@@ -48,7 +48,7 @@ struct NowPlayingControlsView: View {
                     let liked = account.isLiked(track.id)
                     NowPlayingCircleButton(
                         icon: liked ? "heart.fill" : "heart",
-                        size: 22, tint: liked ? Theme.accent : nil, press: .standard
+                        size: 22, tint: liked ? Theme.accentText : nil, press: .standard
                     ) {
                         Task { await account.toggleLike(trackID: track.id) }
                     }
@@ -74,7 +74,7 @@ struct NowPlayingControlsView: View {
                 // all. Only the three values below differ per platform.
                 NowPlayingCircleButton(
                     icon: queueOrderIcon, size: 18, diameter: 48,
-                    tint: queueOrderIsActive ? Theme.accent : nil, press: .standard,
+                    tint: queueOrderIsActive ? Theme.accentText : nil, press: .standard,
                     action: cycleQueueOrder
                 )
                 #if os(macOS)
@@ -113,7 +113,7 @@ struct NowPlayingControlsView: View {
                 NowPlayingCircleButton(
                     icon: player.repeatMode == .one ? "repeat.1" : "repeat",
                     size: 18, diameter: 48,
-                    tint: player.repeatMode != .off ? Theme.accent : nil, press: .standard
+                    tint: player.repeatMode != .off ? Theme.accentText : nil, press: .standard
                 ) {
                     player.cycleRepeatMode()
                 }
@@ -429,7 +429,7 @@ struct CompactSecondaryControls: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 21, weight: .medium))
-                .foregroundStyle(isActive ? Theme.accent : .white.opacity(0.8))
+                .foregroundStyle(isActive ? Theme.accentText : .white.opacity(0.8))
                 .frame(width: 52, height: 52)
                 .frame(maxWidth: .infinity)
         }

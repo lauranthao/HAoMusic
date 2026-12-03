@@ -123,6 +123,7 @@ struct DownloadedMusicView: View {
                 removalScope = downloads.accountScope
                 confirmRemoval = true
             }
+            .foregroundStyle(Theme.destructiveText)
             .disabled(selectedIDs.isEmpty)
             .accessibilityIdentifier("remove-selected-downloads")
         }
@@ -382,7 +383,7 @@ private struct DownloadTaskRow: View {
                 }.font(Theme.Typography.badge).foregroundStyle(.secondary)
                 if waitsForWiFi {
                     Button("使用当前网络下载") { Task { await manager.resume(job.id, allowsMetered: true) } }
-                        .font(Theme.Typography.badge).buttonStyle(.plain).foregroundStyle(Theme.accent)
+                        .font(Theme.Typography.badge).buttonStyle(.plain).foregroundStyle(Theme.accentText)
                 }
             }
         }
@@ -514,7 +515,7 @@ struct DownloadCollectionButton: View {
                     DownloadButtonIcon(isActive: isActive || isSubmitting, isComplete: isComplete && !canResume && !isActive,
                                        progress: fraction, size: compact ? 21 : 19, symbolSize: compact ? 16 : 14,
                                        completedSymbol: "checkmark")
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.accentText)
                         .frame(width: compact ? 38 : 34, height: compact ? 38 : 34)
                         .background(.primary.opacity(0.06), in: Circle())
                         .contentShape(Circle())

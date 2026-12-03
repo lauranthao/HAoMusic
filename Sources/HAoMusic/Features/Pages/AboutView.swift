@@ -168,7 +168,7 @@ private struct HAoAppIconImage: View {
             Image(uiImage: icon)
                 .resizable()
                 .scaledToFit()
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
         } else {
             Image(systemName: "music.note")
                 .font(.system(size: 40, weight: .semibold))

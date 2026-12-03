@@ -27,7 +27,7 @@ struct StemModelsSettingsSection: View {
                 Text(spec.displayName)
                 Text("\(spec.sizeLabel) · \(statusText(state))")
                     .font(Theme.Typography.caption)
-                    .foregroundStyle(state.isFailure ? Theme.destructive : Color.secondary)
+                    .foregroundStyle(state.isFailure ? Theme.destructiveText : Color.secondary)
                     .monospacedDigit()
                 if case .downloading(let progress) = state {
                     ProgressView(value: progress)

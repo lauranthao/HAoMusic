@@ -41,12 +41,14 @@ struct WallpaperSettingsView: View {
                         settings.wallpaperEnabled = false
                         loader.refresh()
                     }
+                    .foregroundStyle(Theme.destructiveText)
                     Button("删除壁纸及照片", role: .destructive) {
                         WallpaperStore.delete(settings.wallpaperCurrent)
                         settings.wallpaperCurrent = ""
                         settings.wallpaperEnabled = false
                         loader.refresh()
                     }
+                    .foregroundStyle(Theme.destructiveText)
                 }
             }
         }
@@ -88,7 +90,7 @@ struct WallpaperSettingsView: View {
     private func placeholderRow(systemImage: String, title: String, subtitle: String) -> some View {
         VStack(spacing: Theme.Spacing.small) {
             Image(systemName: systemImage)
-                .font(.system(size: 40))
+                .font(.system(size: Theme.Layout.emptyStateIconSize))
                 .foregroundStyle(.tertiary)
             Text(title)
                 .font(Theme.Typography.cardTitle)

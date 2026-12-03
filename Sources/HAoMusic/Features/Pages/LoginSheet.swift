@@ -168,7 +168,7 @@ struct LoginSheet: View {
                         case .expired:
                             Image(systemName: "arrow.clockwise.circle.fill")
                                 .font(.system(size: 34))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(Theme.accentText)
                             Text("二维码已失效")
                                 .font(Theme.Typography.caption.weight(.medium))
                             Button("刷新") {
@@ -212,7 +212,7 @@ struct LoginSheet: View {
                 case .success:
                     Text("登录成功！")
                 case .failed(let message):
-                    Text(message).foregroundStyle(Theme.accent)
+                    Text(message).foregroundStyle(Theme.accentText)
                 }
             }
             .font(Theme.Typography.caption)
@@ -351,7 +351,7 @@ struct LoginSheet: View {
                             }
                         }
                         .font(Theme.Typography.secondary.weight(.medium))
-                        .foregroundStyle(canSendCode ? Theme.accent : .secondary)
+                        .foregroundStyle(canSendCode ? Theme.accentText : .secondary)
                     }
                     .buttonStyle(.plain).disabled(!canSendCode)
                 }
@@ -361,7 +361,7 @@ struct LoginSheet: View {
 
             if let smsMessage {
                 Text(smsMessage)
-                    .font(Theme.Typography.caption).foregroundStyle(Theme.accent)
+                    .font(Theme.Typography.caption).foregroundStyle(Theme.accentText)
                     .multilineTextAlignment(.center).padding(.horizontal, Theme.Layout.contentInset)
             }
 
@@ -461,7 +461,7 @@ struct LoginSheet: View {
             if let cookieMessage {
                 Text(cookieMessage)
                     .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentText)
                     .multilineTextAlignment(.center)
             }
 

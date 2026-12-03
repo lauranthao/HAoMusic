@@ -35,7 +35,7 @@ struct TrackDownloadButton: View {
         Button(action: activate) {
             TrackDownloadButtonIcon(isActive: isActive || isSubmitting, isComplete: isDownloaded && status == nil,
                                     showsFraction: isActive, progress: state.progress)
-                .foregroundStyle(isDownloaded && status == nil && !isSubmitting ? Color.secondary : Theme.accent)
+                .foregroundStyle(isDownloaded && status == nil && !isSubmitting ? Color.secondary : Theme.accentText)
                 .frame(width: 24, height: 24)
                 .contentShape(Circle())
         }

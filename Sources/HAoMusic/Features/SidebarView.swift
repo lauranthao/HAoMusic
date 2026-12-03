@@ -258,7 +258,7 @@ private struct AccountChip: View {
                     if profile.vipType > 0 {
                         Text("黑胶 VIP")
                             .font(Theme.Typography.badge.weight(.medium))
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(Theme.accentText)
                     }
                 }
                 Spacer(minLength: 0)
@@ -328,7 +328,7 @@ private struct AccountChip: View {
             } label: {
                 Text("退出登录")
                     .font(Theme.Typography.caption.weight(.medium))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentText)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Theme.Spacing.small)
                     .background(Theme.accent.opacity(0.1), in: Capsule())
@@ -358,7 +358,7 @@ private struct SidebarRow: View {
             } icon: {
                 Image(systemName: icon)
                     .font(.system(size: 17))
-                    .foregroundStyle(isSelected ? Theme.accent : .secondary)
+                    .foregroundStyle(isSelected ? Theme.accentText : .secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Theme.Spacing.small)

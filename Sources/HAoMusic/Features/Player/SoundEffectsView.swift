@@ -140,7 +140,7 @@ private struct SoundEffectsContent: View {
         case .untappable:
             HStack(alignment: .top, spacing: Theme.Spacing.small) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.destructive)
+                    .foregroundStyle(Theme.destructiveText)
                 Text("当前音源暂不支持音效，将保持原声播放；所选方案会在下一首可处理歌曲自动生效。")
                     .font(Theme.Typography.caption)
                     .foregroundStyle(.secondary)
@@ -178,7 +178,7 @@ private struct SoundEffectsContent: View {
 
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentText)
                     .opacity(isSelected ? 1 : 0)
             }
             .contentShape(Rectangle())

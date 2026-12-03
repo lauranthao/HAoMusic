@@ -1,5 +1,11 @@
 import SwiftUI
 
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
 /// Design tokens: color, radius, spacing, layout metrics.
 enum Theme {
     /// The default accent red (#EC4949), tuned slightly warmer for macOS.
@@ -28,6 +34,56 @@ enum Theme {
     /// (unchanged look); a derived darkening for a custom accent.
     static var accentDeep: Color {
         SettingsManager.hasStoredCustomAccent ? accent.darker(by: 0.15) : defaultAccentDeep
+    }
+
+    /// Text-safe accent: the color for accent *text and icons* — every
+    /// `.foregroundStyle(Theme.accent)` that renders glyphs. The raw accent
+    /// fails WCAG AA on light backgrounds (default red #EC4949 vs white is
+    /// 3.74:1; green preset 2.28:1), so this token darkens the accent on
+    /// light schemes and keeps it (lightening only when needed) on dark
+    /// schemes. It resolves per trait collection, so pages that force dark
+    /// (the now-playing page: `.preferredColorScheme(.dark)`) and pages
+    /// that follow the artwork scheme get the dark variant automatically;
+    /// everywhere else it follows the system scheme. Dark-mode values are
+    /// identical to the raw accent for all 5 presets + default red (all
+    /// already >= 5.6:1 vs black), so dark mode looks unchanged. The
+    /// derivation lives in `Color.textSafeComponents(for:darkBackground:)`
+    /// (DesignSystem/AccentColor.swift): internal target 5.6:1 vs pure
+    /// white/black, so real surfaces (grouped #F2F2F7 / #1C1C1E, 12%
+    /// accent washes) still clear 4.5:1. Fills, strokes and white-on-accent
+    /// buttons keep using `Theme.accent` — this token is only for glyphs.
+    static var accentText: Color { textColor(baseHex: effectiveAccentHex) }
+
+    /// Text-safe destructive red: the same derivation as `accentText` but
+    /// always from the default red — destructive actions never follow the
+    /// custom accent (see `Theme.destructive`).
+    static var destructiveText: Color { textColor(baseHex: defaultAccentHex) }
+
+    /// The effective accent as a hex string: the stored custom hex when it
+    /// parses, else the default red.
+    private static var effectiveAccentHex: String {
+        if let hex = SettingsManager.storedCustomAccentHex, Color(hex: hex) != nil {
+            return hex
+        }
+        return defaultAccentHex
+    }
+
+    /// Builds a scheme-aware Color from the light/dark text-safe variants
+    /// of a base hex, resolving per trait collection on each platform.
+    private static func textColor(baseHex: String) -> Color {
+        let light = Color.textSafeComponents(for: baseHex, darkBackground: false)
+        let dark = Color.textSafeComponents(for: baseHex, darkBackground: true)
+        #if os(macOS)
+        return Color(NSColor(name: nil) { appearance in
+            let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 1)
+        })
+        #else
+        return Color(UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 1)
+        })
+        #endif
     }
 
     /// Semantic green for success states.

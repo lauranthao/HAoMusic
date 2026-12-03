@@ -167,7 +167,7 @@ struct PlayerBar: View {
                 if player.isFMMode {
                     Image(systemName: "wave.3.right.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.accentText)
                         .frame(width: 26, height: 26)
                         .help("私人漫游中")
                 } else {
@@ -322,7 +322,7 @@ struct PlayerIconButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: size, weight: .medium))
-                .foregroundStyle(isActive ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.primary))
+                .foregroundStyle(isActive ? AnyShapeStyle(Theme.accentText) : AnyShapeStyle(.primary))
                 .frame(width: 26, height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)

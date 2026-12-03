@@ -193,7 +193,7 @@ struct TrackRow: View {
                 HStack(spacing: 6) {
                     Text(track.name)
                         .font(Theme.Typography.trackTitle)
-                        .foregroundStyle(isCurrent ? Theme.accent : .primary)
+                        .foregroundStyle(isCurrent ? Theme.accentText : .primary)
                         .lineLimit(1)
                     if let subtitle = track.subtitle, !isCompact {
                         Text("(\(subtitle))")
@@ -457,7 +457,7 @@ struct TrackRow: View {
                     } label: {
                         Image(systemName: liked ? "heart.fill" : "heart")
                             .font(.system(size: 12))
-                            .foregroundStyle(liked ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(liked ? AnyShapeStyle(Theme.accentText) : AnyShapeStyle(.secondary))
                     }
                     .buttonStyle(.pressable)
                     .frame(width: 28, height: 28)
@@ -488,7 +488,7 @@ struct TrackRow: View {
                 VStack(alignment: .center, spacing: Theme.Spacing.micro) {
                     Text(String(rank))
                         .font(Theme.Typography.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(rank <= 3 ? Theme.accent : Color.secondary)
+                        .foregroundStyle(rank <= 3 ? Theme.accentText : Color.secondary)
                     chartMovement(rank: rank)
                 }
             }
@@ -507,13 +507,13 @@ struct TrackRow: View {
                 Text("\(abs(ratio).formatted(.number.precision(.fractionLength(0...1))))%")
                     .font(Theme.Typography.badge.monospacedDigit())
             }
-            .foregroundStyle(ratio > 0 ? Theme.accent : ratio < 0 ? Color.green : Color.secondary)
+            .foregroundStyle(ratio > 0 ? Theme.accentText : ratio < 0 ? Color.green : Color.secondary)
             .accessibilityLabel("涨跌幅 \(ratio.formatted())%")
         } else if let previousChartRank {
             if previousChartRank <= 0 {
                 Text("NEW")
                     .font(Theme.Typography.badge.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentText)
                     .accessibilityLabel("新上榜")
             } else {
                 let change = previousChartRank - rank
@@ -525,7 +525,7 @@ struct TrackRow: View {
                     Text(change == 0 ? "—" : String(abs(change)))
                         .font(Theme.Typography.badge.monospacedDigit())
                 }
-                .foregroundStyle(change > 0 ? Theme.accent : change < 0 ? Color.green : Color.secondary)
+                .foregroundStyle(change > 0 ? Theme.accentText : change < 0 ? Color.green : Color.secondary)
                 .accessibilityLabel(change == 0 ? "排名不变" : "\(change > 0 ? "上升" : "下降") \(abs(change)) 名")
             }
         } else {
@@ -893,7 +893,7 @@ struct TrackListView: View {
                     HStack(spacing: 0) {
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 20))
-                            .foregroundStyle(selected ? Theme.accent : Color.secondary)
+                            .foregroundStyle(selected ? Theme.accentText : Color.secondary)
                             .frame(width: 32)
                         row.disabled(true).allowsHitTesting(false).accessibilityHidden(true)
                     }

@@ -62,7 +62,7 @@ struct CustomSourcesSection: View {
                            showsLatencyFailure(for: source) {
                             Text(reason)
                                 .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.destructive)
+                                .foregroundStyle(Theme.destructiveText)
                         }
                         if let notice = store.updateNotices[source.id], !notice.log.isEmpty {
                             Text(notice.log)
@@ -177,7 +177,7 @@ struct CustomSourcesSection: View {
         case .failed:
             Text("检测失败")
                 .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.destructive)
+                .foregroundStyle(Theme.destructiveText)
         case nil:
             EmptyView()
         }

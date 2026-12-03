@@ -52,7 +52,7 @@ struct ShortcutSettingsView: View {
                             try manager.resetToDefaults()
                         } catch { ToastCenter.shared.show(error.localizedDescription) }
                     }
-                    .foregroundStyle(Theme.destructive)
+                    .foregroundStyle(Theme.destructiveText)
                 }
             }
             .formStyle(.grouped)

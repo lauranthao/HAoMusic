@@ -23,7 +23,7 @@ struct PlaybackHandoffBanner: View {
             HStack(spacing: 10) {
                 Image(systemName: record.deviceSymbolName)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentText)
                     .frame(width: 28, height: 28)
                     .background(Theme.accent.opacity(0.12), in: Circle())
 

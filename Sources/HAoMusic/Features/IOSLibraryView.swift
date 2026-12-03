@@ -211,7 +211,7 @@ struct IOSLibraryView: View {
                     Button(role: .destructive) { logout() } label: {
                         Text("退出登录")
                             .font(Theme.Typography.body.weight(.medium))
-                            .foregroundStyle(Theme.destructive)
+                            .foregroundStyle(Theme.destructiveText)
                             .frame(maxWidth: .infinity, minHeight: 52)
                     }
                     .buttonStyle(.plain)
@@ -515,7 +515,7 @@ struct IOSLibraryView: View {
                     HStack(spacing: Theme.Spacing.small) {
                         Image(systemName: "wand.and.stars")
                             .font(.system(size: 24))
-                            .foregroundStyle(Theme.accent)
+                            .foregroundStyle(Theme.accentText)
                             .frame(width: 56, height: 56)
                             .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
                             .overlay(

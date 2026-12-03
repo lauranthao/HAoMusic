@@ -253,11 +253,13 @@ struct LocalMusicView: View {
                 pendingRemoval = selectedIDs.intersection(Set(store.tracks.map(\.id)))
                 confirmRemoval = true
             }
+            .foregroundStyle(Theme.destructiveText)
             .disabled(selectedIDs.isEmpty)
             .accessibilityIdentifier("remove-selected-local-music")
             Button("清空全部", role: .destructive) {
                 confirmClearAll = true
             }
+            .foregroundStyle(Theme.destructiveText)
             .disabled(store.tracks.isEmpty)
         }
         .font(Theme.Typography.caption.weight(.medium))
@@ -595,12 +597,12 @@ private struct LocalTrackRow: View {
             if isSelecting {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
-                    .foregroundStyle(isSelected ? Theme.accent : Color.secondary)
+                    .foregroundStyle(isSelected ? Theme.accentText : Color.secondary)
                     .frame(width: 32)
             } else if isCurrent {
                 Image(systemName: "speaker.wave.2.fill")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentText)
                     .frame(width: 28)
             } else {
                 Text(String(index))
@@ -612,7 +614,7 @@ private struct LocalTrackRow: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                 Text(track.name)
                     .font(Theme.Typography.trackTitle)
-                    .foregroundStyle(isCurrent ? Theme.accent : .primary)
+                    .foregroundStyle(isCurrent ? Theme.accentText : .primary)
                     .lineLimit(1)
                 if !track.artistNames.isEmpty {
                     Text(track.artistNames)

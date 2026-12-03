@@ -100,7 +100,7 @@ struct TrackFavoriteButton: View {
         } label: {
             Image(systemName: liked ? "heart.fill" : "heart")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(liked ? Theme.accent : .white.opacity(0.88))
+                .foregroundStyle(liked ? Theme.accentText : .white.opacity(0.88))
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.pressable)
@@ -368,7 +368,7 @@ struct MinimalTrackInfoRow: View {
         } label: {
             Image(systemName: liked ? "heart.fill" : "heart")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(liked ? Theme.accent : .white.opacity(0.88))
+                .foregroundStyle(liked ? Theme.accentText : .white.opacity(0.88))
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.pressable)

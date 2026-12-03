@@ -103,7 +103,7 @@ struct AutoMixDebugPanel: View {
                 .frame(width: 76, alignment: .leading)
             Text(verbatim: String(format: "×%.4f", deck.rate))
                 .fontWeight(deck.rateIsSuspect ? .bold : .regular)
-                .foregroundStyle(deck.rateIsSuspect ? Theme.destructive : Color.primary)
+                .foregroundStyle(deck.rateIsSuspect ? Theme.destructiveText : Color.primary)
             Text(verbatim: String(format: "pad %+.2f · ride %+.2f · trim %+.2f dB · %@",
                                   deck.ratePadDB, deck.rideDB, deck.trimDB, deck.role))
                 .foregroundStyle(.secondary)
@@ -219,7 +219,7 @@ struct AutoMixDebugPanel: View {
             Spacer(minLength: 0)
         }
         .font(.system(size: 10, weight: c.chosen ? .bold : .regular, design: .monospaced))
-        .foregroundStyle(c.chosen ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+        .foregroundStyle(c.chosen ? AnyShapeStyle(Theme.accentText) : AnyShapeStyle(.primary))
     }
 
     @ViewBuilder
@@ -227,7 +227,7 @@ struct AutoMixDebugPanel: View {
         DebugGroup("Plan (armed)") {
             if let note = model.snapshot.forceNote {
                 Text(verbatim: note)
-                    .foregroundStyle(Theme.destructive)
+                    .foregroundStyle(Theme.destructiveText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let plan = model.snapshot.plan {
@@ -466,7 +466,7 @@ struct AutoMixDebugPanel: View {
             if jump.losesPrerender {
                 Text(verbatim: "the track cannot hold the pre-render's runway — "
                      + "this seam will take the live fallback")
-                    .foregroundStyle(Theme.destructive)
+                    .foregroundStyle(Theme.destructiveText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -570,7 +570,7 @@ struct AutoMixDebugPanel: View {
         }
         if let diff = model.replayDiff {
             Text(verbatim: "re-planned differently: \(diff)")
-                .foregroundStyle(Theme.destructive)
+                .foregroundStyle(Theme.destructiveText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

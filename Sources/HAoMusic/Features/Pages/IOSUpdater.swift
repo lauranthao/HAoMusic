@@ -209,7 +209,7 @@ struct IOSUpdaterSheet: View {
 
             case .available(let release):
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 40)).foregroundStyle(Theme.accent)
+                    .font(.system(size: 40)).foregroundStyle(Theme.accentText)
                 VStack(spacing: Theme.Spacing.tight) {
                     Text("发现新版本 \(release.displayVersion)").font(Theme.Typography.cardTitle)
                     Text("当前版本 \(ReleaseChecker.currentVersion)（build \(ReleaseChecker.currentBuild)）")
@@ -222,7 +222,7 @@ struct IOSUpdaterSheet: View {
                 Button("下载 IPA") { updater.download(release) }
                     .buttonStyle(.plain)
                     .font(Theme.Typography.secondary.weight(.medium))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.accentText)
                 laterButton
 
             case .downloading(let progress):
@@ -232,7 +232,7 @@ struct IOSUpdaterSheet: View {
 
             case .readyToInstall(let url):
                 Image(systemName: "square.and.arrow.down.fill")
-                    .font(.system(size: 40)).foregroundStyle(Theme.accent)
+                    .font(.system(size: 40)).foregroundStyle(Theme.accentText)
                 Text("下载完成").font(Theme.Typography.cardTitle)
                 Text("已保存到「文件」App，可导入签名工具。")
                     .font(Theme.Typography.caption).foregroundStyle(.secondary)

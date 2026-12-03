@@ -437,7 +437,7 @@ private struct SongCommentRow: View {
                 }
             }
             .font(Theme.Typography.badge)
-            .foregroundStyle(comment.liked ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.secondary))
+            .foregroundStyle(comment.liked ? AnyShapeStyle(Theme.accentText) : AnyShapeStyle(.secondary))
             .padding(.vertical, Theme.Spacing.tight)
             .padding(.horizontal, Theme.Spacing.micro)
             .contentShape(Rectangle())

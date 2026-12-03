@@ -135,7 +135,7 @@ struct OutputDevicePicker: View {
         } label: {
             Image(systemName: "airplayaudio")
                 .font(.system(size: glyphSize, weight: .medium))
-                .foregroundStyle(controller.isRoutedAway ? Theme.accent : tint)
+                .foregroundStyle(controller.isRoutedAway ? Theme.accentText : tint)
                 .frame(width: diameter, height: diameter)
                 .background { chrome }
                 .contentShape(Circle())
@@ -303,7 +303,7 @@ private struct OutputDevicePanel: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.accentText)
                 }
             }
         }

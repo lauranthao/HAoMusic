@@ -102,7 +102,7 @@ private struct PlaybackQueueRow: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.micro) {
                     Text(track.name)
                         .font(Theme.Typography.trackTitle)
-                        .foregroundStyle(isCurrent ? Theme.accent : .primary)
+                        .foregroundStyle(isCurrent ? Theme.accentText : .primary)
                         .lineLimit(1)
                     Text(track.artistNames)
                         .font(Theme.Typography.caption)

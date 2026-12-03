@@ -17,7 +17,7 @@ struct PlaybackHandoffList: View {
                         HStack(spacing: 10) {
                             Image(systemName: record.deviceSymbolName)
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Theme.accent)
+                                .foregroundStyle(Theme.accentText)
                                 .frame(width: 28, height: 28)
                                 .background(Theme.accent.opacity(0.12), in: Circle())
 
@@ -42,7 +42,7 @@ struct PlaybackHandoffList: View {
                             } label: {
                                 Text("接续")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(Theme.accent)
+                                    .foregroundStyle(Theme.accentText)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 4)
                                     .background(Theme.accent.opacity(0.12), in: Capsule())
