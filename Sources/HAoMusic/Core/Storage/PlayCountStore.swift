@@ -108,7 +108,7 @@ final class PlayCountStore {
             try JSONEncoder().encode(envelope).write(to: fileURL, options: .atomic)
             try DownloadFileProtection.protect(fileURL)
         } catch {
-            Self.log.error("PlayCountStore: failed to save \(fileURL): \(error.localizedDescription, privacy: .public)")
+            Self.log.error("PlayCountStore: failed to save: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

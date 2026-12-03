@@ -67,7 +67,7 @@ final class SmartPlaylistStore: ObservableObject {
             try JSONEncoder().encode(playlists).write(to: fileURL, options: .atomic)
             try DownloadFileProtection.protect(fileURL)
         } catch {
-            Self.log.error("SmartPlaylistStore: failed to save \(fileURL): \(error.localizedDescription, privacy: .public)")
+            Self.log.error("SmartPlaylistStore: failed to save: \(error.localizedDescription, privacy: .public)")
         }
     }
 
