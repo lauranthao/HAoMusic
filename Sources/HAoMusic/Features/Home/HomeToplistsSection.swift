@@ -82,8 +82,8 @@ struct HomeToplistsSection: View {
                             context: .playlist(id: chart.id, name: chart.name))
             }
         )
-        .id(HomeScrollID.toplist(chart.id))
         .equatable()
+        .id(HomeScrollID.toplist(chart.id))
         .frame(width: width)
         .task { await model.loadToplistTracks(id: chart.id) }
     }
