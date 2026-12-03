@@ -15,7 +15,7 @@ struct SpectrumWaveformView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var startedAt = Date()
 
-    private enum WaveState {
+    private enum WaveState: Equatable {
         case flat
         case decorative
         case live
@@ -26,7 +26,13 @@ struct SpectrumWaveformView: View {
             if reduceMotion {
                 waveFrame(size: geo.size, date: Date())
             } else {
-                TimelineView(.periodic(from: .now, by: VisualizerStyle.tickInterval)) { timeline in
+                // R3 (Phase 9): the decorative drive is a slow sine drift,
+                // not audio — 10 fps is plenty, same as VisualizerBandFrame.
+                // Live keeps the 30 fps tick; flat keeps it too (a still
+                // hairline — the tick is the same one the band views use).
+                // The TimelineView recreates when the state changes, so the
+                // interval follows the drive.
+                TimelineView(.periodic(from: .now, by: waveState() == .decorative ? 0.1 : VisualizerStyle.tickInterval)) { timeline in
                     waveFrame(size: geo.size, date: timeline.date)
                 }
             }

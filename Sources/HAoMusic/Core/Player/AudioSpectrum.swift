@@ -106,6 +106,26 @@ final class AudioSpectrum: ObservableObject {
         store.waveformBucketRanges(sampleCount: sampleCount, bucketCount: bucketCount)
     }
 
+    /// R1 (Phase 9): the bucket-boundary math shared by
+    /// `VisualizerStyle.waveformBuckets` and the ring reader below.
+    /// Pure integer math, no allocation — the ring reader calls it once
+    /// per bucket per frame, and the array bucketer once per bucket too,
+    /// so the two stay in lockstep by construction instead of by
+    /// copy-paste. `nonisolated` so unit tests can call it without
+    /// touching `shared` (the store itself is private and instance-bound).
+    /// Bucket `b` covers samples `[lo, hi)`; out-of-range inputs yield
+    /// the empty range `(0, 0)`.
+    nonisolated static func bucketBounds(sampleCount: Int, bucketCount: Int, bucket: Int) -> (lo: Int, hi: Int) {
+        let count = max(sampleCount, 0)
+        guard count > 0, bucketCount > 0 else { return (0, 0) }
+        let buckets = min(bucketCount, count)
+        guard bucket >= 0, bucket < buckets else { return (0, 0) }
+        let perBucket = Double(count) / Double(buckets)
+        let lo = Int(Double(bucket) * perBucket)
+        let hi = min(Int(Double(bucket + 1) * perBucket), count)
+        return (lo, hi)
+    }
+
 
     #if os(macOS)
     /// One buffer of the engine's final output. Called on a real-time audio
@@ -335,10 +355,11 @@ private final class SpectrumStore: @unchecked Sendable {
 
     /// R1: bucket the latest `sampleCount` raw mono samples straight out
     /// of the ring — min/max per bucket, oldest first — without copying
-    /// them into a 24k snapshot array first. Same boundaries as
-    /// `VisualizerStyle.waveformBuckets` (which buckets an array), so the
-    /// view's output is unchanged; only the intermediate allocation is
-    /// gone. Short of data the front is silence, as with the snapshot.
+    /// them into a 24k snapshot array first. Boundaries come from
+    /// `AudioSpectrum.bucketBounds`, the same function
+    /// `VisualizerStyle.waveformBuckets` uses, so the view's output is
+    /// unchanged; only the intermediate allocation is gone. Short of
+    /// data the front is silence, as with the snapshot.
     func waveformBucketRanges(sampleCount: Int, bucketCount: Int) -> [(min: Float, max: Float)] {
         guard bucketCount > 0 else { return [] }
         let count = min(max(sampleCount, 0), Self.waveformCapacity)
@@ -350,12 +371,10 @@ private final class SpectrumStore: @unchecked Sendable {
         // `head >= 0`, so one `+ capacity` is enough to bring a negative
         // start back into range.
         let start = (head - count + capacity) % capacity
-        let perBucket = Double(count) / Double(buckets)
         var out: [(min: Float, max: Float)] = []
         out.reserveCapacity(buckets)
         for b in 0..<buckets {
-            let lo = Int(Double(b) * perBucket)
-            let hi = min(Int(Double(b + 1) * perBucket), count)
+            let (lo, hi) = AudioSpectrum.bucketBounds(sampleCount: count, bucketCount: buckets, bucket: b)
             guard hi > lo else {
                 out.append((min: 0, max: 0))
                 continue

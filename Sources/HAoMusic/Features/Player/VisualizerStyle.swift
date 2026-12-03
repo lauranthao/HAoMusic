@@ -123,15 +123,17 @@ enum VisualizerStyle {
     /// Reduce raw samples into per-column min/max buckets for the waveform
     /// view. Strided sampling would miss peaks and read as noise; min/max
     /// keeps the true envelope. Samples are clamped to `-1...1` first.
+    /// Boundaries come from `AudioSpectrum.bucketBounds` (Phase 9) — the
+    /// same function the ring reader uses — so the two bucketings agree
+    /// by construction, not by copy-paste.
     static func waveformBuckets(samples: [Float], bucketCount: Int) -> [WaveformBucket] {
         guard bucketCount > 0, !samples.isEmpty else { return [] }
         let count = min(bucketCount, samples.count)
         var buckets: [WaveformBucket] = []
         buckets.reserveCapacity(count)
-        let perBucket = Double(samples.count) / Double(count)
         for b in 0..<count {
-            let lo = Int(Double(b) * perBucket)
-            let hi = min(Int(Double(b + 1) * perBucket), samples.count)
+            let (lo, hi) = AudioSpectrum.bucketBounds(
+                sampleCount: samples.count, bucketCount: bucketCount, bucket: b)
             guard hi > lo else {
                 buckets.append(WaveformBucket(min: 0, max: 0))
                 continue
