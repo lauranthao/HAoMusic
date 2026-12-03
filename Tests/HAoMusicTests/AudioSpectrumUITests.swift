@@ -165,17 +165,19 @@ final class AudioSpectrumUITests: XCTestCase {
     /// Pins `waveformBuckets` to the shared bounds on a split that does
     /// not divide evenly: 10 samples into 3 buckets must be [0,3),
     /// [3,6), [6,10) — so the ring reader and the array bucketer agree
-    /// on the same constructed data.
+    /// on the same constructed data. Samples stay inside `-1...1`
+    /// (the function's domain — it clamps first), so the expected
+    /// min/max are the raw values, not clamped ones.
     func testWaveformBucketsFollowBucketBounds() {
-        let samples: [Float] = (0..<10).map { Float($0) }
+        let samples: [Float] = (0..<10).map { Float($0) / 10 }
         let buckets = VisualizerStyle.waveformBuckets(samples: samples, bucketCount: 3)
         XCTAssertEqual(buckets.count, 3)
         XCTAssertEqual(buckets[0].min, 0, accuracy: 0.001)
-        XCTAssertEqual(buckets[0].max, 2, accuracy: 0.001)
-        XCTAssertEqual(buckets[1].min, 3, accuracy: 0.001)
-        XCTAssertEqual(buckets[1].max, 5, accuracy: 0.001)
-        XCTAssertEqual(buckets[2].min, 6, accuracy: 0.001)
-        XCTAssertEqual(buckets[2].max, 9, accuracy: 0.001)
+        XCTAssertEqual(buckets[0].max, 0.2, accuracy: 0.001)
+        XCTAssertEqual(buckets[1].min, 0.3, accuracy: 0.001)
+        XCTAssertEqual(buckets[1].max, 0.5, accuracy: 0.001)
+        XCTAssertEqual(buckets[2].min, 0.6, accuracy: 0.001)
+        XCTAssertEqual(buckets[2].max, 0.9, accuracy: 0.001)
     }
 
     func testDecorativeBucketsAreSymmetricAndBounded() {
