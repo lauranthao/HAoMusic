@@ -132,6 +132,15 @@ enum Theme {
         static let caption: Font = .system(size: 11)
         static let badge: Font = .system(size: 10, weight: .medium)
         #endif
+
+        /// Lyric main line (standing scale): 28 semibold while sung, 22
+        /// regular otherwise. One source of truth for the three full-size
+        /// lyric lists (classic, immersive, landscape karaoke); the
+        /// minimal column uses its own smaller scale (20/17) by design.
+        static let lyricMainActiveSize: CGFloat = 28
+        static let lyricMainActiveWeight: Font.Weight = .semibold
+        static let lyricMainInactiveSize: CGFloat = 22
+        static let lyricMainInactiveWeight: Font.Weight = .regular
     }
 
     /// Shadow scale, derived from the values already in the app:

@@ -501,8 +501,10 @@ struct IOSImmersiveLyricsColumn: View {
     private func lyricLine(_ line: LyricLine, isActive: Bool, distance: Int?) -> some View {
         DistanceLyricRow(
             line: line, isActive: isActive, distance: distance, isBrowsing: isUserScrolling,
-            mainActiveSize: 28, mainInactiveSize: 22,
-            mainActiveWeight: .semibold, mainInactiveWeight: .regular,
+            mainActiveSize: Theme.Typography.lyricMainActiveSize,
+            mainInactiveSize: Theme.Typography.lyricMainInactiveSize,
+            mainActiveWeight: Theme.Typography.lyricMainActiveWeight,
+            mainInactiveWeight: Theme.Typography.lyricMainInactiveWeight,
             subActiveSize: 17, subInactiveSize: 15,
             translationActiveSize: 17, translationInactiveSize: 15,
             rowSpacing: Theme.Spacing.tight, centered: false
@@ -612,7 +614,7 @@ struct IOSMinimalLyricsColumn: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: closeLyrics)
-                } else {
+                } else if player.lyrics == nil {
                     VStack(alignment: .leading, spacing: Theme.Spacing.control) {
                         SkeletonView().frame(height: 20)
                         SkeletonView().frame(width: 220, height: 20)
@@ -620,6 +622,9 @@ struct IOSMinimalLyricsColumn: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .padding(.horizontal, Theme.Spacing.group)
+                } else {
+                    // No lyrics matched this song: show nothing.
+                    EmptyView()
                 }
             }
         }

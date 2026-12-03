@@ -1659,8 +1659,10 @@ struct NowPlayingView: View {
     private func bigLyricLine(_ line: LyricLine, isActive: Bool, distance: Int?) -> some View {
         DistanceLyricRow(
             line: line, isActive: isActive, distance: distance, isBrowsing: isUserScrolling,
-            mainActiveSize: 28, mainInactiveSize: 22,
-            mainActiveWeight: .semibold, mainInactiveWeight: .regular,
+            mainActiveSize: Theme.Typography.lyricMainActiveSize,
+            mainInactiveSize: Theme.Typography.lyricMainInactiveSize,
+            mainActiveWeight: Theme.Typography.lyricMainActiveWeight,
+            mainInactiveWeight: Theme.Typography.lyricMainInactiveWeight,
             subActiveSize: 17, subInactiveSize: 15,
             translationActiveSize: 17, translationInactiveSize: 15,
             rowSpacing: Theme.Spacing.tight, centered: false
@@ -1680,8 +1682,10 @@ struct NowPlayingView: View {
             line: line, isActive: isActive, distance: distance, isBrowsing: isUserScrolling,
             // All-pages font pass: the active line follows the settled
             // lyric main size, 28 semibold (inactive 22 regular).
-            mainActiveSize: 28, mainInactiveSize: 22,
-            mainActiveWeight: .semibold, mainInactiveWeight: .regular,
+            mainActiveSize: Theme.Typography.lyricMainActiveSize,
+            mainInactiveSize: Theme.Typography.lyricMainInactiveSize,
+            mainActiveWeight: Theme.Typography.lyricMainActiveWeight,
+            mainInactiveWeight: Theme.Typography.lyricMainInactiveWeight,
             subActiveSize: 17, subInactiveSize: 15,
             translationActiveSize: 17, translationInactiveSize: 15,
             rowSpacing: Theme.Spacing.small, centered: true
