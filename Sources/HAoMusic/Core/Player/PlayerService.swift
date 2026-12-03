@@ -680,7 +680,20 @@ final class PlayerService: ObservableObject {
             armTransitionIfReady()
             reconcileParkedPrerender()
         }
-        persistState()
+        // R4 (iOS pattern, PlayerServiceIOS.seek): a seek issued while a
+        // scrub is in progress must not persist state. The seek itself
+        // still moves (progress / engine / lock screen above), only the
+        // write is skipped — a continuous scrub would otherwise enqueue a
+        // full session encode per tick, and the 150 ms coalescing in
+        // PlaybackStateStorage only merges writes inside one window. The
+        // drag-end seek persists: both scrub UIs clear `isScrubbing`
+        // before calling seek (NowPlayingControlsView / PlayerBar), so the
+        // final position is always saved. Deliberately NOT guarded inside
+        // persistState(): pause / interruption / background checkpoint
+        // must still write even mid-scrub, or a kill would lose progress.
+        if !isScrubbing {
+            persistState()
+        }
         completion?()
     }
 
@@ -930,9 +943,9 @@ final class PlayerService: ObservableObject {
             return
         }
         if fmUpcoming.isEmpty {
-            if qishuiFeedState != nil {
+            if let feedState = qishuiFeedState {
                 // Qishui scene feed continues page by page.
-                if let page = try? await QishuiMusicAPI.shared.feedPage(qishuiFeedState!) {
+                if let page = try? await QishuiMusicAPI.shared.feedPage(feedState) {
                     qishuiFeedState = page.state
                     fmUpcoming = (try? PlatformMusicAPI.shared.tracks(page.songs)) ?? []
                 }
@@ -960,8 +973,8 @@ final class PlayerService: ObservableObject {
         pendingAutoAdvance = true
         startPlaying(track, manual: manual)
         if fmUpcoming.count < 1 {
-            if qishuiFeedState != nil {
-                if let page = try? await QishuiMusicAPI.shared.feedPage(qishuiFeedState!) {
+            if let feedState = qishuiFeedState {
+                if let page = try? await QishuiMusicAPI.shared.feedPage(feedState) {
                     qishuiFeedState = page.state
                     fmUpcoming.append(contentsOf: (try? PlatformMusicAPI.shared.tracks(page.songs)) ?? [])
                 }
