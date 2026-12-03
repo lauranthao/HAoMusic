@@ -931,7 +931,7 @@ final class PlayerService: ObservableObject {
                 // A silent try? used to leave the listener believing the
                 // song was marked "don't like" while the server never
                 // recorded it (01-F12, iOS pattern): say so, like toggleLike does.
-                Self.resolveLog.error("FM trash failed: \(String(describing: error))")
+                Self.resolveLog.error("FM trash failed: \(String(describing: error), privacy: .public)")
                 ToastCenter.shared.show(String(localized: "标记“不喜欢”失败，请稍后重试"))
             }
         }
@@ -1314,7 +1314,7 @@ final class PlayerService: ObservableObject {
             if !(error is CancellationError) {
                 lastResolveFailure = error.localizedDescription
                 officialReason = officialReason ?? PlaybackFailure.describe(error)
-                Self.resolveLog.error("Playback URL for \(track.id) failed: \(String(describing: error))")
+                Self.resolveLog.error("Playback URL for \(track.id, privacy: .public) failed: \(String(describing: error), privacy: .public)")
             }
         }
         guard !Task.isCancelled else { return SourceResolution(source: nil, officialReason: nil, failures: []) }

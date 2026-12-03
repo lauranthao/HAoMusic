@@ -523,6 +523,7 @@ HAoMusic2/
 
 - ATS：`NSAllowsArbitraryLoads = true`（Info.plist:56-60）。
 - 三处真实明文 HTTP 请求（P2 疑似）：QishuiPlayback.swift:30（`http://103.236.75.83:8899/sign`）、KugouMusicAPI.swift:2742（legacy 评论 API）、KugouPlaybackLog.swift:166（播放上报）。
+- 条件性明文路径（四处，服务端下发 URL 原样使用，非硬编码端点）：QQ `qqCDNBases`（QQMusicAPI.swift:1284，域名节点统一升 HTTPS，仅 IP 字面量 host 保留 http，因证书对不上）；`Track.remotePlaybackURL`（Track.swift:398，仅网易地址 http→https，其余平台按探测到的 scheme 原样保留）；汽水 `profileAvatar`（QishuiMusicAPI.swift:487，服务端头像字段 http/https 原样返回）；QQ `parsePTUI`（QQMusicAuth.swift:857，服务端 JSONP 里首个 http/https URL 原样返回）。
 - LX 运行时：ephemeral 会话；超时（init 12s、musicUrl 12s、单脚本 8s、源 25s）；http+https 均允许，无 host 白名单，**无响应大小上限**（P2）；播放 URL 须匹配 `/^https?:/i` 且 ≤4096 字符 + 6s ranged probe + 64kbps 下限；脚本导入 5MB 上限，沙箱先校验。
 - 网易会话 cookie（MUSIC_U、`__csrf`）明文 JSON 存在 `Application Support/cookies.json`（MusicClient.swift:88-99、177-185）；多账号保存凭证走 Keychain（service `com.haostudio.music.music-accounts`）。46 处 `print(` 已核对，无凭证值进日志。账号快照文件无 backup-exclusion / 文件保护调用（待验证）。
 

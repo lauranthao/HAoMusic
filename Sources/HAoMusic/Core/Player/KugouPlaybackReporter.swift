@@ -122,7 +122,7 @@ final class KugouPlaybackReporter {
             do {
                 try await active.transport.end(active.song.mixSongID, milliseconds, completed)
                 guard let self, self.binding() == active.binding else { return }
-                Self.log.notice("KuGou playback end accepted: milliseconds=\(milliseconds); remote ranking pending")
+                Self.log.notice("KuGou playback end accepted: milliseconds=\(milliseconds, privacy: .public); remote ranking pending")
                 self.accepted()
                 self.scheduleReconciliation(active, includesRanking: true)
             } catch {

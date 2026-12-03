@@ -72,7 +72,7 @@ actor SyncRepository {
             url = try URL(resolvingBookmarkData: bookmark, options: options, bookmarkDataIsStale: &stale)
         } catch {
             let failure = error as NSError
-            log.error("Could not restore directory authorization: \(failure.domain, privacy: .public) (\(failure.code)): \(failure.localizedDescription, privacy: .public)")
+            log.error("Could not restore directory authorization: \(failure.domain, privacy: .public) (\(failure.code, privacy: .public)): \(failure.localizedDescription, privacy: .public)")
             throw SyncError.unavailable
         }
         // A deleted authorized folder requires a new grant. Do not recreate it
@@ -99,7 +99,7 @@ actor SyncRepository {
             #endif
         } catch {
             let failure = error as NSError
-            log.error("Could not save directory authorization: \(failure.domain, privacy: .public) (\(failure.code)): \(failure.localizedDescription, privacy: .public)")
+            log.error("Could not save directory authorization: \(failure.domain, privacy: .public) (\(failure.code, privacy: .public)): \(failure.localizedDescription, privacy: .public)")
             throw SyncError.unavailable
         }
         directory = root
@@ -320,7 +320,7 @@ actor SyncRepository {
             }
         } catch {
             let failure = error as NSError
-            log.error("Sync directory is unavailable: \(failure.domain, privacy: .public) (\(failure.code)): \(failure.localizedDescription, privacy: .public)")
+            log.error("Sync directory is unavailable: \(failure.domain, privacy: .public) (\(failure.code, privacy: .public)): \(failure.localizedDescription, privacy: .public)")
             throw SyncError.unavailable
         }
     }

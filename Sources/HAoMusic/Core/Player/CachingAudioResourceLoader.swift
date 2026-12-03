@@ -212,14 +212,14 @@ final class CachingAudioResourceLoader: NSObject {
             if let cacheLeaseID {
                 Task {
                     do { try await cache.release(cacheLeaseID) } catch {
-                        Self.log.error("Audio cache could not release its resource-loader lease: \(error)")
+                        Self.log.error("Audio cache could not release its resource-loader lease: \(error, privacy: .public)")
                     }
                 }
             }
             if shouldDiscard, let writeSession {
                 Task {
                     do { try await cache.discard(writeSession) } catch {
-                        Self.log.error("Audio cache could not discard its temporary file: \(error)")
+                        Self.log.error("Audio cache could not discard its temporary file: \(error, privacy: .public)")
                     }
                 }
             }
@@ -255,7 +255,7 @@ final class CachingAudioResourceLoader: NSObject {
             do {
                 try await cache.discard(writeSession)
             } catch {
-                Self.log.error("Audio cache could not discard a cancelled write: \(error)")
+                Self.log.error("Audio cache could not discard a cancelled write: \(error, privacy: .public)")
             }
         }
     }
@@ -379,7 +379,7 @@ final class CachingAudioResourceLoader: NSObject {
                 do {
                     try reader.close()
                 } catch {
-                    Self.log.error("Audio cache could not close its reader: \(error)")
+                    Self.log.error("Audio cache could not close its reader: \(error, privacy: .public)")
                 }
             }
             while pending.deliveredOffset < range.upperBound,
@@ -520,7 +520,7 @@ final class CachingAudioResourceLoader: NSObject {
                 contentLength: parsedRange.totalLength,
                 maximumSizeMB: maximumCacheSizeMB
             )
-            Self.log.error("\(limitError.localizedDescription)")
+            Self.log.error("\(limitError.localizedDescription, privacy: .public)")
             beginRangeStreaming(
                 contentLength: parsedRange.totalLength,
                 contentType: responseContentType,
@@ -569,13 +569,13 @@ final class CachingAudioResourceLoader: NSObject {
                         do {
                             try fileHandle.close()
                         } catch {
-                            Self.log.error("Audio cache could not close an unused temporary file: \(error)")
+                            Self.log.error("Audio cache could not close an unused temporary file: \(error, privacy: .public)")
                         }
                         Task {
                             do {
                                 try await cache.discard(writeSession)
                             } catch {
-                                Self.log.error("Audio cache could not discard an unused write session: \(error)")
+                                Self.log.error("Audio cache could not discard an unused write session: \(error, privacy: .public)")
                             }
                         }
                         completionHandler(.cancel)
@@ -600,7 +600,7 @@ final class CachingAudioResourceLoader: NSObject {
                         completionHandler(.cancel)
                         return
                     }
-                    Self.log.error("Audio cache write disabled for this track: \(failureDescription)")
+                    Self.log.error("Audio cache write disabled for this track: \(failureDescription, privacy: .public)")
                     self.beginRangeStreaming(
                         contentLength: parsedRange.totalLength,
                         contentType: responseContentType,
@@ -693,7 +693,7 @@ final class CachingAudioResourceLoader: NSObject {
             return
         }
         redirectsToRemoteAsset = true
-        Self.log.error("Audio cache bypassed for this track: \(error.localizedDescription)")
+        Self.log.error("Audio cache bypassed for this track: \(error.localizedDescription, privacy: .public)")
         let loadingRequests = pendingRequests.values.map(\.loadingRequest)
         pendingRequests.removeAll()
         cancelNetworkTasks()
@@ -710,7 +710,7 @@ final class CachingAudioResourceLoader: NSObject {
                 do {
                     try await cache.discard(writeSession)
                 } catch {
-                    Self.log.error("Audio cache could not discard a bypassed write: \(error)")
+                    Self.log.error("Audio cache could not discard a bypassed write: \(error, privacy: .public)")
                 }
             }
         }
@@ -932,7 +932,7 @@ final class CachingAudioResourceLoader: NSObject {
                                 do {
                                     try await cache.release(leaseID)
                                 } catch {
-                                    Self.log.error("Audio cache could not release a cancelled cache lease: \(error)")
+                                    Self.log.error("Audio cache could not release a cancelled cache lease: \(error, privacy: .public)")
                                 }
                             }
                             return
@@ -946,7 +946,7 @@ final class CachingAudioResourceLoader: NSObject {
                                 do {
                                     try await cache.discard(writeSession)
                                 } catch {
-                                    Self.log.error("Audio cache could not discard a non-persistent write: \(error)")
+                                    Self.log.error("Audio cache could not discard a non-persistent write: \(error, privacy: .public)")
                                 }
                             }
                             return
@@ -962,7 +962,7 @@ final class CachingAudioResourceLoader: NSObject {
                             do {
                                 try await cache.discard(writeSession)
                             } catch {
-                                Self.log.error("Audio cache could not discard a failed completed track: \(error)")
+                                Self.log.error("Audio cache could not discard a failed completed track: \(error, privacy: .public)")
                             }
                         }
                         return
@@ -980,7 +980,7 @@ final class CachingAudioResourceLoader: NSObject {
         do {
             try fileHandle.close()
         } catch {
-            Self.log.error("Audio cache could not close its temporary file: \(error)")
+            Self.log.error("Audio cache could not close its temporary file: \(error, privacy: .public)")
         }
     }
 
@@ -988,7 +988,7 @@ final class CachingAudioResourceLoader: NSObject {
         guard !cachingDisabled else { return }
         cachingDisabled = true
         if let failureDescription {
-            Self.log.error("Audio cache write disabled for this track: \(failureDescription)")
+            Self.log.error("Audio cache write disabled for this track: \(failureDescription, privacy: .public)")
         }
         closeFileHandle()
         let pendingRequestIDs = Array(pendingRequests.keys)
@@ -1003,7 +1003,7 @@ final class CachingAudioResourceLoader: NSObject {
             do {
                 try await cache.discard(writeSession)
             } catch {
-                Self.log.error("Audio cache could not discard a failed write: \(error)")
+                Self.log.error("Audio cache could not discard a failed write: \(error, privacy: .public)")
             }
         }
     }
@@ -1016,7 +1016,7 @@ final class CachingAudioResourceLoader: NSObject {
             do {
                 try await cache.release(cacheLeaseID)
             } catch {
-                Self.log.error("Audio cache could not release its resource-loader lease: \(error)")
+                Self.log.error("Audio cache could not release its resource-loader lease: \(error, privacy: .public)")
             }
         }
     }

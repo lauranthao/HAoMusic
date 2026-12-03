@@ -425,7 +425,7 @@ actor AudioCache {
             do {
                 try fileManager.removeItem(at: finalFileURL)
             } catch {
-                Self.log.error("Audio cache could not remove incomplete entry: \(error)")
+                Self.log.error("Audio cache could not remove incomplete entry: \(error, privacy: .public)")
             }
             throw error
         }
@@ -442,7 +442,7 @@ actor AudioCache {
         do {
             try enforce(maximumBytes: Int64(maximumSizeMB) * 1_000_000)
         } catch {
-            Self.log.error("Audio cache committed a track but could not enforce its size limit: \(error)")
+            Self.log.error("Audio cache committed a track but could not enforce its size limit: \(error, privacy: .public)")
         }
         return .retained(entry: entry, leaseID: leaseID)
     }
@@ -528,12 +528,12 @@ actor AudioCache {
             )
         } catch {
             try fileManager.removeItem(at: metadataURL)
-            Self.log.info("Audio cache removed invalid metadata for track \(trackID): \(error)")
+            Self.log.info("Audio cache removed invalid metadata for track \(trackID, privacy: .public): \(error, privacy: .public)")
             return nil
         }
         guard metadata.trackID == trackID else {
             try fileManager.removeItem(at: metadataURL)
-            Self.log.info("Audio cache removed metadata stored under the wrong track id: \(trackID)")
+            Self.log.info("Audio cache removed metadata stored under the wrong track id: \(trackID, privacy: .public)")
             return nil
         }
         // A scoped lookup must never match a file stamped for another
@@ -549,7 +549,7 @@ actor AudioCache {
             fileURL = try completedFileURL(for: metadata)
         } catch {
             try fileManager.removeItem(at: metadataURL)
-            Self.log.info("Audio cache removed invalid metadata for track \(trackID): \(error)")
+            Self.log.info("Audio cache removed invalid metadata for track \(trackID, privacy: .public): \(error, privacy: .public)")
             return nil
         }
         guard fileManager.fileExists(atPath: fileURL.path) else {
@@ -559,7 +559,7 @@ actor AudioCache {
         let entry = AudioCacheEntry(fileURL: fileURL, metadata: metadata)
         guard try fileSize(of: fileURL) == metadata.byteCount else {
             try removeEntry(entry)
-            Self.log.info("Audio cache removed an incomplete file for track \(trackID).")
+            Self.log.info("Audio cache removed an incomplete file for track \(trackID, privacy: .public).")
             return nil
         }
         // The source is stored by its display name, which follows the app
@@ -567,7 +567,7 @@ actor AudioCache {
         if metadata.source.requiresUnblockEnabled,
            metadata.byteCount == Self.legacyPlaceholderByteCount {
             try removeEntry(entry)
-            Self.log.info("Audio cache removed a placeholder clip for track \(trackID).")
+            Self.log.info("Audio cache removed a placeholder clip for track \(trackID, privacy: .public).")
             return nil
         }
         return entry
@@ -608,17 +608,17 @@ actor AudioCache {
                 guard try fileSize(of: fileURL) == metadata.byteCount else {
                     if leases.values.contains(fileURL) {
                         mismatchedLeasedFiles.insert(fileURL.resolvingSymlinksInPath().path)
-                        Self.log.info("Audio cache found a leased file with an unexpected size for track \(metadata.trackID); it will be removed when its lease ends.")
+                        Self.log.info("Audio cache found a leased file with an unexpected size for track \(metadata.trackID, privacy: .public); it will be removed when its lease ends.")
                     } else {
                         try removeEntry(entry)
-                        Self.log.info("Audio cache removed an incomplete file for track \(metadata.trackID).")
+                        Self.log.info("Audio cache removed an incomplete file for track \(metadata.trackID, privacy: .public).")
                     }
                     continue
                 }
                 entries.append(entry)
             } catch {
                 try removeFileIfPresent(at: metadataFile)
-                Self.log.info("Audio cache removed invalid metadata \(metadataFile.lastPathComponent): \(error)")
+                Self.log.info("Audio cache removed invalid metadata \(metadataFile.lastPathComponent, privacy: .public): \(error, privacy: .public)")
             }
         }
 
@@ -631,7 +631,7 @@ actor AudioCache {
             guard values.isDirectory != true,
                   !protectedFilePaths.contains(fileURL.resolvingSymlinksInPath().path) else { continue }
             try fileManager.removeItem(at: fileURL)
-            Self.log.info("Audio cache removed orphaned file \(fileURL.lastPathComponent).")
+            Self.log.info("Audio cache removed orphaned file \(fileURL.lastPathComponent, privacy: .public).")
         }
         return entries
     }

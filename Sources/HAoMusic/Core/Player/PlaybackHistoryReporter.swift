@@ -93,7 +93,7 @@ final class PlaybackHistoryReporter {
             #endif
             do {
                 try await send(client)
-                Self.log.notice("Playback log accepted: event=\(event.rawValue, privacy: .public), song=\(session.trackID), seconds=\(seconds); history not yet confirmed")
+                Self.log.notice("Playback log accepted: event=\(event.rawValue, privacy: .public), song=\(session.trackID, privacy: .public), seconds=\(seconds, privacy: .public); history not yet confirmed")
                 if client === MusicClient.shared, client.authenticationFingerprint == session.account {
                     accepted()
                     scheduleReconciliation(session: session)
@@ -101,7 +101,7 @@ final class PlaybackHistoryReporter {
             } catch is CancellationError {
                 return
             } catch {
-                Self.log.error("Playback report failed for song \(session.trackID): \(error.localizedDescription, privacy: .public)")
+                Self.log.error("Playback report failed for song \(session.trackID, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -129,17 +129,17 @@ final class PlaybackHistoryReporter {
                     // service omits playTime); an undated record cannot
                     // confirm this play.
                     if records.contains(where: { $0.song.id == session.trackID && ($0.playedAt ?? .distantPast) >= earliest }) {
-                        Self.log.notice("Remote playback history confirmed for song \(session.trackID)")
+                        Self.log.notice("Remote playback history confirmed for song \(session.trackID, privacy: .public)")
                         historyConfirmed = true
                     }
                 } catch is CancellationError { return }
                 catch {
                     let failure = error as NSError
-                    Self.log.notice("Playback history verification unavailable for song \(session.trackID): \(failure.domain, privacy: .public) code=\(failure.code)")
+                    Self.log.notice("Playback history verification unavailable for song \(session.trackID, privacy: .public): \(failure.domain, privacy: .public) code=\(failure.code, privacy: .public)")
                 }
             }
             if !historyConfirmed {
-                Self.log.notice("Playback log accepted but remote history remains unconfirmed for song \(session.trackID)")
+                Self.log.notice("Playback log accepted but remote history remains unconfirmed for song \(session.trackID, privacy: .public)")
             }
         }
     }

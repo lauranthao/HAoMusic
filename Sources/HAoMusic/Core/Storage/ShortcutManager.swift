@@ -209,14 +209,14 @@ final class ShortcutManager: ObservableObject {
             }
         } catch {
             // Retain unreadable stored data; defaults keep the app usable until the user replaces it.
-            logger.error("Cannot load shortcuts: \(error.localizedDescription)")
+            logger.error("Cannot load shortcuts: \(error.localizedDescription, privacy: .public)")
             ToastCenter.shared.show(String(localized: "无法读取快捷键，暂用默认设置"))
         }
         for (action, shortcut) in globalShortcuts where !shortcut.key.isEmpty {
             switch hotKeys.registerForAction(action, shortcut: shortcut) {
             case .registered: break
             case .invalidShortcut, .registrationFailed:
-                logger.error("Cannot restore global shortcut for \(action.rawValue)")
+                logger.error("Cannot restore global shortcut for \(action.rawValue, privacy: .public)")
                 ToastCenter.shared.show(String(localized: "全局快捷键未能启用"))
             }
         }

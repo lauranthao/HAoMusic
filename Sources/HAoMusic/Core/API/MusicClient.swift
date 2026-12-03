@@ -364,7 +364,7 @@ final class MusicClient: @unchecked Sendable {
             guard isCurrent(authentication) else { throw CancellationError() }
         }
         guard (200..<300).contains(http.statusCode) else {
-            Self.log.error("HTTP \(http.statusCode) for \(request.url?.path ?? "?")")
+            Self.log.error("HTTP \(http.statusCode, privacy: .public) for \(request.url?.path ?? "?", privacy: .public)")
             throw MusicAPIError.http(http.statusCode)
         }
         return data
@@ -381,7 +381,7 @@ final class MusicClient: @unchecked Sendable {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            Self.log.error("Decoding \(String(describing: T.self)) failed: \(error)")
+            Self.log.error("Decoding \(String(describing: T.self), privacy: .public) failed: \(error, privacy: .public)")
             throw MusicAPIError.decoding(String(describing: error))
         }
     }

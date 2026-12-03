@@ -137,7 +137,7 @@ public final class GlobalHotKeyManager {
     private init() {
         let status = installEventHandler()
         if status != noErr {
-            logger.error("Failed to install hot key event handler: \(describeOSStatus(status))")
+            logger.error("Failed to install hot key event handler: \(describeOSStatus(status), privacy: .public)")
         }
     }
     
@@ -147,7 +147,7 @@ public final class GlobalHotKeyManager {
         if let handler = eventHandler {
             let status = RemoveEventHandler(handler)
             if status != noErr {
-                logger.warning("RemoveEventHandler failed: \(describeOSStatus(status))")
+                logger.warning("RemoveEventHandler failed: \(describeOSStatus(status), privacy: .public)")
             }
             eventHandler = nil
         }
@@ -167,10 +167,12 @@ public final class GlobalHotKeyManager {
         if status == noErr, let ref = hotKeyRef {
             hotKeyHandlers[id] = handler
             hotKeyRefs[id] = ref
-            logger.debug("Registered hotkey id=\(id) keyCode=\(keyCode) modifiers=\(modifiers)")
+            let hotKeyDetail = "id=\(id) keyCode=\(keyCode) modifiers=\(modifiers)"
+            logger.debug("Registered hotkey \(hotKeyDetail, privacy: .public)")
             return id
         } else {
-            logger.error("RegisterEventHotKey failed id=\(id) keyCode=\(keyCode) modifiers=\(modifiers) status=\(describeOSStatus(status))")
+            let hotKeyDetail = "id=\(id) keyCode=\(keyCode) modifiers=\(modifiers) status=\(describeOSStatus(status))"
+            logger.error("RegisterEventHotKey failed \(hotKeyDetail, privacy: .public)")
             return nil
         }
     }
@@ -199,13 +201,13 @@ public final class GlobalHotKeyManager {
             if status == noErr {
                 Task { @MainActor in manager.handleHotKey(id: hotKeyID.id) }
             } else {
-                manager.logger.error("GetEventParameter failed: \(describeOSStatus(status))")
+                manager.logger.error("GetEventParameter failed: \(describeOSStatus(status), privacy: .public)")
             }
             return noErr
         }
         let status = InstallEventHandler(GetApplicationEventTarget(), callback, 1, [eventType], Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
         if status != noErr {
-            logger.error("InstallEventHandler failed: \(describeOSStatus(status))")
+            logger.error("InstallEventHandler failed: \(describeOSStatus(status), privacy: .public)")
             eventHandler = nil
         }
         return status
@@ -237,7 +239,8 @@ public final class GlobalHotKeyManager {
         }
         if let oldId = actionHotKeyId[action] { _unregisterByID(oldId) }
         actionHotKeyId[action] = newId
-        logger.info("Registered \(action.rawValue): keyCode=\(keyCode) mods=\(carbonMods)")
+        let registrationDetail = "\(action.rawValue): keyCode=\(keyCode) mods=\(carbonMods)"
+        logger.info("Registered \(registrationDetail, privacy: .public)")
         return .registered
     }
     
@@ -255,7 +258,8 @@ public final class GlobalHotKeyManager {
             guard !shortcut.key.isEmpty else { continue }
             _ = registerForAction(action, shortcut: shortcut)
         }
-        logger.info("refreshAll complete, registered \(self.actionHotKeyId.count) hotkeys")
+        let registeredCount = actionHotKeyId.count
+        logger.info("refreshAll complete, registered \(registeredCount, privacy: .public) hotkeys")
     }
     
     private func executeAction(_ action: ShortcutAction) {

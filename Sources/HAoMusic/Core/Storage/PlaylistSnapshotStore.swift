@@ -102,7 +102,7 @@ actor PlaylistSnapshotStore {
     func save(_ snapshot: PlaylistSnapshot, scope: String, token: UUID) throws -> Bool {
         let url = file(id: snapshot.detail.id, scope: scope)
         guard refreshes[url]?.token == token else {
-            Self.log.info("Playlist snapshot for \(snapshot.detail.id) superseded by a newer refresh; discarding.")
+            Self.log.info("Playlist snapshot for \(snapshot.detail.id, privacy: .public) superseded by a newer refresh; discarding.")
             return false
         }
         var snapshot = snapshot

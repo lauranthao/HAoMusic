@@ -325,7 +325,7 @@ final class PlayerService: ObservableObject {
             try setSessionCategory(mixing: sessionMixesWithOthers)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
-            Self.resolveLog.error("Failed to activate audio session: \(String(describing: error))")
+            Self.resolveLog.error("Failed to activate audio session: \(String(describing: error), privacy: .public)")
         }
 
         // The mix switch takes effect immediately, without restarting playback.
@@ -876,7 +876,7 @@ final class PlayerService: ObservableObject {
                 // A silent try? used to leave the listener believing the
                 // song was marked "don't like" while the server never
                 // recorded it (01-F12): say so, like toggleLike does.
-                Self.resolveLog.error("FM trash failed: \(String(describing: error))")
+                Self.resolveLog.error("FM trash failed: \(String(describing: error), privacy: .public)")
                 ToastCenter.shared.show(String(localized: "标记“不喜欢”失败，请稍后重试"))
             }
         }
@@ -1245,7 +1245,7 @@ final class PlayerService: ObservableObject {
                     return
                 }
             } catch {
-                Self.resolveLog.error("Audio cache lookup failed: \(String(describing: error))")
+                Self.resolveLog.error("Audio cache lookup failed: \(String(describing: error), privacy: .public)")
             }
         }
 
@@ -1341,7 +1341,7 @@ final class PlayerService: ObservableObject {
             guard generation == resolveGeneration else { return }
             if !(error is CancellationError) {
                 if officialReason == nil { officialReason = PlaybackFailure.describe(error) }
-                Self.resolveLog.error("Playback URL for \(track.id) failed: \(String(describing: error))")
+                Self.resolveLog.error("Playback URL for \(track.id, privacy: .public) failed: \(String(describing: error), privacy: .public)")
             }
             // A download covers a request that died on the network. Anything
             // else goes on below: a cached copy, then third-party sources.
@@ -1602,7 +1602,7 @@ final class PlayerService: ObservableObject {
                 resourceLoader = loader
                 asset = cachedAsset
             } catch {
-                Self.resolveLog.error("Audio source will play without caching: \(String(describing: error))")
+                Self.resolveLog.error("Audio source will play without caching: \(String(describing: error), privacy: .public)")
             }
         }
 
@@ -1651,7 +1651,7 @@ final class PlayerService: ObservableObject {
             )
             return true
         } catch {
-            Self.resolveLog.error("Audio cache fallback lookup failed: \(String(describing: error))")
+            Self.resolveLog.error("Audio cache fallback lookup failed: \(String(describing: error), privacy: .public)")
             return false
         }
     }
@@ -1960,7 +1960,7 @@ final class PlayerService: ObservableObject {
             do {
                 try await AudioCache.shared.release(leaseID)
             } catch {
-                Self.resolveLog.error("Audio cache could not release its playback lease: \(String(describing: error))")
+                Self.resolveLog.error("Audio cache could not release its playback lease: \(String(describing: error), privacy: .public)")
             }
         }
     }
