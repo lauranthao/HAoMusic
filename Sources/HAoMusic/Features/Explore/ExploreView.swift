@@ -559,7 +559,7 @@ extension MusicProvider {
     var exploreCategories: [String] {
         switch self {
         case .netease: return ExploreViewModel.categories
-        case .qishui: return ["全部", "推荐歌单"]
+        case .qishui: return ["全部", "推荐歌单", "排行榜"]
         case .bodian: return ["全部", "推荐歌单"] + BodianMusicAPI.playlistCategories.map(\.name) + ["排行榜"]
         case .kugou: return KugouMusicAPI.PlaylistSort.allCases.map(\.title) + ["排行榜"]
         default: return ["全部", "推荐歌单", "排行榜"]

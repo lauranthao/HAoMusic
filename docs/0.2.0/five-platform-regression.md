@@ -20,7 +20,8 @@
 | 点喜欢 / 收藏变更 | ✓ | ✓ | ✓ | ✓ | ✓ | `.favoriteChanges` 全非空 |
 | 新建歌单 / 加歌单 | ✓ | ✓ | ✓ | ✓ | ✓ | `.playlistCreation`、`.playlistTrackAddition` 全非空 |
 | 个人 FM | ✓ | ✓ | ✓ | ✗ | ✓ | `.personalFM`：汽水 nil |
-| 排行榜 | ✓ | ✓ | ✓ | ✗ | ✗ | `.playRanking`：汽水/波点 nil |
+| 排行榜 | ✓ | ✓ | ✓ | ✓ | ✓ | `.toplists` 五平台全非空（汽水 `luna/pc/discover`，波点 `service/home/bangNew`）；分发器 `PlatformMusicAPI.topLists()` + `charts()`/`chartEntries`/`chartSongs` 自 0.1.7（1000525）即存在 |
+| 听歌排行（个人） | ✓ | ✓ | ✓ | ✗ | ✗ | `.playRanking`：汽水/波点 nil ——个人听歌排行，不是排行榜；2026-12-03 订正：本行原先错写在“排行榜”一行里，见下方订正说明 |
 | 收藏专辑 | ✓ | ✓ | ✗ | ✓ | ✓ | `.collectionAlbums`：酷狗 nil |
 
 ✓ = 代码层面支持；✗ = 目录里就是 nil，代码层面不支持；△ = 目录有端点名但无可调方法。
@@ -110,7 +111,9 @@
 1. **QQ 最近播放无服务器端点**（`.recentPlays` = nil）：QQ 下最近播放仍为空，不是 bug，是上游没有接口。
 2. **非网易评论无点赞数**；评论写操作（点赞/发表/删除）只有网易有接口。
 3. **酷狗歌无翻译**（后续 Core 腿）；酷狗下载仅限完整可验证的本地音频库，不下云盘。
-4. **汽水无个人 FM、无排行榜、无下载**；**波点无排行榜、无下载**；QQ 无下载。
+4. **汽水无个人 FM、无下载**；**波点无下载**；QQ 无下载。（2026-12-03 订正：原句里的“无排行榜”删掉——排行榜 `.toplists` 汽水/波点一直有，见 §1 订正说明；汽水/波点没有的是个人听歌排行 `.playRanking`。）
 5. **酷狗/汽水/波点搜索建议与热词无可调方法**（目录只有端点名；后续 Core 腿）。
 6. **切平台崩溃**：0.1.7 遗留，代码层面无根因——真机定性是唯一途径（哪个平台、哪一步）。
 7. **QQ 喜欢/加歌单**：0.1.8 的守卫只覆盖 cookie 登录这一种缺失形状；其余形状由设备端提示文本定性，等他手机确认。
+
+> **订正（2026-12-03，0.3.0 Phase 7 D 腿逐格核对）**：§1“排行榜”一行原先引用的是 `.playRanking`（个人听歌排行），不是排行榜本身。排行榜是 `.toplists`，五平台全有：汽水 `QishuiMusicAPI.charts()`（`luna/pc/discover`）+ `chartEntries()`（`luna/pc/charts/{id}`），波点 `BodianCatalog.charts()`（`service/home/bangNew`）+ `chartSongs()`/`chartTopSongs()`（`service/bang/{id}/musics`），分发器 `PlatformMusicAPI.topLists()` / `playlistDetail()` / `toplistPreviewTracks()` 全在；方法与分发器自 0.1.7（提交 1000525）即存在，目录写错时就已存在，不是后来补的。汽水/波点真正没有的是个人听歌排行 `.playRanking`（现为独立一行）。榜单是否真实出现在首页、榜单内容是否真实，仍只能 chen 手机确认。
