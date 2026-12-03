@@ -670,7 +670,21 @@ final class PlayerService: ObservableObject {
             Task { @MainActor in completion() }
         }
         NowPlayingManager.shared.updateElapsed(seconds, rate: isPlaying ? 1 : 0)
-        persistState()
+        // R4: a seek issued while a scrub is in progress must not persist
+        // state. A continuous scrub (or rapid successive seeks) would
+        // otherwise enqueue a full session encode per tick — the 150 ms
+        // coalescing in PlaybackStateStorage only merges writes inside one
+        // window, so a 2 s scrub at 10 seeks/s still costs ~10 disk
+        // writes. The seek itself still moves (progress / engine / lock
+        // screen above), only the write is skipped. The drag-end seek
+        // persists: both scrub UIs clear `isScrubbing` before calling
+        // seek (NowPlayingControlsView / PlayerBar), so the final
+        // position is always saved. Deliberately NOT guarded inside
+        // persistState(): pause / interruption / background checkpoint
+        // must still write even mid-scrub, or a kill would lose progress.
+        if !isScrubbing {
+            persistState()
+        }
     }
 
     func toggleShuffle() {
@@ -2631,7 +2645,15 @@ final class PlayerService: ObservableObject {
         NowPlayingManager.shared.clear()
     }
 
+    /// R4 test seam: counts `persistState()` invocations so tests can
+    /// assert a scrub seek persists nothing and an explicit seek persists
+    /// once. Production never reads it. The 0.2 s observer can only add
+    /// to it after a 20 s checkpoint gap, never between two synchronous
+    /// reads on the main actor.
+    private(set) var persistStateCallCount = 0
+
     private func persistState() {
+        persistStateCallCount += 1
         lastPlaybackCheckpoint = .now
         let state = PlaybackState(session: playbackSession, recentContexts: recentContexts)
         PlaybackStateStorage.save(state, to: Self.stateFileURL)

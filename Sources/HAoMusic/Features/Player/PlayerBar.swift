@@ -456,9 +456,13 @@ struct ScrubberLane: View {
                         dragProgress = min(max(value.location.x / width, 0), 1) * player.duration
                     }
                     .onEnded { _ in
-                        player.seek(to: dragProgress)
                         isDragging = false
+                        // R4: clear the scrub flag BEFORE seeking —
+                        // seek(to:) skips persistState while scrubbing,
+                        // so the drag-end seek must run after the flag
+                        // clears or the final position is never saved.
                         player.isScrubbing = false
+                        player.seek(to: dragProgress)
                     }
             )
         }
