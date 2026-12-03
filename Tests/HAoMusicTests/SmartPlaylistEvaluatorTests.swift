@@ -220,6 +220,6 @@ final class SmartPlaylistEvaluatorTests: XCTestCase {
         ])
         XCTAssertTrue(SmartPlaylistEvaluator.matches(candidate(playCount: 3), playlist: list))
         XCTAssertFalse(SmartPlaylistEvaluator.matches(candidate(playCount: 2), playlist: list))
-        XCTAssertFalse(SmartPlaylistEvaluator.matches(candidate(playCount: 9, artist: "Other"), playlist: list))
+        XCTAssertFalse(SmartPlaylistEvaluator.matches(candidate(artist: "Other", playCount: 9), playlist: list))
     }
 }
