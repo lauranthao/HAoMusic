@@ -67,7 +67,8 @@ final class SmartPlaylistStore: ObservableObject {
             try JSONEncoder().encode(playlists).write(to: fileURL, options: .atomic)
             try DownloadFileProtection.protect(fileURL)
         } catch {
-            Self.log.error("SmartPlaylistStore: failed to save \(fileURL): \(error)")
+            let errorDescription = error.localizedDescription
+            Self.log.error("SmartPlaylistStore: failed to save \(fileURL): \(errorDescription)")
         }
     }
 
