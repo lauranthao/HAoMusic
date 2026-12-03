@@ -466,13 +466,20 @@ struct IOSLibraryView: View {
     }
 
     private func loadRecents() async {
-        isLoadingRecents = true
+        // Only show the spinner on the first load (no data yet). On every
+        // later return to this page, keep the existing shelf on screen
+        // while the list refreshes in the background — tearing it down to
+        // a ProgressView and rebuilding it collapsed the section, shifted
+        // the whole page, and made every cover visibly reload. A failed
+        // fetch keeps the old data instead of clearing it to an empty row.
+        let firstLoad = recentPlays.isEmpty
+        if firstLoad { isLoadingRecents = true }
         defer { isLoadingRecents = false }
         guard account.hasAuthCookie else { recentPlays = []; return }
         // QQ has no recent-plays endpoint, same as RecentsView: leave the
         // shelf hidden instead of showing an empty one.
         guard MusicProviderContext.shared.current != .qq else { recentPlays = []; return }
-        let plays = (try? await MusicAPI.recentSongs()) ?? []
+        guard let plays = try? await MusicAPI.recentSongs() else { return }
         guard !Task.isCancelled else { return }
         recentPlays = Array(plays.prefix(10))
         // The smart-playlist store merges the full list into its
