@@ -1732,7 +1732,8 @@ final class KugouMusicAPI {
         if let albumId, !albumId.isEmpty { params["album_id"] = albumId }
         if let albumAudioId, !albumAudioId.isEmpty { params["album_audio_id"] = albumAudioId }
         components.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        var request = URLRequest(url: components.url!)
+        guard let url = components.url else { return (nil, 0, -1, nil) }
+        var request = URLRequest(url: url)
         request.setValue(Self.browserUA, forHTTPHeaderField: "User-Agent")
         request.setValue("https://www.kugou.com/", forHTTPHeaderField: "Referer")
         request.setValue(auth.cookieHeader, forHTTPHeaderField: "Cookie")
@@ -1767,7 +1768,8 @@ final class KugouMusicAPI {
         if let albumAudioId, !albumAudioId.isEmpty { params["album_audio_id"] = albumAudioId }
         if let albumId, !albumId.isEmpty { params["album_id"] = albumId }
         comps.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        var request = URLRequest(url: comps.url!)
+        guard let url = comps.url else { return (nil, 0, -1, nil) }
+        var request = URLRequest(url: url)
         request.setValue(androidUA, forHTTPHeaderField: "User-Agent")
         request.setValue(auth.cookieHeader, forHTTPHeaderField: "Cookie")
         let (data, response) = try await session.data(for: request)
@@ -1845,7 +1847,8 @@ final class KugouMusicAPI {
                 URLQueryItem(name: "duration", value: "\(Int(duration * 1000))"),
                 URLQueryItem(name: "lrctxt", value: "1"),
             ]
-            guard let json = try? await getJSON(search.url!, ua: androidUA) else { continue }
+            guard let searchURL = search.url,
+                  let json = try? await getJSON(searchURL, ua: androidUA) else { continue }
             let candidates = (json["candidates"] as? [[String: Any]]) ??
                 ((json["data"] as? [String: Any])?["candidates"] as? [[String: Any]]) ?? []
             for candidate in candidates.prefix(5) {
@@ -1859,7 +1862,8 @@ final class KugouMusicAPI {
                     URLQueryItem(name: "fmt", value: "lrc"),
                     URLQueryItem(name: "charset", value: "utf8"),
                 ]
-                guard let result = try? await getJSON(download.url!, ua: androidUA),
+                guard let downloadURL = download.url,
+                      let result = try? await getJSON(downloadURL, ua: androidUA),
                       let content = result["content"] as? String,
                       let data = Data(base64Encoded: content, options: .ignoreUnknownCharacters),
                       let text = String(data: data, encoding: .utf8),
