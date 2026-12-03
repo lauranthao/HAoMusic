@@ -614,11 +614,53 @@ struct IOSLibraryView: View {
     }
 }
 
+/// Scroll anchor for a library section list: the top of the content,
+/// or the id of the playlist row at the top of the visible area.
+private enum LibraryScrollID: Hashable {
+    case top
+    case playlist(Int)
+}
+
+/// iOS 17+ scroll anchoring, gated for the iOS 16 deployment target:
+/// `scrollTargetLayout` marks the rows as scroll targets and
+/// `scrollPosition(id:)` pins the topmost target instead of restoring
+/// a stale absolute offset. Below iOS 17 both are no-ops and the page
+/// keeps the system's offset restoration.
+private extension View {
+    @ViewBuilder
+    func libraryScrollTargetLayout() -> some View {
+        if #available(iOS 17.0, *) {
+            self.scrollTargetLayout()
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func libraryScrollPosition(id: Binding<LibraryScrollID?>) -> some View {
+        if #available(iOS 17.0, *) {
+            self.scrollPosition(id: id)
+        } else {
+            self
+        }
+    }
+}
+
 /// One library section as a full list page (created / subscribed playlists).
 struct LibrarySectionView: View {
     let section: LibrarySection
 
     @EnvironmentObject private var account: AccountStore
+
+    /// Anchored scroll position. Pop-back jump (chen's video,
+    /// 2026-12-03): after popping from a playlist detail, the list
+    /// first landed ~118pt too far down and ~0.3s later snapped back to
+    /// the exact pre-push offset — the system restores a stale absolute
+    /// contentOffset while the TabView / NavigationStack chrome is still
+    /// settling. Anchoring to content (top spacer / row id) makes the
+    /// offset follow the rows, so a transient safe-area change cannot
+    /// move them.
+    @State private var scrollID: LibraryScrollID?
 
     private var playlists: [PlaylistSummary] {
         switch section {
@@ -637,6 +679,13 @@ struct LibrarySectionView: View {
             // (56pt artwork, 12pt vertical padding, dividers between
             // rows), on the same 24pt line as every other page.
             VStack(alignment: .leading, spacing: 0) {
+                // Top breathing is a spacer, not padding, so it can
+                // carry the `.top` scroll anchor: its top edge is the
+                // content's top edge, so anchoring it restores exactly
+                // offset 0 (a padded header would restore 16pt off).
+                Color.clear
+                    .frame(height: Theme.Layout.pageTopPadding)
+                    .id(LibraryScrollID.top)
                 // Big title + avatar on the 24pt content edge (see
                 // PageTitleHeader). Bottom 16pt + the first row's 12pt
                 // vertical padding = the 28pt section gap; the empty state
@@ -676,6 +725,7 @@ struct LibrarySectionView: View {
                             .contentShape(Rectangle())
                             .padding(.vertical, Theme.Spacing.control)
                         }
+                        .id(LibraryScrollID.playlist(playlist.id))
                         .buttonStyle(.plain)
                         if index < playlists.count - 1 {
                             Divider()
@@ -684,10 +734,11 @@ struct LibrarySectionView: View {
                 }
                 PlayerClearanceSpacer()
             }
+            .libraryScrollTargetLayout()
             .padding(.horizontal, Theme.Layout.contentInset)
-            .padding(.top, Theme.Layout.pageTopPadding)
             .padding(.bottom, Theme.Layout.contentInset - 8)
         }
+        .libraryScrollPosition(id: $scrollID)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the
