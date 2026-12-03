@@ -109,7 +109,9 @@ final class SmartPlaylistStore: ObservableObject {
 
     /// Merges a loaded 最近播放 list into the candidates (play times by
     /// track id; recent-only songs join as `.recent` candidates) and
-    /// re-evaluates. The list itself is loaded by the calling view with
+    /// re-evaluates. A play without a play time (Bodian's history has
+    /// none) keeps an unknown `lastPlayedAt`: it never counts as recently
+    /// played. The list itself is loaded by the calling view with
     /// the same guards the library uses (logged in, not QQ) — this store
     /// never fetches it.
     func applyRecents(_ plays: [RecentPlay]) {
@@ -131,17 +133,21 @@ final class SmartPlaylistStore: ObservableObject {
         var byID: [Int: Int] = [:]
         for (index, candidate) in candidates.enumerated() { byID[candidate.track.id] = index }
         for play in plays {
-            let playedAt = play.playedAt ?? Date()
+            // An undated play stays undated: stamping it with now would
+            // make the song match any "played within the last N days"
+            // rule, and would overwrite a known play time with a guess
+            // on the next merge. The evaluator already treats a missing
+            // date as "unknown is not recent".
             if let index = byID[play.song.id] {
                 let old = candidates[index]
-                let merged = max(old.lastPlayedAt ?? .distantPast, playedAt)
+                let merged = play.playedAt.map { max(old.lastPlayedAt ?? .distantPast, $0) } ?? old.lastPlayedAt
                 candidates[index] = SmartPlaylistCandidate(
                     track: old.track, addedDate: old.addedDate,
                     lastPlayedAt: merged, playCount: old.playCount, source: old.source)
             } else {
                 candidates.append(SmartPlaylistCandidate(
                     track: play.song, addedDate: nil,
-                    lastPlayedAt: playedAt,
+                    lastPlayedAt: play.playedAt,
                     playCount: playCountStore.count(for: play.song.id), source: .recent))
                 byID[play.song.id] = candidates.count - 1
             }

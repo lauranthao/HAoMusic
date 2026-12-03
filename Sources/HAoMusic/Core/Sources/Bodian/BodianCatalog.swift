@@ -269,7 +269,11 @@ extension BodianMusicAPI {
     // MARK: 最近播放
 
     /// The account's synced history (the mobile app's 最近播放), newest first.
-    /// Entries carry no play time and the server keeps at most 500.
+    /// Rows are plain song objects (`Song.fromJson`): the endpoint carries
+    /// no play time for any row — no createTime / playTime / timestamp field
+    /// exists in the song shape, and the write endpoint takes no timestamp
+    /// either — so callers must treat the time as unknown rather than
+    /// inventing one. The server keeps at most 500.
     func recentPlays(limit: Int = 500) async throws -> [ProviderSong] {
         _ = try requireAccount()
         var songs: [ProviderSong] = []

@@ -1494,11 +1494,17 @@ extension PlatformMusicAPI {
             try MusicProviderContext.shared.check(ticket)
             return try entries.map { .init(song: try register($0.song), playedAt: $0.playedAt) }
         case .bodian:
-            // Bodian's history has no timestamps; keep its order with times one second apart.
+            // Bodian's history rows are plain song objects with no play
+            // time: `playlist/history/page` returns `{total, list}` of
+            // Song shapes, and no createTime / playTime / timestamp field
+            // exists anywhere in the row (the write endpoint takes no
+            // timestamp either). The service orders the list newest
+            // first, so pass nil and keep that order — a made-up time
+            // would show as a false "几秒前" in 最近播放 and would let
+            // the history check confirm a play that was never recorded.
             let songs = try await BodianMusicAPI.shared.recentPlays(limit: limit)
             try MusicProviderContext.shared.check(ticket)
-            let now = Date()
-            return try songs.enumerated().map { .init(song: try register($0.element), playedAt: now.addingTimeInterval(-Double($0.offset))) }
+            return try songs.map { .init(song: try register($0), playedAt: nil) }
         default:
             throw MusicProviderError.unsupported
         }
