@@ -135,6 +135,16 @@ struct IOSNowPlayingPresentation<Content: View>: View {
             let usesCustomDrag = isInteractive && !usesSystemInteractiveDismissal
 
             ZStack(alignment: .top) {
+                // Opaque base: the cover background is .clear on iOS 18+
+                // (for the zoom morph), so the page itself must be opaque
+                // — otherwise the page below shows through (chen
+                // 2026-12-03: "播放器页面太透了，都可以看到上一层的页面").
+                // The backdrop is opaque when it covers, so this is
+                // invisible then; it only covers a gap. The player is
+                // forced dark, so black is the right base.
+                Color.black
+                    .ignoresSafeArea()
+
                 content
                     .environment(\.dismissNowPlayingAction, dismiss)
                     .environment(
