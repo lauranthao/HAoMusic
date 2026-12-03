@@ -78,6 +78,10 @@ final class SearchViewModelTests: XCTestCase {
     /// same-key call must be a no-op: it used to clear every result and
     /// re-fetch them on every return to the page, which made the whole
     /// page jump. (0.3.0 build 11, chen's "很多页面估计也是这个问题".)
+    /// @MainActor: SearchViewModel is MainActor-isolated, so its init,
+    /// reload and published properties can only be touched from the main
+    /// actor — a plain sync test fails to compile (#134).
+    @MainActor
     func testReloadForProviderChangeIsNoopOnSameAuthKey() {
         let model = SearchViewModel(query: "test")
         // First call records the current key (nothing to clear yet).
