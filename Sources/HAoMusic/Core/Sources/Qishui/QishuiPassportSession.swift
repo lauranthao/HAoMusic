@@ -51,12 +51,12 @@ final class QishuiPassportSession: NSObject, WKNavigationDelegate {
 
     var verificationView: WKWebView { web }
 
-    static func supportsPath(_ path: String) -> Bool {
+    nonisolated static func supportsPath(_ path: String) -> Bool {
         path.hasPrefix("/passport/web/")
             || path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "passport/safe/pack_verify_ways_data"
     }
 
-    static func isOfficialVerificationURL(_ url: URL) -> Bool {
+    nonisolated static func isOfficialVerificationURL(_ url: URL) -> Bool {
         guard url.scheme == "https", url.user == nil, url.password == nil,
               let host = url.host?.lowercased() else { return false }
         return ["qishui.com", "zijieapi.com", "yhgfb-cn-static.com", "bytetos.com", "bytegoofy.com", "bytegecko.com"]
@@ -88,7 +88,7 @@ final class QishuiPassportSession: NSObject, WKNavigationDelegate {
 
     /// Cross-origin hosts the official verification component calls while it
     /// runs on api.qishui.com. Their requests go through the native bridge.
-    static func isBridgeableVerificationURL(_ url: URL) -> Bool {
+    nonisolated static func isBridgeableVerificationURL(_ url: URL) -> Bool {
         guard url.scheme == "https", url.user == nil, url.password == nil,
               url.port == nil || url.port == 443,
               let host = url.host?.lowercased() else { return false }
@@ -341,7 +341,7 @@ final class QishuiPassportSession: NSObject, WKNavigationDelegate {
         return result
     }
 
-    static func diagnosticText(_ error: Error) -> String {
+    nonisolated static func diagnosticText(_ error: Error) -> String {
         let info = (error as NSError).userInfo
         let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
         let stripped = message.replacingOccurrences(
