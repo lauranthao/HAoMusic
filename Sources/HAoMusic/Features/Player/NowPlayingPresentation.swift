@@ -10,7 +10,13 @@ enum NowPlayingPresentationMetrics {
     /// same visible 12pt gap used below the indicator.
     static let dynamicIslandSafeAreaClearance: CGFloat = 12
     static let indicatorTopSpacing: CGFloat = 1
-    static let indicatorToHeaderSpacing: CGFloat = 12
+    /// 30pt, not 12: the 12pt gap was eaten on tall-island phones — on
+    /// chen's iPhone Air (2026-12-03 screenshot) the 5pt drag indicator
+    /// sat on the title's first line ("Call Me Now (Rob Adans E…"),
+    /// because the island geometry puts the indicator lower than the
+    /// safe-area model assumes. 30pt restores a visible gap there while
+    /// keeping the header close on phones where 12pt was enough.
+    static let indicatorToHeaderSpacing: CGFloat = 30
     /// System sheet grabber width (36pt, with the 5pt height below): the
     /// same grabber the system draws on a sheet, not a wider custom one.
     static let indicatorWidth: CGFloat = 36
