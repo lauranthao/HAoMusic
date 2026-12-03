@@ -215,6 +215,11 @@ struct NowPlayingVolumeRow: View {
 /// the URL is still resolving while the player already claims to be
 /// playing, so a pause glyph would promise sound over silence. iOS
 /// only: the macOS service has no resolve flag.
+/// @MainActor: PlayerService is MainActor-isolated; a file-private free
+/// function is a nonisolated context and cannot read its properties
+/// (Bitrise #83: main actor-isolated property cannot be referenced
+/// from a nonisolated context).
+@MainActor
 private func isShowingResolveSpinner(_ player: PlayerService) -> Bool {
     #if os(iOS)
     player.isResolving && player.isPlaying
