@@ -116,6 +116,13 @@ final class SearchViewModel: ObservableObject {
     /// fire on a stale value — and so leaving the page cancels it outright.
     private var debounceTask: Task<Void, Never>?
 
+    /// Per-platform song batches for the in-flight merged search:
+    /// each platform's batch lands under its own key the moment it
+    /// arrives, and `songs` is the merged view of them (provider
+    /// priority + dedup, see MergedSearch). Cleared by setQuery with
+    /// the rest of the query state.
+    private var mergedSongBatches: [MusicProvider: [Track]] = [:]
+
     /// Whether the 综合 tab has nothing to show: all four lanes empty.
     /// (Was songs + artists only — an albums-only or playlists-only
     /// result showed the "没有找到相关结果" empty state under its own
@@ -165,6 +172,7 @@ final class SearchViewModel: ObservableObject {
         suggestions = []
         suggestionsQuery = ""
         songs = []
+        mergedSongBatches.removeAll()
         artists = []
         albums = []
         playlists = []
@@ -295,6 +303,81 @@ final class SearchViewModel: ObservableObject {
         }
     }
 
+    /// One platform's song batch for a merged search: its own real
+    /// search API, nothing else's. NetEase goes through searchNetease
+    /// (the dispatching search would follow the current platform);
+    /// QQ / Kugou / Qishui / Bodian go through their own song search
+    /// and the shared register step, exactly as the single-platform
+    /// search does — so each returned Track carries its own platform
+    /// handles and plays through its own platform. Qishui has no own
+    /// platform object: its search IS the name search, anonymous
+    /// (signedPCRequest, no login cookie needed). Bodian's search is
+    /// anonymous too (uid -1, no token).
+    private func providerSongs(provider: MusicProvider, keyword: String, limit: Int) async throws -> [Track] {
+        switch provider {
+        case .netease:
+            return try await MusicAPI.searchNetease(keyword, type: .songs, limit: limit, offset: 0).songs ?? []
+        case .qq:
+            return try await PlatformMusicAPI.shared.tracks(QQMusicAPI.shared.searchSongs(keyword: keyword, limit: limit, offset: 0))
+        case .kugou:
+            return try await PlatformMusicAPI.shared.tracks(KugouMusicAPI.shared.searchSongs(keyword: keyword, limit: limit))
+        case .qishui:
+            return try await PlatformMusicAPI.shared.tracks(QishuiMusicAPI.shared.search(keyword: keyword, type: .songs, limit: limit, offset: 0).songs)
+        case .bodian:
+            return try await PlatformMusicAPI.shared.tracks(BodianMusicAPI.shared.searchSongs(keyword: keyword, limit: limit, offset: 0).songs)
+        }
+    }
+
+    /// One platform's batch with the same 5s cap the single-platform
+    /// search already applies to every non-NetEase platform
+    /// (cappedSearch): a slow or failed platform only drops its own
+    /// batch. NetEase keeps its existing uncapped behavior. Returns
+    /// nil when the platform delivered nothing (timeout, error, or
+    /// the provider switch cancelled it) — never a fabricated batch.
+    private func mergedSongBatch(provider: MusicProvider, keyword: String, limit: Int) async -> [Track]? {
+        guard provider != .netease else {
+            return try? await providerSongs(provider: .netease, keyword: keyword, limit: limit)
+        }
+        return await withTaskGroup(of: [Track]?.self) { group in
+            group.addTask { try? await self.providerSongs(provider: provider, keyword: keyword, limit: limit) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// Merged song search: all five platforms in parallel, each batch
+    /// published into `songs` the moment it lands (re-sorted by
+    /// provider priority, deduped by title + artist), so the first
+    /// result does not wait for the slowest platform. Returns whether
+    /// at least one platform delivered: a single timed-out platform
+    /// is not a page failure, but all five failing is.
+    private func loadMergedSongs(keyword: String, limitPerPlatform: Int, requestGeneration: Int) async -> Bool {
+        mergedSongBatches.removeAll()
+        songs = []
+        var anyDelivered = false
+        await withTaskGroup(of: (MusicProvider, [Track]?).self) { group in
+            for provider in MergedSearch.providerPriority {
+                group.addTask { (provider, await self.mergedSongBatch(provider: provider, keyword: keyword, limit: limitPerPlatform)) }
+            }
+            for await (provider, batch) in group {
+                guard generation == requestGeneration else {
+                    group.cancelAll()
+                    return
+                }
+                guard let batch else { continue }
+                anyDelivered = true
+                mergedSongBatches[provider] = batch
+                songs = MergedSearch.merge(mergedSongBatches)
+            }
+        }
+        return anyDelivered
+    }
+
     /// Suggestion rows for a query, from the current platform's real
     /// suggestion endpoint. Qishui / Bodian have no verified callable
     /// suggestion endpoint in Core (their catalog names are unimplemented,
@@ -402,7 +485,23 @@ final class SearchViewModel: ObservableObject {
             // result must not wait for the 5s-capped playlists lane.
             var anyLaneFailed = false
             await withTaskGroup(of: (AllSearchLane, MusicAPI.SearchResult?).self) { group in
-                group.addTask { (AllSearchLane.songs, await self.cappedSearch(trimmed, .songs, 12, 0)) }
+                // Merged songs: all five platforms in parallel, each
+                // batch publishing into `songs` on arrival. The lane's
+                // SearchResult is only the delivery signal — the list
+                // itself is already published by loadMergedSongs, so
+                // the loop's `case .songs` assignment just re-assigns
+                // the same final list (or clears it when nothing was
+                // delivered). The other three lanes stay
+                // current-platform: their detail pages are
+                // platform-scoped, so merging them would navigate to
+                // the wrong platform's detail page.
+                group.addTask {
+                    let delivered = await self.loadMergedSongs(keyword: trimmed, limitPerPlatform: 12, requestGeneration: requestGeneration)
+                    let result: MusicAPI.SearchResult? = delivered
+                        ? MusicAPI.SearchResult(songs: self.songs, albums: nil, artists: nil, playlists: nil, songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+                        : nil
+                    return (AllSearchLane.songs, result)
+                }
                 group.addTask { (AllSearchLane.artists, await self.cappedSearch(trimmed, .artists, 10, 0)) }
                 group.addTask { (AllSearchLane.albums, await self.cappedSearch(trimmed, .albums, 10, 0)) }
                 group.addTask { (AllSearchLane.playlists, await self.cappedSearch(trimmed, .playlists, 10, 0)) }
@@ -428,9 +527,13 @@ final class SearchViewModel: ObservableObject {
                 failedTabs.remove(tab)
             }
         case .songs:
-            let result = await cappedSearch(trimmed, .songs, 100, 0)
+            // Merged across all five platforms (30 each): the list
+            // publishes per platform as batches land. A single
+            // platform failing is not a page failure; all five
+            // failing is (retryable via the error row).
+            let delivered = await loadMergedSongs(keyword: trimmed, limitPerPlatform: 30, requestGeneration: requestGeneration)
             guard generation == requestGeneration else { return }
-            if let result { songs = result.songs ?? []; failedTabs.remove(tab) } else { loadedTabs.remove(tab); failedTabs.insert(tab) }
+            if delivered { failedTabs.remove(tab) } else { loadedTabs.remove(tab); failedTabs.insert(tab) }
         case .artists:
             let result = await cappedSearch(trimmed, .artists, 50, 0)
             guard generation == requestGeneration else { return }
