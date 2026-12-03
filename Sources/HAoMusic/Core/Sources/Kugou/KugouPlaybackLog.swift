@@ -236,6 +236,10 @@ actor KugouPlaybackLogClient {
     }
 
     nonisolated static func compress(_ input: Data) throws -> Data {
+        // 空 Data 的 withUnsafeBytes.baseAddress 是 nil，下面两个 baseAddress!
+        // 会崩；仓库内两处调用（packet 里的 eventData、plain）都可证明非空，
+        // 这里仍先拦一道：把假想的未来空输入变成既有的错误通道，而不是崩溃。
+        guard !input.isEmpty else { throw Failure.invalidEnvelope }
         var length = compressBound(uLong(input.count))
         var output = Data(count: Int(length))
         let result = output.withUnsafeMutableBytes { dst in

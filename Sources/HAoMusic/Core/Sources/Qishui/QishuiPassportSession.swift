@@ -325,7 +325,14 @@ final class QishuiPassportSession: NSObject, WKNavigationDelegate {
         case nil:
             result["urlType"] = "missing"
         default:
-            result["urlType"] = String(describing: type(of: raw!))
+            // default 分支按穷尽性只在 raw 非 nil、且既非 String 又非字典时到达，
+            // raw! 在该推理下不会崩；但这里不依赖该推理，if let 让任何 nil
+            // 也能安全落到 "missing"，不再留强制解包。
+            if let value = raw {
+                result["urlType"] = String(describing: type(of: value))
+            } else {
+                result["urlType"] = "missing"
+            }
         }
         if let from = decision["verify_from"] as? String {
             result["verifyFrom"] = String(from.prefix(40))
