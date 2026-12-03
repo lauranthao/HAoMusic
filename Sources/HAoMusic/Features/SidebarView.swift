@@ -136,14 +136,22 @@ struct SidebarView: View {
             if playlist.creator?.userId == account.profile?.userId {
                 Button("删除歌单", role: .destructive) {
                     Task {
-                        try? await MusicAPI.deletePlaylist(id: playlist.id)
+                        do {
+                            try await MusicAPI.deletePlaylist(id: playlist.id)
+                        } catch {
+                            ToastCenter.shared.show(error.localizedDescription)
+                        }
                         await account.refreshLibrary()
                     }
                 }
             } else {
                 Button("取消收藏") {
                     Task {
-                        try? await MusicAPI.subscribePlaylist(id: playlist.id, subscribe: false)
+                        do {
+                            try await MusicAPI.subscribePlaylist(id: playlist.id, subscribe: false)
+                        } catch {
+                            ToastCenter.shared.show(error.localizedDescription)
+                        }
                         await account.refreshLibrary()
                     }
                 }

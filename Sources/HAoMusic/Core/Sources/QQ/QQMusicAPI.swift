@@ -699,7 +699,7 @@ final class QQMusicAPI {
     }
 
     func like(songID: Int, songmid: String, liked: Bool) async throws {
-        let credential = try collectionCredential()
+        let credential = try collectionWriteCredential()
         let detail = try await collectionOperation("music.pf_song_detail_svr", "get_song_detail_yqq",
             ["song_type": 0, "song_mid": songmid], credential: credential)
         guard let track = detail["track_info"] as? [String: Any], track["mid"] as? String == songmid,
@@ -2435,7 +2435,7 @@ final class QQMusicAPI {
     }
 
     func createPlaylist(name: String, isPrivate: Bool) async throws -> ProviderPlaylist {
-        let credential = try collectionCredential()
+        let credential = try collectionWriteCredential()
         let name = try Self.playlistName(name)
         var params: [String: Any] = ["dirName": name]
         if isPrivate { params["dirShow"] = 2 }
@@ -2527,7 +2527,7 @@ final class QQMusicAPI {
     }
 
     func deletePlaylist(tid: Int) async throws {
-        let credential = try collectionCredential()
+        let credential = try collectionWriteCredential()
         let dirID = try await ownedPlaylistDirectory(tid: tid, credential: credential)
         let data = try await collectionOperation("music.musicasset.PlaylistBaseWrite", "DelPlaylist",
             ["dirId": dirID], credential: credential)
@@ -2544,7 +2544,7 @@ final class QQMusicAPI {
 
     func renamePlaylist(tid: Int, name: String) async throws -> String {
         let name = try Self.playlistName(name)
-        let credential = try collectionCredential()
+        let credential = try collectionWriteCredential()
         let dirID = try await ownedPlaylistDirectory(tid: tid, credential: credential)
         func metadata() async throws -> QQPlaylistEditMetadata {
             let data = try await collectionOperation("music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo",
@@ -2590,7 +2590,7 @@ final class QQMusicAPI {
 
     func updatePlaylistTracks(tid: Int, songIDs: [Int], adding: Bool) async throws {
         guard (1...100).contains(songIDs.count), songIDs.allSatisfy({ $0 > 0 }) else { throw MusicProviderError.missingTrack }
-        let credential = try collectionCredential()
+        let credential = try collectionWriteCredential()
         let dirID = try await ownedPlaylistDirectory(tid: tid, credential: credential)
         let fields = songIDs.map { ["songId": $0, "songType": 0] }
         let data = try await collectionOperation("music.musicasset.PlaylistDetailWrite", adding ? "AddSonglist" : "DelSonglist",
@@ -2628,6 +2628,26 @@ final class QQMusicAPI {
 
     private func collectionCredential() throws -> QQMusicCollectionCredential {
         guard currentAuth.isLoggedIn else { throw ProviderRequestError.unknown("请先登录 QQ 音乐") }
+        guard let credential = currentAuth.collectionCredential else {
+            throw ProviderRequestError.unknown("缺少 QQ 音乐收藏凭证，请重新登录 QQ 音乐")
+        }
+        return credential
+    }
+
+    /// Collection-write gate: a write needs a login that can renew its
+    /// credential (App scan login). A web/cookie import may still hold a
+    /// musickey, so `collectionCredential() != nil` alone must never
+    /// authorize a write — without renewal material the write cannot be
+    /// verified or retried after expiry, and the app's policy is that such
+    /// logins never write. Fails before any network call, with the accurate
+    /// message, so no write is attempted and no optimistic state is set.
+    /// Reads keep using `collectionCredential()` and are unaffected.
+    /// Internal (not private) so tests can exercise this seam directly.
+    func collectionWriteCredential() throws -> QQMusicCollectionCredential {
+        guard currentAuth.isLoggedIn else { throw ProviderRequestError.unknown("请先登录 QQ 音乐") }
+        guard currentAuth.supportsCollectionWrites else {
+            throw ProviderRequestError.unknown(QQMusicAuth.collectionWriteUnsupportedMessage)
+        }
         guard let credential = currentAuth.collectionCredential else {
             throw ProviderRequestError.unknown("缺少 QQ 音乐收藏凭证，请重新登录 QQ 音乐")
         }
@@ -2785,7 +2805,7 @@ final class QQMusicAPI {
     }
 
     func subscribePlaylist(id: Int, subscribe: Bool) async throws {
-        let credential = try collectionCredential()
+        let credential = try collectionWriteCredential()
         func state() async throws -> Bool { try await playlistSubscribed(id: id, credential: credential) }
         try await mutateCollection(subscribe, state: state) {
             let data = try await collectionOperation("music.musicasset.PlaylistFavWrite", subscribe ? "FavPlaylist" : "CancelFavPlaylist",
@@ -2805,7 +2825,7 @@ final class QQMusicAPI {
 
     func subscribeAlbum(mid: String, subscribe: Bool) async throws {
         let mid = Self.normalizedAlbumMID(mid)
-        let credential = try collectionCredential()
+        let credential = try collectionWriteCredential()
         func state() async throws -> Bool { try await albumSubscribed(mid: mid, credential: credential) }
         try await mutateCollection(subscribe, state: state) {
             let data = try await collectionOperation("music.musicasset.AlbumFavWrite", subscribe ? "FavAlbum" : "CancelFavAlbum",
@@ -2886,7 +2906,7 @@ final class QQMusicAPI {
     }
 
     func followArtist(mid: String, follow: Bool, name: String? = nil) async throws {
-        let credential = try collectionCredential()
+        let credential = try collectionWriteCredential()
         let mid = try await resolvedSingerMID(mid, name: name ?? "")
         func state() async throws -> Bool { try await artistFollowed(mid: mid, credential: credential) }
         try await mutateCollection(follow, state: state) {
