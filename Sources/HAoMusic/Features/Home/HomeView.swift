@@ -32,6 +32,25 @@ private struct SongShelfWidthKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
+/// Scroll-anchor ids for HomeView's root ScrollView (pop-back jump):
+/// returning from a playlist / album / artist / chart detail, the page
+/// first landed ~118pt too far down and ~0.3s later snapped back — the
+/// system restores a stale absolute contentOffset while the
+/// NavigationStack chrome is still settling. Anchoring to content
+/// (top / card id) makes the offset follow the rows. Internal (not
+/// private) so HomeToplistsSection can id its chart cards with the
+/// same type. Songs are not anchored: tapping a song plays it, it
+/// never pushes a detail, so there is no pop-back from a song row.
+enum HomeScrollID: Hashable {
+    case top
+    case daily
+    case playlist(Int)
+    case radarPlaylist(Int)
+    case toplist(Int)
+    case album(Int)
+    case artist(Int)
+}
+
 struct HomeView: View {
     @EnvironmentObject private var account: AccountStore
     @EnvironmentObject private var player: PlayerService
@@ -41,6 +60,7 @@ struct HomeView: View {
     @StateObject private var model = HomeViewModel.shared
     @StateObject private var discovery = HomeDiscoveryModel.shared
     @State private var showingLogin = false
+    @State private var scrollID: HomeScrollID?
     /// Measured width of the 新碟上架 shelf, for sizing its two rows from
     /// the fitted card size (see loadedBody). Falls back to the screen
     /// width until the first measurement lands.
@@ -91,6 +111,7 @@ struct HomeView: View {
                     loadedBody
                 }
             }
+            .scrollPositionIfAvailable(id: $scrollID)
             // No system title on iOS: the 34pt greeting below is the page
             // title, and it sits on the 24pt content edge — the system
             // large title's frame starts at the nav bar's 16pt margin,
@@ -214,6 +235,7 @@ struct HomeView: View {
                                 playPlaylist(radar.id)
                             }
                         }
+                        .id(HomeScrollID.radarPlaylist(radar.id))
                         .buttonStyle(.plain)
                     }
                 }
@@ -288,6 +310,7 @@ struct HomeView: View {
                         ArtistCard(artist: artist, size: 160) {
                             openDestination(.artist(artist.id))
                         }
+                        .id(HomeScrollID.artist(artist.id))
                     }
                 }
             }
@@ -297,6 +320,7 @@ struct HomeView: View {
         .padding(.top, Theme.Layout.pageTopPadding)
         .padding(.bottom, Theme.Layout.contentInset - 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .scrollTargetLayoutIfAvailable()
     }
 
     /// Time-of-day greeting + profile entry. Signed out it shows only
@@ -316,6 +340,7 @@ struct HomeView: View {
                 }
             }
         )
+        .id(HomeScrollID.top)
         .padding(.horizontal, Theme.Layout.contentInset)
     }
 
@@ -378,6 +403,7 @@ struct HomeView: View {
                             showsDate: true
                         )
                     }
+                    .id(HomeScrollID.daily)
                     .buttonStyle(.plain)
 
                     Button {
@@ -445,6 +471,7 @@ struct HomeView: View {
                 playPlaylist(playlist.id)
             }
         }
+        .id(HomeScrollID.playlist(playlist.id))
         .buttonStyle(.plain)
     }
 
@@ -466,6 +493,7 @@ struct HomeView: View {
                 }
             }
         }
+        .id(HomeScrollID.album(album.id))
         .buttonStyle(.plain)
     }
 

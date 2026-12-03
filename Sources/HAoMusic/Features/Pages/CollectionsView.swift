@@ -8,6 +8,18 @@ enum CollectionTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Scroll-anchor ids for the Collections root ScrollView (pop-back jump):
+/// returning from an album / artist detail, the grid first landed ~118pt
+/// too far down and ~0.3s later snapped back — the system restores a
+/// stale absolute contentOffset while the NavigationStack chrome is still
+/// settling. Anchoring to content (top / card id) makes the offset follow
+/// the rows.
+private enum CollectionsScrollID: Hashable {
+    case top
+    case album(Int)
+    case artist(Int)
+}
+
 struct CollectionsView: View {
     let initialTab: CollectionTab
 
@@ -18,6 +30,7 @@ struct CollectionsView: View {
 
     @State private var tab: CollectionTab
     @State private var isLoading = true
+    @State private var scrollID: CollectionsScrollID?
 
     @EnvironmentObject private var account: AccountStore
 
@@ -29,6 +42,7 @@ struct CollectionsView: View {
                 // PageTitleHeader); the title header carries the page-top
                 // padding now, so the tab picker below drops its own.
                 PageTitleHeader(title: "我的收藏")
+                    .id(CollectionsScrollID.top)
                     .padding(.horizontal, Theme.Layout.contentInset)
                     .padding(.top, Theme.Layout.pageTopPadding)
                 #endif
@@ -72,6 +86,7 @@ struct CollectionsView: View {
                                             subtitle: album.artistName
                                         )
                                     }
+                                    .id(CollectionsScrollID.album(album.id))
                                     .buttonStyle(.interactiveCard)
                                     .staggeredAppearance(index: index, id: "collection-album-\(album.id)")
                                 }
@@ -99,6 +114,7 @@ struct CollectionsView: View {
                                         .frame(width: 140)
                                         .contentShape(Rectangle())
                                     }
+                                    .id(CollectionsScrollID.artist(artist.id))
                                     .buttonStyle(.interactiveCard)
                                     .staggeredAppearance(index: index, id: "collection-artist-\(artist.id)")
                                 }
@@ -110,7 +126,9 @@ struct CollectionsView: View {
                 PlayerClearanceSpacer()
                     .padding(.bottom, Theme.Layout.contentInset - 8)
             }
+            .scrollTargetLayoutIfAvailable()
         }
+        .scrollPositionIfAvailable(id: $scrollID)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the

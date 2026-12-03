@@ -561,10 +561,27 @@ private let searchCoverShelfHeight: CGFloat = 218
 private let searchCoverShelfHeight: CGFloat = 226
 #endif
 
+/// Scroll-anchor ids for SearchView's outer ScrollView.
+private enum SearchScrollID: Hashable {
+    case top
+    case artist(Int)
+    case album(Int)
+    case playlist(Int)
+}
+
 struct SearchView: View {
     @StateObject private var model: SearchViewModel
     @StateObject private var history = SearchHistory.shared
     @State private var searchText: String = ""
+    /// Anchored scroll position for the outer ScrollView (pop-back jump):
+    /// returning from an artist / album / playlist detail, the page first
+    /// landed ~118pt too far down and ~0.3s later snapped back — the
+    /// system restores a stale absolute contentOffset while the
+    /// NavigationStack chrome is still settling. Anchoring to content
+    /// (top / card id) makes the offset follow the rows. Songs are not
+    /// anchored: tapping a song plays it, it never pushes a detail, so
+    /// there is no pop-back from a song row.
+    @State private var scrollID: SearchScrollID?
     /// Suggestion-row artwork, deliberately larger than the 52pt TrackRow
     /// artwork (TrackList.swift) so suggestion rows read at a glance.
     @ScaledMetric(relativeTo: .body) private var suggestionArtworkSize: CGFloat = 56
@@ -685,6 +702,7 @@ struct SearchView: View {
                 // Big title + avatar on the 24pt content edge (see
                 // PageTitleHeader), under the pinned search field.
                 PageTitleHeader(title: "搜索")
+                    .id(SearchScrollID.top)
                     .padding(.horizontal, Theme.Layout.contentInset)
                     .padding(.top, Theme.Layout.pageTopPadding)
                 #endif
@@ -711,7 +729,9 @@ struct SearchView: View {
             // Same bottom breathing as the home page (contentInset − 8
             // below the clearance spacer).
             .padding(.bottom, Theme.Layout.contentInset - 8)
+            .scrollTargetLayoutIfAvailable()
         }
+        .scrollPositionIfAvailable(id: $scrollID)
     }
 
     private var tabPicker: some View {
@@ -1001,6 +1021,7 @@ struct SearchView: View {
                 }
                 .frame(width: 140)
             }
+            .id(SearchScrollID.artist(artist.id))
             .buttonStyle(.plain)
         }
     }
@@ -1016,6 +1037,7 @@ struct SearchView: View {
                     titleFont: Theme.Typography.homeCardTitle
                 )
             }
+            .id(SearchScrollID.album(album.id))
             .buttonStyle(.plain)
         }
     }
@@ -1031,6 +1053,7 @@ struct SearchView: View {
                     titleFont: Theme.Typography.homeCardTitle
                 )
             }
+            .id(SearchScrollID.playlist(playlist.id))
             .buttonStyle(.plain)
         }
     }

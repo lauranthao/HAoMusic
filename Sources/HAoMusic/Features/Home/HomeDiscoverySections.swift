@@ -86,6 +86,7 @@ struct HomeDiscoverySections: View {
                         playPlaylist(playlist.id)
                     }
                 }
+                .id(HomeScrollID.playlist(playlist.id))
                 .buttonStyle(.plain)
                 .staggeredAppearance(index: index, id: "home-slot-\(playlist.id)")
             }
