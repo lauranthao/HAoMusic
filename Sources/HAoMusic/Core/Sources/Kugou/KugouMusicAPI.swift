@@ -772,6 +772,44 @@ final class KugouMusicAPI {
         return Self.deepArrays(json, names: ["info", "songs", "song", "list", "data"]).compactMap(Self.mapTrack)
     }
 
+    /// 搜索建议：酷狗公开联想接口 searchtip.kugou.com/getSearchTip，
+    /// 无需登录（2026-12-03 实测：裸 GET 返回 status 1 + HintInfo 行）。
+    /// 失败时抛错，调用方 try? 后返回空（与 QQ 的 searchSuggestions 同款）。
+    func searchSuggestions(keyword: String) async throws -> [String] {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        var components = URLComponents(string: "https://searchtip.kugou.com/getSearchTip")!
+        components.queryItems = [
+            URLQueryItem(name: "MusicTipCount", value: "5"),
+            URLQueryItem(name: "MusicTipFormat", value: "json"),
+            URLQueryItem(name: "keyword", value: trimmed),
+        ]
+        guard let url = components.url else {
+            throw ProviderRequestError.unknown("酷狗搜索建议地址无效")
+        }
+        let json = try await getJSON(url, ua: Self.browserUA)
+        return Self.suggestionKeywords(from: json)
+    }
+
+    /// 纯映射步骤：从联想接口 JSON 里按顺序取全部 data[].RecordDatas[].HintInfo，
+    /// 去重、去空。保持纯函数（无网络）以便单测直接覆盖真实返回结构。
+    /// status 非 1 / 结构不对时返回空，不抛错、不编数据。
+    nonisolated static func suggestionKeywords(from json: [String: Any]) -> [String] {
+        guard int(json["status"]) == 1 else { return [] }
+        guard let groups = json["data"] as? [[String: Any]] else { return [] }
+        var seen = Set<String>()
+        var result: [String] = []
+        for group in groups {
+            guard let records = group["RecordDatas"] as? [[String: Any]] else { continue }
+            for record in records {
+                guard let hint = record["HintInfo"] as? String else { continue }
+                let keyword = hint.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !keyword.isEmpty, seen.insert(keyword).inserted { result.append(keyword) }
+            }
+        }
+        return result
+    }
+
     private func upstreamSearchSongs(keyword: String, limit: Int) async throws -> [ProviderSong] {
         let pageSize = min(max(limit, 1), 30)
         // 上游常一页只给 15 行，limit 大时多翻几页再停。

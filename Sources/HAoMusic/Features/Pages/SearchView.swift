@@ -296,9 +296,10 @@ final class SearchViewModel: ObservableObject {
     }
 
     /// Suggestion rows for a query, from the current platform's real
-    /// suggestion endpoint. Kugou / Qishui / Bodian have no callable
-    /// suggestion endpoint in Core (their catalog names are unimplemented),
-    /// so they return no rows instead of invented ones.
+    /// suggestion endpoint. Qishui / Bodian have no verified callable
+    /// suggestion endpoint in Core (their catalog names are unimplemented,
+    /// and live probes return parameter errors), so they return no rows
+    /// instead of invented ones.
     private static func fetchSuggestions(for keyword: String) async -> [SearchSuggestion] {
         switch MusicProviderContext.shared.current {
         case .netease:
@@ -325,7 +326,12 @@ final class SearchViewModel: ObservableObject {
             return Array(keywords.prefix(8)).map {
                 SearchSuggestion(id: "keyword:\($0)", title: $0, subtitle: nil, kind: .keyword, coverURL: nil)
             }
-        case .kugou, .qishui, .bodian:
+        case .kugou:
+            guard let keywords = try? await KugouMusicAPI.shared.searchSuggestions(keyword: keyword) else { return [] }
+            return Array(keywords.prefix(8)).map {
+                SearchSuggestion(id: "keyword:\($0)", title: $0, subtitle: nil, kind: .keyword, coverURL: nil)
+            }
+        case .qishui, .bodian:
             return []
         }
     }
@@ -541,7 +547,7 @@ struct SearchView: View {
                     tabPicker
                     suggestionSection
                     if model.isLoading && currentEmpty {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: 300)
+                        SongRowsSkeleton(rows: 4)
                     } else if model.failedTabs.contains(model.tab) && currentEmpty {
                         ErrorStateView(message: String(localized: "网络连接失败")) {
                             model.startRetry(tab: model.tab)
@@ -585,8 +591,7 @@ struct SearchView: View {
                     suggestionSection
 
                     if model.isLoading && currentEmpty {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, minHeight: 300)
+                        loadingSkeleton
                     } else if model.failedTabs.contains(model.tab) && currentEmpty {
                         ErrorStateView(message: String(localized: "网络连接失败")) {
                             model.startRetry(tab: model.tab)
@@ -760,6 +765,31 @@ struct SearchView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Loading skeleton mirroring the tab's content shape: song rows plus
+    /// one cover shelf for 综合, song rows for 单曲, a card grid for
+    /// 歌手 / 专辑 / 歌单. Shown only while the tab has nothing yet — the
+    /// moment the first lane lands, currentEmpty turns false and real rows
+    /// replace it. Reuses the Phase 1 / Phase 4 skeleton components
+    /// (rows: 4 for a 300pt zone).
+    @ViewBuilder
+    private var loadingSkeleton: some View {
+        switch model.tab {
+        case .all:
+            VStack(alignment: .leading, spacing: Theme.Layout.sectionSpacing) {
+                SongRowsSkeleton(rows: 4)
+                SkeletonShelf(cardSize: 160, rowHeight: Theme.Layout.coverShelfHeight, titleHeight: 28)
+                    .padding(.horizontal, Theme.Layout.contentInset)
+            }
+        case .songs:
+            SongRowsSkeleton(rows: 4)
+        case .artists, .albums, .playlists:
+            CardGrid {
+                ForEach(0..<6, id: \.self) { _ in SkeletonCardView() }
+            }
+            .padding(.horizontal, Theme.Layout.contentInset)
         }
     }
 
