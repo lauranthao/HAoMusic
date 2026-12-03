@@ -41,7 +41,10 @@ struct DownloadedMusicView: View {
                 if isSelecting { selectionHeader(tracks: displayed) } else { header(tracks: displayed) }
 
                 if !downloads.isReady, downloads.errorMessage == nil {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: Self.stateMinHeight)
+                    // Skeleton rows in the track-row shape (see
+                    // SongRowsSkeleton): the bare spinner read as a
+                    // stall on a page whose rows are the content.
+                    SongRowsSkeleton(rows: 4)
                 } else if let error = downloads.errorMessage, displayed.isEmpty {
                     ErrorStateView(message: error) { Task { await downloads.start(); await downloads.refreshLibrary() } }
                         .frame(minHeight: Self.stateMinHeight)

@@ -12,10 +12,10 @@ final class SmartPlaylistEvaluatorTests: XCTestCase {
     private func candidate(
         id: Int = 1, name: String = "Song", artist: String = "Artist 1",
         album: String = "Album", durationMS: Int = 180_000,
-        addedDate: Date? = nil, lastPlayedAt: Date? = nil
+        addedDate: Date? = nil, lastPlayedAt: Date? = nil, playCount: Int = 0
     ) -> SmartPlaylistCandidate {
         let track = Track(localID: id, name: name, artist: artist, album: album, durationMS: durationMS)
-        return SmartPlaylistCandidate(track: track, addedDate: addedDate, lastPlayedAt: lastPlayedAt, source: .local)
+        return SmartPlaylistCandidate(track: track, addedDate: addedDate, lastPlayedAt: lastPlayedAt, playCount: playCount, source: .local)
     }
 
     private func playlist(mode: SmartPlaylistMatchMode = .all, rules: [SmartPlaylistRule]) -> SmartPlaylist {
@@ -154,7 +154,7 @@ final class SmartPlaylistEvaluatorTests: XCTestCase {
     func testEvaluateDeduplicatesAndPreservesOrder() {
         let a = candidate(id: 1, name: "A")
         let b = candidate(id: 2, name: "B")
-        let duplicateA = SmartPlaylistCandidate(track: a.track, addedDate: nil, lastPlayedAt: nil, source: .liked)
+        let duplicateA = SmartPlaylistCandidate(track: a.track, addedDate: nil, lastPlayedAt: nil, playCount: 0, source: .liked)
         let result = SmartPlaylistEvaluator.evaluate(
             [a, b, duplicateA],
             playlist: playlist(mode: .any, rules: [SmartPlaylistRule(field: .title, op: .contains, text: "A")]))
@@ -170,5 +170,56 @@ final class SmartPlaylistEvaluatorTests: XCTestCase {
     func testEvaluateEmptyCandidates() {
         XCTAssertTrue(SmartPlaylistEvaluator.evaluate(
             [], playlist: playlist(rules: [SmartPlaylistRule(field: .title, op: .contains, text: "x")])).isEmpty)
+    }
+
+    // MARK: - Play count (Phase 4, 0.3.0)
+
+    func testPlayCountAtLeastBoundary() {
+        // Exactly N plays counts as "at least N".
+        XCTAssertTrue(SmartPlaylistEvaluator.matches(
+            candidate(playCount: 5),
+            rule: SmartPlaylistRule(field: .playCount, op: .atLeast, number: 5)))
+        XCTAssertFalse(SmartPlaylistEvaluator.matches(
+            candidate(playCount: 4),
+            rule: SmartPlaylistRule(field: .playCount, op: .atLeast, number: 5)))
+        // Never played never matches an at-least rule.
+        XCTAssertFalse(SmartPlaylistEvaluator.matches(
+            candidate(playCount: 0),
+            rule: SmartPlaylistRule(field: .playCount, op: .atLeast, number: 1)))
+    }
+
+    func testPlayCountAtMostBoundary() {
+        XCTAssertTrue(SmartPlaylistEvaluator.matches(
+            candidate(playCount: 5),
+            rule: SmartPlaylistRule(field: .playCount, op: .atMost, number: 5)))
+        XCTAssertFalse(SmartPlaylistEvaluator.matches(
+            candidate(playCount: 6),
+            rule: SmartPlaylistRule(field: .playCount, op: .atMost, number: 5)))
+        // Never played matches "at most N" — 0 is at most anything.
+        XCTAssertTrue(SmartPlaylistEvaluator.matches(
+            candidate(playCount: 0),
+            rule: SmartPlaylistRule(field: .playCount, op: .atMost, number: 1)))
+    }
+
+    func testPlayCountOperatorsIgnoreOtherFields() {
+        // A count operator on a text field, or a date operator on the
+        // count field, never matches — the editor cannot build such a
+        // rule, but a hand-edited rule must not match by accident.
+        XCTAssertFalse(SmartPlaylistEvaluator.matches(
+            candidate(playCount: 10),
+            rule: SmartPlaylistRule(field: .title, op: .atLeast, number: 1)))
+        XCTAssertFalse(SmartPlaylistEvaluator.matches(
+            candidate(playCount: 10),
+            rule: SmartPlaylistRule(field: .playCount, op: .withinLastDays, number: 7)))
+    }
+
+    func testPlayCountCombinesWithOtherRules() {
+        let list = playlist(rules: [
+            SmartPlaylistRule(field: .playCount, op: .atLeast, number: 3),
+            SmartPlaylistRule(field: .artist, op: .contains, text: "Artist 1"),
+        ])
+        XCTAssertTrue(SmartPlaylistEvaluator.matches(candidate(playCount: 3), playlist: list))
+        XCTAssertFalse(SmartPlaylistEvaluator.matches(candidate(playCount: 2), playlist: list))
+        XCTAssertFalse(SmartPlaylistEvaluator.matches(candidate(playCount: 9, artist: "Other"), playlist: list))
     }
 }

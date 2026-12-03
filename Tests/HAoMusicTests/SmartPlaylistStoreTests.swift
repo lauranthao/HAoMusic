@@ -119,4 +119,33 @@ final class SmartPlaylistStoreTests: XCTestCase {
         XCTAssertNotNil(matches)
         XCTAssertEqual(matches?.count, 0)
     }
+
+    // MARK: - Play counts (Phase 4, 0.3.0)
+
+    func testCandidatesCarryPlayCounts() {
+        let counts = PlayCountStore(fileURL: fileURL())
+        counts.recordPlayed(HAoTestSupport.track(id: 42))
+        counts.recordPlayed(HAoTestSupport.track(id: 42))
+        let store = SmartPlaylistStore(fileURL: fileURL(), playCountStore: counts)
+        store.applyRecents([RecentPlay(song: HAoTestSupport.track(id: 42, name: "Heard Twice"), playedAt: Date())])
+        XCTAssertEqual(store.candidates.first { $0.track.id == 42 }?.playCount, 2)
+        // And the count feeds matching: an at-least-2 rule matches.
+        store.savePlaylist(SmartPlaylist(name: "常听", rules: [
+            SmartPlaylistRule(field: .playCount, op: .atLeast, number: 2),
+        ]))
+        XCTAssertEqual(store.matches.values.flatMap { $0 }.map(\.id), [42])
+    }
+
+    func testRefreshRebuildsPlayCountsFromStore() async {
+        let counts = PlayCountStore(fileURL: fileURL())
+        counts.recordPlayed(HAoTestSupport.track(id: 42))
+        let store = SmartPlaylistStore(fileURL: fileURL(), playCountStore: counts)
+        store.applyRecents([RecentPlay(song: HAoTestSupport.track(id: 42), playedAt: Date())])
+        XCTAssertEqual(store.candidates.first { $0.track.id == 42 }?.playCount, 1)
+        // One more play, then a refresh rebuilds the pool: the count
+        // comes from the store again, not from the stale candidate.
+        counts.recordPlayed(HAoTestSupport.track(id: 42))
+        await store.refresh()
+        XCTAssertEqual(store.candidates.first { $0.track.id == 42 }?.playCount, 2)
+    }
 }

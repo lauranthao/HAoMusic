@@ -62,8 +62,10 @@ struct RecentsView: View {
                 .padding(.top, Theme.Spacing.control)
 
                 if isLoading {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: 300)
+                    // Skeleton rows in the track-row shape (see
+                    // SongRowsSkeleton): the bare spinner read as a
+                    // stall on a page whose rows are the content.
+                    SongRowsSkeleton(rows: 4)
                 } else if let loadError, records.isEmpty {
                     ErrorStateView(message: loadError) { Task { await load(force: true) } }
                         .frame(minHeight: 300)
@@ -128,7 +130,7 @@ struct RecentsView: View {
     }
 
     private func load(force: Bool = false) async {
-        // Switching tabs shows the spinner instead of the other tab's rows.
+        // Switching tabs shows the skeleton instead of the other tab's rows.
         let requested = mode
         let provider = MusicProviderContext.shared.current
         loadError = nil
@@ -360,8 +362,10 @@ struct CloudView: View {
         #endif
 
         if model.isLoading {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 300)
+            // Skeleton rows in the track-row shape (see
+            // SongRowsSkeleton): the bare spinner read as a stall on a
+            // page whose rows are the content.
+            SongRowsSkeleton(rows: 4)
         } else if model.items.isEmpty, let message = model.errorMessage {
             ErrorStateView(message: message) {
                 Task { await model.load() }

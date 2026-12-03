@@ -97,8 +97,40 @@ final class SmartPlaylistModelTests: XCTestCase {
         XCTAssertEqual(SmartPlaylistField.duration.operators, [.longerThan, .shorterThan])
         XCTAssertEqual(SmartPlaylistField.addedDate.operators, [.withinLastDays])
         XCTAssertEqual(SmartPlaylistField.lastPlayed.operators, [.withinLastDays])
-        // No play-count field exists in v1: there is no local source
-        // for it, so it must not appear here.
-        XCTAssertEqual(SmartPlaylistField.allCases.count, 6)
+        XCTAssertEqual(SmartPlaylistField.playCount.operators, [.atLeast, .atMost])
+        // Play count is backed by the local store since Phase 4 (0.3.0);
+        // the v1 rejection is gone.
+        XCTAssertEqual(SmartPlaylistField.allCases.count, 7)
+    }
+
+    func testPlayCountRuleValidity() {
+        XCTAssertTrue(SmartPlaylistRule(field: .playCount, op: .atLeast, number: 1).isValid)
+        XCTAssertTrue(SmartPlaylistRule(field: .playCount, op: .atMost, number: 100).isValid)
+        // Zero or missing times would match everything (at least 0) or
+        // nothing meaningful — the rule is invalid, like duration 0.
+        XCTAssertFalse(SmartPlaylistRule(field: .playCount, op: .atLeast, number: 0).isValid)
+        XCTAssertFalse(SmartPlaylistRule(field: .playCount, op: .atLeast, number: nil).isValid)
+    }
+
+    func testPlayCountSummary() {
+        let rule = SmartPlaylistRule(field: .playCount, op: .atLeast, number: 5)
+        XCTAssertEqual(
+            rule.summary,
+            "\(SmartPlaylistField.playCount.displayName)\(SmartPlaylistOperator.atLeast.displayName)5 次")
+    }
+
+    func testTolerantDecodePlayCountRule() throws {
+        let json = #"{"field":"playCount","op":"atLeast","number":5}"#
+        let rule = try JSONDecoder().decode(SmartPlaylistRule.self, from: json.data(using: .utf8)!)
+        XCTAssertEqual(rule.field, .playCount)
+        XCTAssertEqual(rule.op, .atLeast)
+        XCTAssertTrue(rule.isValid)
+        // A text operator on the count field resets to the field's
+        // first operator.
+        let bad = #"{"field":"playCount","op":"contains","text":"x"}"#
+        let reset = try JSONDecoder().decode(SmartPlaylistRule.self, from: bad.data(using: .utf8)!)
+        XCTAssertEqual(reset.field, .playCount)
+        XCTAssertEqual(reset.op, .atLeast)
+        XCTAssertFalse(reset.isValid)
     }
 }

@@ -12,11 +12,12 @@ import Foundation
 /// (when it has been loaded).
 ///
 /// Rules only use data that really exists on the device (see
-/// `SmartPlaylistField`). There is deliberately NO play-count field:
-/// no local per-track play counter exists — `PlayRecordItem.playCount`
-/// is platform ranking data, and `PlaybackHistoryReporter` only reports
-/// plays to the platform. Offering a play-count rule would be inventing
-/// data, so v1 does not offer it.
+/// `SmartPlaylistField`). The play-count field is backed by the local
+/// `PlayCountStore` (Phase 4, 0.3.0): every in-app track start adds
+/// one count, so a rule can test real plays without inventing data.
+/// `PlayRecordItem.playCount` stays platform ranking data, and
+/// `PlaybackHistoryReporter` only reports plays to the platform —
+/// neither feeds this field.
 enum SmartPlaylistMatchMode: String, Codable, CaseIterable {
     /// Every rule must match.
     case all
@@ -69,6 +70,10 @@ enum SmartPlaylistField: String, Codable, CaseIterable {
     /// download `lastPlayed`, or the loaded 最近播放 list).
     /// Nil means "never played in-app that we know of".
     case lastPlayed
+    /// Local per-track play count (`PlayCountStore`, Phase 4, 0.3.0):
+    /// how many times the song started playing in-app. 0 means
+    /// "never played in-app that we know of".
+    case playCount
 
     var displayName: String {
         switch self {
@@ -78,6 +83,7 @@ enum SmartPlaylistField: String, Codable, CaseIterable {
         case .duration: return String(localized: "时长")
         case .addedDate: return String(localized: "添加时间")
         case .lastPlayed: return String(localized: "最近播放")
+        case .playCount: return String(localized: "播放次数")
         }
     }
 
@@ -87,13 +93,14 @@ enum SmartPlaylistField: String, Codable, CaseIterable {
         case .title, .artist, .album: return [.contains, .equals]
         case .duration: return [.longerThan, .shorterThan]
         case .addedDate, .lastPlayed: return [.withinLastDays]
+        case .playCount: return [.atLeast, .atMost]
         }
     }
 
     var isText: Bool {
         switch self {
         case .title, .artist, .album: return true
-        case .duration, .addedDate, .lastPlayed: return false
+        case .duration, .addedDate, .lastPlayed, .playCount: return false
         }
     }
 }
@@ -111,6 +118,10 @@ enum SmartPlaylistOperator: String, Codable {
     case shorterThan
     /// The date is within the last `number` days.
     case withinLastDays
+    /// The play count is at least `number` (`playCount` field).
+    case atLeast
+    /// The play count is at most `number` (`playCount` field).
+    case atMost
 
     var displayName: String {
         switch self {
@@ -119,13 +130,15 @@ enum SmartPlaylistOperator: String, Codable {
         case .longerThan: return String(localized: "长于")
         case .shorterThan: return String(localized: "短于")
         case .withinLastDays: return String(localized: "最近")
+        case .atLeast: return String(localized: "至少")
+        case .atMost: return String(localized: "至多")
         }
     }
 
     var needsText: Bool {
         switch self {
         case .contains, .equals: return true
-        case .longerThan, .shorterThan, .withinLastDays: return false
+        case .longerThan, .shorterThan, .withinLastDays, .atLeast, .atMost: return false
         }
     }
 
@@ -141,7 +154,8 @@ struct SmartPlaylistRule: Codable, Hashable, Identifiable {
     var op: SmartPlaylistOperator
     /// Text value for `.contains` / `.equals`.
     var text: String?
-    /// Minutes for duration rules, days for date rules.
+    /// Minutes for duration rules, days for date rules, times for
+    /// play-count rules.
     var number: Int?
 
     init(id: UUID = UUID(), field: SmartPlaylistField = .title,
@@ -196,6 +210,8 @@ struct SmartPlaylistRule: Codable, Hashable, Identifiable {
             return "\(field.displayName)\(op.displayName)\(number ?? 0) 分钟"
         case .addedDate, .lastPlayed:
             return "\(field.displayName)\(op.displayName)\(number ?? 0) 天"
+        case .playCount:
+            return "\(field.displayName)\(op.displayName)\(number ?? 0) 次"
         }
     }
 }
@@ -287,5 +303,8 @@ struct SmartPlaylistCandidate: Hashable {
     /// Last in-app play. Local songs read `recent.json`, downloads read
     /// `lastPlayed`, the rest come from the loaded 最近播放 list.
     let lastPlayedAt: Date?
+    /// Local per-track play count (`PlayCountStore`, Phase 4, 0.3.0).
+    /// 0 means never played in-app that we know of.
+    let playCount: Int
     let source: SmartPlaylistSource
 }

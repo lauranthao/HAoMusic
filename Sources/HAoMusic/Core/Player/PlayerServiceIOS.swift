@@ -1055,6 +1055,16 @@ final class PlayerService: ObservableObject {
         if LocalMusicStore.shared.isLocal(track.id) {
             LocalMusicStore.shared.recordPlayed(track.id)
         }
+        // Every track start counts once in the local play-count store
+        // (Phase 4, 0.3.0) — streamed, downloaded and local alike, no
+        // login needed. The same event that records a local track's
+        // last-played time, so the play-count rule and the last-played
+        // rule agree on what "played" means. A repeat-one loop restarts
+        // from seek() and does not pass through here, so it adds no
+        // count — the same gap the local recent record has. (macOS has
+        // no such hook yet — its startPlaying records no local plays
+        // at all; a macOS leg wires it there.)
+        PlayCountStore.shared.recordPlayed(track)
         playbackFailure = nil
         openingUnblockGeneration = nil
         offlineScan?.cancel()

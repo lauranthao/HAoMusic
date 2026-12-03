@@ -35,9 +35,16 @@ final class SmartPlaylistStore: ObservableObject {
     @Published private(set) var matches: [UUID: [Track]] = [:]
 
     private let fileURL: URL
+    /// Local play counts (Phase 4, 0.3.0). Injectable so tests can use
+    /// a temp-file store; production uses the shared store. Nil means
+    /// shared — a plain default argument cannot name it, because
+    /// `shared` is MainActor-isolated and the default is evaluated at
+    /// the call site.
+    private let playCountStore: PlayCountStore
 
-    init(fileURL: URL = defaultFileURL()) {
+    init(fileURL: URL = defaultFileURL(), playCountStore: PlayCountStore? = nil) {
         self.fileURL = fileURL
+        self.playCountStore = playCountStore ?? .shared
         load()
     }
 
@@ -130,11 +137,12 @@ final class SmartPlaylistStore: ObservableObject {
                 let merged = max(old.lastPlayedAt ?? .distantPast, playedAt)
                 candidates[index] = SmartPlaylistCandidate(
                     track: old.track, addedDate: old.addedDate,
-                    lastPlayedAt: merged, source: old.source)
+                    lastPlayedAt: merged, playCount: old.playCount, source: old.source)
             } else {
                 candidates.append(SmartPlaylistCandidate(
                     track: play.song, addedDate: nil,
-                    lastPlayedAt: playedAt, source: .recent))
+                    lastPlayedAt: playedAt,
+                    playCount: playCountStore.count(for: play.song.id), source: .recent))
                 byID[play.song.id] = candidates.count - 1
             }
         }
@@ -157,10 +165,10 @@ final class SmartPlaylistStore: ObservableObject {
             }
             var existing = ordered[index]
             if existing.addedDate == nil, let addedDate = candidate.addedDate {
-                existing = SmartPlaylistCandidate(track: existing.track, addedDate: addedDate, lastPlayedAt: existing.lastPlayedAt, source: existing.source)
+                existing = SmartPlaylistCandidate(track: existing.track, addedDate: addedDate, lastPlayedAt: existing.lastPlayedAt, playCount: existing.playCount, source: existing.source)
             }
             if existing.lastPlayedAt == nil, let lastPlayedAt = candidate.lastPlayedAt {
-                existing = SmartPlaylistCandidate(track: existing.track, addedDate: existing.addedDate, lastPlayedAt: lastPlayedAt, source: existing.source)
+                existing = SmartPlaylistCandidate(track: existing.track, addedDate: existing.addedDate, lastPlayedAt: lastPlayedAt, playCount: existing.playCount, source: existing.source)
             }
             ordered[index] = existing
         }
@@ -171,13 +179,16 @@ final class SmartPlaylistStore: ObservableObject {
         for (track, dateAdded) in local.tracksWithAddedDate {
             insert(SmartPlaylistCandidate(track: track, addedDate: dateAdded,
                                           lastPlayedAt: local.lastPlayedAt(for: track.id),
+                                          playCount: playCountStore.count(for: track.id),
                                           source: .local))
         }
         // Downloads: last played comes from the audio assets.
         for item in DownloadManager.shared.offlineTracks where item.isDownloaded {
             let lastPlayed = item.assets.compactMap(\.lastPlayed).max()
             insert(SmartPlaylistCandidate(track: item.track, addedDate: nil,
-                                          lastPlayedAt: lastPlayed, source: .downloaded))
+                                          lastPlayedAt: lastPlayed,
+                                          playCount: playCountStore.count(for: item.track.id),
+                                          source: .downloaded))
         }
         // Liked songs, but only from the snapshot cached on disk — the
         // store never fetches a playlist over the network. Until the
@@ -188,7 +199,9 @@ final class SmartPlaylistStore: ObservableObject {
            let saved = await PlaylistSnapshotStore.shared.load(id: liked.id, scope: scope) {
             for track in saved.detail.tracks {
                 insert(SmartPlaylistCandidate(track: track, addedDate: nil,
-                                              lastPlayedAt: nil, source: .liked))
+                                              lastPlayedAt: nil,
+                                              playCount: playCountStore.count(for: track.id),
+                                              source: .liked))
             }
         }
         // Candidate order is the assembly order (local by import date,

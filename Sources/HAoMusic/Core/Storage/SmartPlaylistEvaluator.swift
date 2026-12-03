@@ -20,7 +20,7 @@ enum SmartPlaylistEvaluator {
             case .title: value = track.name
             case .artist: value = track.artistNames
             case .album: value = track.album.name
-            case .duration, .addedDate, .lastPlayed: return false
+            case .duration, .addedDate, .lastPlayed, .playCount: return false
             }
             return value.localizedCaseInsensitiveContains(text)
         case .equals:
@@ -30,7 +30,7 @@ enum SmartPlaylistEvaluator {
             case .title: value = track.name
             case .artist: value = track.artistNames
             case .album: value = track.album.name
-            case .duration, .addedDate, .lastPlayed: return false
+            case .duration, .addedDate, .lastPlayed, .playCount: return false
             }
             return value.localizedCaseInsensitiveCompare(text) == .orderedSame
         case .longerThan:
@@ -39,13 +39,19 @@ enum SmartPlaylistEvaluator {
         case .shorterThan:
             guard let minutes = rule.number else { return false }
             return track.duration < TimeInterval(minutes * 60)
+        case .atLeast:
+            guard let times = rule.number, rule.field == .playCount else { return false }
+            return candidate.playCount >= times
+        case .atMost:
+            guard let times = rule.number, rule.field == .playCount else { return false }
+            return candidate.playCount <= times
         case .withinLastDays:
             guard let days = rule.number else { return false }
             let date: Date?
             switch rule.field {
             case .addedDate: date = candidate.addedDate
             case .lastPlayed: date = candidate.lastPlayedAt
-            case .title, .artist, .album, .duration: return false
+            case .title, .artist, .album, .duration, .playCount: return false
             }
             guard let date else { return false }
             // Boundary is inclusive: played exactly N days ago counts.

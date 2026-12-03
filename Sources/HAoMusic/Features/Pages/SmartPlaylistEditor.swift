@@ -140,7 +140,7 @@ private struct SmartPlaylistRuleRow: View {
                 rule.field = newField
                 rule.op = newField.operators[0]
                 rule.text = nil
-                rule.number = newField == .duration ? 5 : 30
+                rule.number = newField == .duration || newField == .playCount ? 5 : 30
             })
     }
 
@@ -149,7 +149,7 @@ private struct SmartPlaylistRuleRow: View {
         case .title: return "输入歌名…"
         case .artist: return "输入歌手…"
         case .album: return "输入专辑…"
-        case .duration, .addedDate, .lastPlayed: return ""
+        case .duration, .addedDate, .lastPlayed, .playCount: return ""
         }
     }
 
@@ -183,6 +183,10 @@ private struct SmartPlaylistRuleRow: View {
             Stepper("\(rule.number ?? 5) 分钟", value: Binding(
                 get: { rule.number ?? 5 },
                 set: { rule.number = $0 }), in: 1...180)
+        } else if rule.field == .playCount {
+            Stepper("\(rule.op.displayName) \(rule.number ?? 5) 次", value: Binding(
+                get: { rule.number ?? 5 },
+                set: { rule.number = $0 }), in: 1...100)
         } else {
             Stepper("最近 \(rule.number ?? 30) 天", value: Binding(
                 get: { rule.number ?? 30 },
