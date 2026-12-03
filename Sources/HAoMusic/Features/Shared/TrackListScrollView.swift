@@ -39,7 +39,7 @@ struct TrackListScrollView<Header: View, Rows: View, Footer: View>: View {
                 if !trackIDs.isEmpty { rows(.stack) }
                 footer()
             }
-            .background(ScrollOffsetProbe(keeper: offsetKeeper))
+            .scrollOffsetKeeping(keeper: offsetKeeper)
         }
         #endif
     }

@@ -305,7 +305,7 @@ struct HomeView: View {
         .padding(.top, Theme.Layout.pageTopPadding)
         .padding(.bottom, Theme.Layout.contentInset - 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ScrollOffsetProbe(keeper: offsetKeeper))
+        .scrollOffsetKeeping(keeper: offsetKeeper)
     }
 
     /// Time-of-day greeting + profile entry. Signed out it shows only

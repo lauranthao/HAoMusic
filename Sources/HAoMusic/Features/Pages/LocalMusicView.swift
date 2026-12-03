@@ -97,7 +97,7 @@ struct LocalMusicView: View {
                 PlayerClearanceSpacer()
                     .padding(.bottom, Theme.Layout.contentInset - 8)
             }
-            .background(ScrollOffsetProbe(keeper: offsetKeeper))
+            .scrollOffsetKeeping(keeper: offsetKeeper)
         }
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to

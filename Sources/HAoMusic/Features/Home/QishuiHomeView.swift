@@ -64,7 +64,7 @@ struct QishuiHomeView: View {
             .padding(.top, Theme.Layout.pageTopPadding)
             .padding(.bottom, Theme.Layout.contentInset - 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(ScrollOffsetProbe(keeper: offsetKeeper))
+            .scrollOffsetKeeping(keeper: offsetKeeper)
         }
         // No system title on iOS: the 34pt greeting above is the page
         // title (same as home). macOS keeps the title: the desktop band

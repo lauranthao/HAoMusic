@@ -235,7 +235,7 @@ struct IOSLibraryView: View {
             // Same bottom breathing as the home page (contentInset − 8
             // below the clearance spacer).
             .padding(.bottom, Theme.Layout.contentInset - 8)
-            .background(ScrollOffsetProbe(keeper: offsetKeeper))
+            .scrollOffsetKeeping(keeper: offsetKeeper)
         }
         .task(id: account.provider.rawValue) {
             await smartPlaylists.refresh()
@@ -709,7 +709,7 @@ struct LibrarySectionView: View {
                 }
                 PlayerClearanceSpacer()
             }
-            .background(ScrollOffsetProbe(keeper: offsetKeeper))
+            .scrollOffsetKeeping(keeper: offsetKeeper)
             .padding(.horizontal, Theme.Layout.contentInset)
             .padding(.bottom, Theme.Layout.contentInset - 8)
         }

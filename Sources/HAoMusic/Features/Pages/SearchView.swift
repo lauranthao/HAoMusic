@@ -720,7 +720,7 @@ struct SearchView: View {
             // Same bottom breathing as the home page (contentInset − 8
             // below the clearance spacer).
             .padding(.bottom, Theme.Layout.contentInset - 8)
-            .background(ScrollOffsetProbe(keeper: offsetKeeper))
+            .scrollOffsetKeeping(keeper: offsetKeeper)
         }
     }
 

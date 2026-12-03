@@ -334,7 +334,7 @@ struct ExploreView: View {
             // Same bottom breathing as the home page (contentInset − 8
             // below the clearance spacer).
             .padding(.bottom, Theme.Layout.contentInset - 8)
-            .background(ScrollOffsetProbe(keeper: offsetKeeper))
+            .scrollOffsetKeeping(keeper: offsetKeeper)
         }
         // No system title on iOS: the 34pt in-content title above is the
         // page title (same as home — the small nav title plus the big
@@ -550,7 +550,7 @@ struct ToplistsView: View {
                 }
                 PlayerClearanceSpacer()
             }
-            .background(ScrollOffsetProbe(keeper: offsetKeeper))
+            .scrollOffsetKeeping(keeper: offsetKeeper)
         }
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
