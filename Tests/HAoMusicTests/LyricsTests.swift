@@ -85,35 +85,47 @@ final class LyricsTests: XCTestCase {
                   translation: nil, romaji: nil, furigana: nil, words: words)
     }
 
+    /// XCTest has no `[Double]`-with-accuracy overload: the accuracy
+    /// overload is generic over `T: FloatingPoint`, so an array accuracy
+    /// fails with "'[Double]' does not conform to 'FloatingPoint'"
+    /// (Bitrise #86). Compare element by element with the scalar
+    /// overload instead.
+    private func assertAlphasEqual(_ actual: [Double], _ expected: [Double],
+                                   accuracy: Double = 0.001,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.count, expected.count, "alphas count mismatch", file: file, line: line)
+        for (a, e) in zip(actual, expected) {
+            XCTAssertEqual(a, e, accuracy: accuracy, file: file, line: line)
+        }
+    }
+
     func testAlphas_BeforeWordStartsEverythingIsDim() {
         let line = line(text: "hi", words: [LyricWord(text: "hi", start: 1.0, duration: 1.0)])
-        // XCTest's array overload takes a per-element tolerance array,
-        // not a scalar: accuracy must be [Double] of the same length.
-        XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 0.0),
-                       [0.28, 0.28], accuracy: [0.001, 0.001])
+        assertAlphasEqual(LyricMainText.alphas(for: line, words: line.words!, at: 0.0),
+                          [0.28, 0.28])
     }
 
     func testAlphas_MidWordLightsLetterByLetter() {
         let line = line(text: "hi", words: [LyricWord(text: "hi", start: 1.0, duration: 1.0)])
         // Halfway through the first letter's 0.5 s slot: 0.28 + 0.72 * 0.5.
-        XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 1.25),
-                       [0.64, 0.28], accuracy: [0.001, 0.001])
+        assertAlphasEqual(LyricMainText.alphas(for: line, words: line.words!, at: 1.25),
+                          [0.64, 0.28])
     }
 
     func testAlphas_AfterWordEndsEverythingIsBright() {
         let line = line(text: "hi", words: [LyricWord(text: "hi", start: 1.0, duration: 1.0)])
-        XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 2.0),
-                       [1.0, 1.0], accuracy: [0.001, 0.001])
-        XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 3.0),
-                       [1.0, 1.0], accuracy: [0.001, 0.001])
+        assertAlphasEqual(LyricMainText.alphas(for: line, words: line.words!, at: 2.0),
+                          [1.0, 1.0])
+        assertAlphasEqual(LyricMainText.alphas(for: line, words: line.words!, at: 3.0),
+                          [1.0, 1.0])
     }
 
     func testAlphas_PunctuationLightsWithPreviousLetter() {
         let line = line(text: "hi!", words: [LyricWord(text: "hi!", start: 0, duration: 1.0)])
-        XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 0.25),
-                       [0.64, 0.28, 0.28], accuracy: [0.001, 0.001, 0.001])
-        XCTAssertEqual(LyricMainText.alphas(for: line, words: line.words!, at: 1.0),
-                       [1.0, 1.0, 1.0], accuracy: [0.001, 0.001, 0.001])
+        assertAlphasEqual(LyricMainText.alphas(for: line, words: line.words!, at: 0.25),
+                          [0.64, 0.28, 0.28])
+        assertAlphasEqual(LyricMainText.alphas(for: line, words: line.words!, at: 1.0),
+                          [1.0, 1.0, 1.0])
     }
 
     func testAlphas_EmptyWordsReturnEmpty() {
