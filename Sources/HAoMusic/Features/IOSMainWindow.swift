@@ -349,7 +349,9 @@ public struct IOSMainWindow: View {
                 let resting = player.isPlaying
                 let scale: CGFloat = resting ? 1 : 0.8
                 ZStack {
-                    CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(768))
+                    // R5: same 1024px cover as the lock screen and the full
+                    // player, so this morph cover shares one download.
+                    CachedAsyncImage(url: player.currentTrack?.album.picUrl?.resizedImageURL(1024))
                         .id(player.currentTrack?.id)
                         .transition(.opacity)
                 }

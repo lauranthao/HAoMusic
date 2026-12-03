@@ -344,7 +344,11 @@ final class NowPlayingManager {
         artworkGeneration += 1
         let generation = artworkGeneration
         // 1024px: the lock screen's tap-to-fullscreen artwork presentation
-        // needs high-resolution art to engage.
+        // needs high-resolution art to engage. R5: the full player, the
+        // morph cover, FM and the artwork store fetch this same 1024px
+        // URL, so ImageCache downloads each cover once — a different size
+        // would be a second download, disk file and memory entry
+        // (NetEase/Kugou size the URL; the cache does not dedup sizes).
         guard let url = track.album.picUrl?.resizedImageURL(1024) else { return }
         artworkTask = Task { [weak self] in
             let apply: ImageCache.CachedImageHandler = { [weak self] image in

@@ -234,6 +234,24 @@ final class PlaybackSessionTests: XCTestCase {
         XCTAssertNil(decoded.legacy)
     }
 
+    func testPlaybackState_LegacySuppressedWhenSessionPresent() throws {
+        // restoreState() only consults legacy when there is no session: a
+        // state file that carries both must not resurrect the legacy queue
+        // under the logged-in account that owns the session.
+        let session = HAoTestSupport.session(accountID: 123, queue: [HAoTestSupport.track(id: 1)])
+        let state = PlaybackState(session: session, recentContexts: [.recents])
+        let data = try JSONEncoder().encode(state)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["queue"] = [["id": 99, "name": "Legacy Song"]]
+        object["currentID"] = 99
+        object["shuffle"] = true
+        let mixed = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(PlaybackState.self, from: mixed)
+        XCTAssertEqual(decoded.session, session)
+        XCTAssertNil(decoded.legacy,
+                     "A state with a session must not expose a legacy payload, even if a queue key is present")
+    }
+
     func testPlaybackState_LegacyQueueDecodesWhenSessionAbsent() throws {
         // Pre-session files carry a top-level "queue" and no "session".
         let json = """

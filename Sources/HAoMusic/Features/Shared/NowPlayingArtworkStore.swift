@@ -76,9 +76,11 @@ final class NowPlayingArtworkStore: ObservableObject {
     private func loadArtworkForCurrentTrack() {
         guard artworkIsNeeded else { return }
 
+        // R5: same 1024px cover as the lock screen and the full player, so
+        // every surface shares one download / disk file / memory entry.
         guard let trackID,
               let artworkURL,
-              let imageURL = artworkURL.resizedImageURL(768) else {
+              let imageURL = artworkURL.resizedImageURL(1024) else {
             return
         }
 

@@ -396,8 +396,12 @@ struct NowPlayingView: View {
     }
 
     #if os(iOS)
+    // R5: the player and the lock screen fetch the same 1024px cover, so
+    // ImageCache downloads it once — a 768px player fetch would be a
+    // second download, a second disk file and a second memory entry
+    // (the cache keys and fetches per size; see ImageCache.swift).
     private var currentArtworkURL: URL? {
-        player.currentTrack?.album.picUrl?.resizedImageURL(768)
+        player.currentTrack?.album.picUrl?.resizedImageURL(1024)
     }
 
     private func loadArtwork() async {

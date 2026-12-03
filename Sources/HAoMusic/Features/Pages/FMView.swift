@@ -58,7 +58,9 @@ struct FMView: View {
                     fmLoading(coverDimension: coverDimension)
                 } else {
                     ZStack {
-                        if let cover = track?.album.picUrl?.resizedImageURL(768) {
+                        // R5: same 1024px cover as the lock screen, so FM
+                        // and the lock screen share one download.
+                        if let cover = track?.album.picUrl?.resizedImageURL(1024) {
                             CachedAsyncImage(url: cover)
                                 .frame(width: coverDimension, height: coverDimension)
                                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.detail, style: .continuous))
