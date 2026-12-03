@@ -48,26 +48,7 @@ struct HomeToplistsSection: View {
                 let width = max(1, min(Self.maxChartCardWidth, available - peek))
                 SectionShelfScroll(edgeInset: Theme.Layout.trackListInset) {
                     ForEach(model.toplists) { chart in
-                        HomeToplistPreview(
-                            chart: chart,
-                            rowHeight: chartRowHeight,
-                            headerHeight: chartHeaderHeight,
-                            reservedHeight: toplistHeight,
-                            tracks: model.toplistTracks[chart.id],
-                            previousRanks: model.toplistPreviousRanks[chart.id] ?? [:],
-                            growthRatios: model.toplistGrowthRatios[chart.id] ?? [:],
-                            failed: model.failedToplistIDs.contains(chart.id),
-                            onRetry: { Task { await model.retryToplistTracks(id: chart.id) } },
-                            onOpen: { openDestination(.playlist(chart.id)) },
-                            onPlay: { track, tracks in
-                                player.play(tracks: tracks, source: .playlist(chart.id), startAt: track,
-                                            context: .playlist(id: chart.id, name: chart.name))
-                            }
-                        )
-                        .id(HomeScrollID.toplist(chart.id))
-                        .equatable()
-                        .frame(width: width)
-                        .task { await model.loadToplistTracks(id: chart.id) }
+                        chartCard(chart, width: width)
                     }
                 }
             }
@@ -76,6 +57,35 @@ struct HomeToplistsSection: View {
             // room above and below; the reserved height grows by the same.
             .frame(height: model.toplists.isEmpty ? 0 : toplistHeight + 20 + 2 * Theme.Layout.shelfVerticalBreathing)
         }
+    }
+
+    /// One chart card, extracted so `body` stays type-checkable: the
+    /// full HomeToplistPreview initializer plus `.id` / `.equatable` /
+    /// `.frame` / `.task` in the ForEach made the compiler give up on
+    /// the whole body ("unable to type-check this expression in
+    /// reasonable time", #119). The `.id` is the pop-back scroll anchor
+    /// for the home page (HomeScrollID.toplist).
+    private func chartCard(_ chart: ToplistItem, width: CGFloat) -> some View {
+        HomeToplistPreview(
+            chart: chart,
+            rowHeight: chartRowHeight,
+            headerHeight: chartHeaderHeight,
+            reservedHeight: toplistHeight,
+            tracks: model.toplistTracks[chart.id],
+            previousRanks: model.toplistPreviousRanks[chart.id] ?? [:],
+            growthRatios: model.toplistGrowthRatios[chart.id] ?? [:],
+            failed: model.failedToplistIDs.contains(chart.id),
+            onRetry: { Task { await model.retryToplistTracks(id: chart.id) } },
+            onOpen: { openDestination(.playlist(chart.id)) },
+            onPlay: { track, tracks in
+                player.play(tracks: tracks, source: .playlist(chart.id), startAt: track,
+                            context: .playlist(id: chart.id, name: chart.name))
+            }
+        )
+        .id(HomeScrollID.toplist(chart.id))
+        .equatable()
+        .frame(width: width)
+        .task { await model.loadToplistTracks(id: chart.id) }
     }
 }
 
