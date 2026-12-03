@@ -65,7 +65,7 @@ final class QishuiPassportSession: NSObject, WKNavigationDelegate {
 
     /// The 2046 decision's `url` is either an address string or `{host, path}`
     /// (the reference client accepts both). Only official HTTPS origins pass.
-    static func verificationURL(_ value: Any?) -> URL? {
+    nonisolated static func verificationURL(_ value: Any?) -> URL? {
         var address: String
         if let text = value as? String {
             address = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -307,7 +307,7 @@ final class QishuiPassportSession: NSObject, WKNavigationDelegate {
         }
     }
 
-    static func decisionDiagnostic(_ decision: [String: Any]) -> [String: Any] {
+    nonisolated static func decisionDiagnostic(_ decision: [String: Any]) -> [String: Any] {
         var result: [String: Any] = ["keys": decision.keys.sorted().map { String($0.prefix(48)) }]
         let raw = decision["url"]
         switch raw {
