@@ -372,7 +372,17 @@ struct NowPlayingView: View {
         #if os(macOS)
         artworkStore.artwork
         #else
-        loadedArtwork.image(for: currentArtworkURL) ?? lastArtworkImage
+        // Only the held image: `loadedArtwork.image(for:)` flips to the
+        // new cover the moment `loadArtwork` seeds it, one state update
+        // BEFORE `applyArtwork` advances `displayedArtworkTrackID` /
+        // `artworkGeneration` — so the cover's content changed while its
+        // `.id()` was still the old track, and the crossfade had nothing
+        // to fade between: the cover snapped, the backdrop lagged, and
+        // the page flashed (chen 2026-12-03 video). `lastArtworkImage`
+        // is written inside `applyArtwork`, in the same block as the
+        // ids, so image + identity always change atomically and the
+        // cover + backdrop crossfade together.
+        lastArtworkImage
         #endif
     }
 
@@ -389,8 +399,14 @@ struct NowPlayingView: View {
         // wallpaper, only the pages do.
         NowPlayingBackdropView(image: artworkImage, colors: colors, imageID: artworkGeneration)
             .ignoresSafeArea()
-            // Reduce Motion: the palette swap is instant, not a dissolve.
-            .animation(reduceMotion ? nil : AppAnimation.spring, value: colors)
+            // The palette must move on the same `quick` (0.15s) beat as
+            // the cover and the blurred image: it used to ride `spring`
+            // (0.35s response), so on a tap-next the new cover landed in
+            // 0.15s while the backdrop's base colour was still the old
+            // track's for another ~0.2s — the whole page flashed
+            // (chen 2026-12-03 video, third report after 12-01 and
+            // 12-02 "切歌闪背景"). Reduce Motion: instant, not a dissolve.
+            .animation(reduceMotion ? nil : AppAnimation.quick, value: colors)
             .animation(reduceMotion ? nil : AppAnimation.quick, value: displayedArtworkTrackID)
             .animation(reduceMotion ? nil : AppAnimation.quick, value: artworkGeneration)
     }
