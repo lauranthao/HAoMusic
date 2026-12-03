@@ -123,7 +123,7 @@ final class HomeViewModelTests: XCTestCase {
     /// AccountStore / MusicProviderContext singletons.
     func testNotePlayed_SignedOutDoesNothing() {
         let model = HomeViewModel()
-        model.notePlayed(HAoTestSupport.track(id: 1))
+        model.notePlayed(track: HAoTestSupport.track(id: 1))
         XCTAssertTrue(model.recentPlays.isEmpty,
                       "Signed out, notePlayed must not record anything")
     }
