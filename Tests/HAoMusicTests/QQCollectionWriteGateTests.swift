@@ -167,13 +167,14 @@ final class QQCollectionWriteGateTests: XCTestCase {
 
     // MARK: - Renewal timing (pure logic)
 
-    func testCredentialExpiry_FromCreateTimePlusLifetime() {
+    func testCredentialExpiry_FromCreateTimePlusLifetime() throws {
         let auth = QQMusicAuth(persistsSession: false)
         auth.importCookies([
             "uin": "12345", "musickey": "KEY-1",
             "musickeyCreateTime": "1700000000", "keyExpiresIn": "7776000",
         ], nickname: nil)
-        XCTAssertEqual(auth.credentialExpiry?.timeIntervalSince1970, 1_707_776_000, accuracy: 0.5)
+        let expiry = try XCTUnwrap(auth.credentialExpiry)
+        XCTAssertEqual(expiry.timeIntervalSince1970, 1_707_776_000, accuracy: 0.5)
     }
 
     func testCredentialExpiry_MissingOrInvalidFields_IsNil() {
