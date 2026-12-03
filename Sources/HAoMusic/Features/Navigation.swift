@@ -223,6 +223,35 @@ extension View {
     func appDestinations() -> some View {
         modifier(DestinationsModifier())
     }
+
+    /// iOS 17+ scroll anchoring, gated for the iOS 16 deployment target.
+    /// `scrollTargetLayout` marks a scroll view's content as providing
+    /// scroll targets; `scrollPosition(id:)` pins the target at the top
+    /// of the visible area instead of restoring a stale absolute
+    /// contentOffset. Pop-back jump (chen's video, 2026-12-03): after
+    /// popping from a detail page, a list first lands ~118pt too far down
+    /// and ~0.3s later snaps back to the exact pre-push offset, because
+    /// the system restores the offset while the TabView / NavigationStack
+    /// chrome is still settling. Anchoring to content (a row id) makes
+    /// the offset follow the rows. Below iOS 17 both are no-ops and the
+    /// page keeps the system's offset restoration.
+    @ViewBuilder
+    func scrollTargetLayoutIfAvailable() -> some View {
+        if #available(iOS 17.0, macOS 14.0, *) {
+            self.scrollTargetLayout()
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func scrollPositionIfAvailable<ID: Hashable>(id: Binding<ID?>) -> some View {
+        if #available(iOS 17.0, macOS 14.0, *) {
+            self.scrollPosition(id: id)
+        } else {
+            self
+        }
+    }
 }
 
 /// Trailing spacer for scrollable pages so the last row clears the

@@ -621,31 +621,6 @@ private enum LibraryScrollID: Hashable {
     case playlist(Int)
 }
 
-/// iOS 17+ scroll anchoring, gated for the iOS 16 deployment target:
-/// `scrollTargetLayout` marks the rows as scroll targets and
-/// `scrollPosition(id:)` pins the topmost target instead of restoring
-/// a stale absolute offset. Below iOS 17 both are no-ops and the page
-/// keeps the system's offset restoration.
-private extension View {
-    @ViewBuilder
-    func libraryScrollTargetLayout() -> some View {
-        if #available(iOS 17.0, *) {
-            self.scrollTargetLayout()
-        } else {
-            self
-        }
-    }
-
-    @ViewBuilder
-    func libraryScrollPosition(id: Binding<LibraryScrollID?>) -> some View {
-        if #available(iOS 17.0, *) {
-            self.scrollPosition(id: id)
-        } else {
-            self
-        }
-    }
-}
-
 /// One library section as a full list page (created / subscribed playlists).
 struct LibrarySectionView: View {
     let section: LibrarySection
@@ -734,11 +709,11 @@ struct LibrarySectionView: View {
                 }
                 PlayerClearanceSpacer()
             }
-            .libraryScrollTargetLayout()
+            .scrollTargetLayoutIfAvailable()
             .padding(.horizontal, Theme.Layout.contentInset)
             .padding(.bottom, Theme.Layout.contentInset - 8)
         }
-        .libraryScrollPosition(id: $scrollID)
+        .scrollPositionIfAvailable(id: $scrollID)
         // No system title on iOS: the big title is the in-content
         // PageTitleHeader above (chen 2026-12-02: a small title next to
         // the big one reads the name twice at rest). macOS keeps the
