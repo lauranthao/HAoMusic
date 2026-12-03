@@ -410,9 +410,21 @@ struct TrackDownloadActions: View {
     let track: Track
     var showsIcons = false
     @ObservedObject private var downloads = DownloadManager.shared
+    @ObservedObject private var customSources = CustomSourceStore.shared
     @EnvironmentObject private var settings: SettingsManager
 
     private var job: DownloadJob? { downloads.jobsByTrackID[track.id] }
+
+    /// The fresh-download gate (Phase 10 C): a track with no own
+    /// platform download step and no enabled custom source has no path
+    /// to an address, so no new download is offered here. Removal of a
+    /// finished file and pause/cancel of a live transfer are job
+    /// management, not a download offer, and stay ungated; a resumable
+    /// job is gated because resume re-resolves, which fails the same
+    /// way — the job stays retryable from the downloaded page.
+    private var isDownloadOffered: Bool {
+        MusicAPI.isDownloadOffered(for: track, hasEnabledCustomSources: customSources.hasEnabledSources)
+    }
 
     var body: some View {
         if let job, job.status == .complete {
@@ -426,9 +438,9 @@ struct TrackDownloadActions: View {
             Button(role: .destructive) { Task { await downloads.cancel(job.id) } } label: {
                 actionLabel("取消下载", systemImage: "xmark")
             }
-        } else if let job, job.status.canResume {
+        } else if let job, job.status.canResume, isDownloadOffered {
             Button { resume(job) } label: { actionLabel("继续下载", systemImage: "play") }
-        } else {
+        } else if isDownloadOffered {
             Button { enqueue() } label: { actionLabel("下载", systemImage: "arrow.down.circle") }
         }
     }
@@ -465,6 +477,7 @@ struct DownloadCollectionButton: View {
     var menuPresentation = false
     @ObservedObject private var downloads = DownloadManager.shared
     @ObservedObject private var progress = DownloadManager.shared.progress
+    @ObservedObject private var customSources = CustomSourceStore.shared
     @EnvironmentObject private var settings: SettingsManager
     @Environment(\.openDestination) private var openDestination
     @State private var isSubmitting = false
@@ -488,6 +501,19 @@ struct DownloadCollectionButton: View {
     }
     private var isActive: Bool { collectionJobs.contains { $0.status.isInProgress } }
     private var canResume: Bool { collectionJobs.contains { $0.status.canResume && $0.status != .waitingNetwork } }
+    /// Whether the button is offered at all (Phase 10 C): some track in
+    /// the collection has a download path, or an enabled custom source
+    /// may serve one. An empty collection is still loading, so it stays
+    /// as it is (disabled until `enabled`). A running transfer or
+    /// finished files keep the button for pause/cancel/remove even when
+    /// nothing new can download; a merely resumable job does not — its
+    /// resume re-resolves and fails the same way, and the job stays
+    /// retryable from the downloaded page.
+    private var showsButton: Bool {
+        tracks.isEmpty
+            || MusicAPI.isDownloadOffered(for: tracks, hasEnabledCustomSources: customSources.hasEnabledSources)
+            || isActive || isComplete
+    }
     private var fraction: Double? {
         let ids = Set(tracks.map(\.id))
         guard !ids.isEmpty else { return nil }
@@ -506,6 +532,12 @@ struct DownloadCollectionButton: View {
     }
 
     var body: some View {
+        if showsButton {
+            buttonContent
+        }
+    }
+
+    private var buttonContent: some View {
         Group {
             Button(action: activate) {
                 if menuPresentation {

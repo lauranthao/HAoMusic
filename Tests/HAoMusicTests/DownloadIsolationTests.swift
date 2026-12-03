@@ -117,4 +117,115 @@ final class DownloadIsolationTests: XCTestCase {
         XCTAssertTrue(MusicAPI.downloadDurationAgrees(resourceDurationMS: 0, track: track(durationMS: 180000)))
         XCTAssertTrue(MusicAPI.downloadDurationAgrees(resourceDurationMS: 180000, track: track(durationMS: 0)))
     }
+
+    // MARK: - Download offer gate (Phase 10 C)
+
+    /// The gate is `ownPlatformDownload != .none || hasEnabledCustomSources`:
+    /// a track is offered a download button when its own platform can serve
+    /// it, or when an enabled custom source's unlock race may serve it.
+    /// Qishui has no own step, so with no enabled custom source the button
+    /// is hidden instead of offering a download that can only fail.
+
+    private func qishuiSong() -> ProviderSong {
+        ProviderSong(id: 0, name: "Qishui Song", artists: "Artist", album: "Album",
+                     coverURL: nil, duration: 180, source: .qishui,
+                     qishui: QishuiTrackReference(trackID: "qs-1"))
+    }
+
+    private func qishuiTrack() -> Track { Track(qishuiSong: qishuiSong()) }
+    private func neteaseTrack() -> Track {
+        Track(id: 123456, song: neteaseSong(), artists: artists(), album: album())
+    }
+
+    func testQishuiTrackNotOfferedWithoutCustomSource() {
+        XCTAssertFalse(MusicAPI.isDownloadOffered(for: qishuiTrack(), hasEnabledCustomSources: false))
+    }
+
+    func testQishuiTrackOfferedWithEnabledCustomSource() {
+        XCTAssertTrue(MusicAPI.isDownloadOffered(for: qishuiTrack(), hasEnabledCustomSources: true))
+    }
+
+    func testKugouTrackOfferedWithoutCustomSource() {
+        let song = ProviderSong(id: 0, name: "Kugou Song", artists: "Artist", album: "Album",
+                                coverURL: nil, duration: 180, source: .kugou, kugouHash: "hash-1")
+        XCTAssertTrue(MusicAPI.isDownloadOffered(for: Track(kugouSong: song), hasEnabledCustomSources: false))
+    }
+
+    func testBodianTrackOfferedWithoutCustomSource() {
+        let song = ProviderSong(id: 0, name: "Bodian Song", artists: "Artist", album: "Album",
+                                coverURL: nil, duration: 180, source: .bodian,
+                                bodian: BodianTrackReference(musicID: "bd-1"))
+        XCTAssertTrue(MusicAPI.isDownloadOffered(for: Track(bodianSong: song), hasEnabledCustomSources: false))
+    }
+
+    func testNetEaseTrackOfferedWithoutCustomSource() {
+        XCTAssertTrue(MusicAPI.isDownloadOffered(for: neteaseTrack(), hasEnabledCustomSources: false))
+    }
+
+    func testQQTrackOfferedWithoutCustomSource() {
+        let song = ProviderSong(id: 0, name: "QQ Song", artists: "Artist", album: "Album",
+                                coverURL: nil, duration: 180, source: .qq, qqMid: "mid-1")
+        XCTAssertTrue(MusicAPI.isDownloadOffered(for: Track(qqSong: song), hasEnabledCustomSources: false))
+    }
+
+    func testLocalTrackNotOfferedWithoutCustomSource() {
+        let track = Track(localID: -1, name: "Local Song", artist: "Artist", album: "Album", durationMS: 180000)
+        XCTAssertFalse(MusicAPI.isDownloadOffered(for: track, hasEnabledCustomSources: false))
+    }
+
+    func testLocalTrackOfferedWithEnabledCustomSource() {
+        // The unlock race runs by song name, so an enabled custom source
+        // may serve even a local track — same as the resolver chain.
+        let track = Track(localID: -1, name: "Local Song", artist: "Artist", album: "Album", durationMS: 180000)
+        XCTAssertTrue(MusicAPI.isDownloadOffered(for: track, hasEnabledCustomSources: true))
+    }
+
+    func testCollectionOfferedWhenAnyTrackOffered() {
+        XCTAssertTrue(MusicAPI.isDownloadOffered(for: [qishuiTrack(), neteaseTrack()],
+                                                 hasEnabledCustomSources: false))
+    }
+
+    func testCollectionNotOfferedWhenAllTracksUnoffered() {
+        XCTAssertFalse(MusicAPI.isDownloadOffered(for: [qishuiTrack(), qishuiTrack()],
+                                                  hasEnabledCustomSources: false))
+    }
+
+    func testCollectionOfferedWithEnabledCustomSource() {
+        XCTAssertTrue(MusicAPI.isDownloadOffered(for: [qishuiTrack(), qishuiTrack()],
+                                                 hasEnabledCustomSources: true))
+    }
+
+    func testCollectionEmptyWithoutCustomSource() {
+        // The pure function says false for an empty collection; the
+        // collection button still shows while its tracks are loading
+        // (empty == loading), so this only pins the function, not the view.
+        XCTAssertFalse(MusicAPI.isDownloadOffered(for: [], hasEnabledCustomSources: false))
+    }
+
+    @MainActor
+    func testCustomSourceEnabledFlagIsAvailableSynchronously() throws {
+        // Loading state: the enabled flag is persisted on disk and read
+        // synchronously in the store's init, so the gate never has a
+        // window where the button shows and then disappears. An enabled
+        // source reads true (and a disabled one false) with no await and
+        // no load step.
+        let enabled = CustomSource(id: "src-on", name: "On", summary: "", version: "1",
+                                   author: "", homepage: "", script: "lx-test", sourceURL: nil,
+                                   isEnabled: true, importedAt: Date(), capabilities: nil)
+        let disabled = CustomSource(id: "src-off", name: "Off", summary: "", version: "1",
+                                    author: "", homepage: "", script: "lx-test", sourceURL: nil,
+                                    isEnabled: false, importedAt: Date(), capabilities: nil)
+        let enabledURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("p10c-sources-on-\(UUID().uuidString).json")
+        let disabledURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("p10c-sources-off-\(UUID().uuidString).json")
+        try JSONEncoder().encode([enabled]).write(to: enabledURL)
+        try JSONEncoder().encode([disabled]).write(to: disabledURL)
+        defer {
+            try? FileManager.default.removeItem(at: enabledURL)
+            try? FileManager.default.removeItem(at: disabledURL)
+        }
+        XCTAssertTrue(CustomSourceStore(fileURL: enabledURL).hasEnabledSources)
+        XCTAssertFalse(CustomSourceStore(fileURL: disabledURL).hasEnabledSources)
+    }
 }

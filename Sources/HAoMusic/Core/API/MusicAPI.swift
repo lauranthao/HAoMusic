@@ -892,6 +892,29 @@ enum MusicAPI {
         }
     }
 
+    /// Whether a track is offered a download button at all: it has its own
+    /// platform download step, or the listener has an enabled custom source
+    /// whose unlock race may serve it. A track with neither — Qishui,
+    /// local and unknown tracks with no enabled custom source — has no
+    /// path: `songPlaybackDownloadResource` would throw `.unavailable`,
+    /// so the button is hidden instead of offering a download that can
+    /// only fail. Pure: the caller supplies the custom-source flag, read
+    /// from `CustomSourceStore.hasEnabledSources`, which is loaded
+    /// synchronously from disk in the store's init — there is no loading
+    /// window for the button to flash in. Job management is NOT gated
+    /// here: pause/cancel/remove of a live or finished download stays
+    /// available through the button's own state; the callers decide that.
+    static func isDownloadOffered(for track: Track, hasEnabledCustomSources: Bool) -> Bool {
+        ownPlatformDownload(for: track) != .none || hasEnabledCustomSources
+    }
+
+    /// The collection form: offered when any track in the collection is
+    /// offered. An all-Qishui collection with no enabled custom source
+    /// offers nothing.
+    static func isDownloadOffered(for tracks: [Track], hasEnabledCustomSources: Bool) -> Bool {
+        hasEnabledCustomSources || tracks.contains { ownPlatformDownload(for: $0) != .none }
+    }
+
     /// Downloads resolve through the track's OWN platform only — strict
     /// per-platform isolation (B1), the same ruling as playback (Phase 2).
     /// Each platform's step, and what it may use:

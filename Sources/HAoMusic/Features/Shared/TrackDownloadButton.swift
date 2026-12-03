@@ -6,6 +6,7 @@ struct TrackDownloadButton: View {
     var isVisible = true
 
     @ObservedObject private var state: TrackDownloadState
+    @ObservedObject private var customSources = CustomSourceStore.shared
     @EnvironmentObject private var settings: SettingsManager
     @FocusState private var isFocused: Bool
     @State private var isSubmitting = false
@@ -24,7 +25,24 @@ struct TrackDownloadButton: View {
     private var isDownloaded: Bool { state.isDownloaded }
     private var canResume: Bool { status.map { $0.canResume && $0 != .waitingNetwork } ?? false }
     private var isActive: Bool { status?.isInProgress == true }
-    private var showsControl: Bool { isVisible || isFocused || status != nil || isSubmitting || isDownloaded }
+    private var isDownloadOffered: Bool {
+        MusicAPI.isDownloadOffered(for: track, hasEnabledCustomSources: customSources.hasEnabledSources)
+    }
+    private var showsControl: Bool {
+        if isDownloadOffered {
+            // Unchanged: hover/current row, a job in any state, a submit
+            // in flight, or a finished file.
+            return isVisible || isFocused || status != nil || isSubmitting || isDownloaded
+        }
+        // No download path for this track (Qishui with no enabled custom
+        // source): the button only stays for live management — a transfer
+        // in flight (pause/cancel), a finished file (remove), or a submit
+        // already running. A failed or paused job offers nothing here:
+        // resume re-resolves and the resolver has no address for this
+        // track, so it would fail again; the job stays retryable from
+        // the downloaded page.
+        return isActive || isDownloaded || isSubmitting
+    }
     private var title: String {
         if isActive || isSubmitting { return String(localized: "停止下载") }
         if canResume { return String(localized: "继续下载") }
