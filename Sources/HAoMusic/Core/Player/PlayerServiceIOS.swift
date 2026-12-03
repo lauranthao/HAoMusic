@@ -2093,15 +2093,19 @@ final class PlayerService: ObservableObject {
     /// NetEase endpoint). No unlock chain, no trials, no failure memory.
     private func preresolveOfficialURL(for track: Track, quality: String) async -> PreresolvedURL? {
         if let qqMid = track.qqMid, !qqMid.isEmpty {
-            guard let url = await QQMusicAPI.shared.playbackURL(for: track, quality: quality) else { return nil }
+            guard let resolved = try? await QQMusicAPI.shared.playback(songmid: qqMid, mediaMid: track.qqMediaMid,
+                                                                       quality: ProviderAudioQuality(rawValue: quality) ?? .current),
+                  let urlString = resolved.result?.url,
+                  let url = track.remotePlaybackURL(urlString) else { return nil }
             return PreresolvedURL(trackID: track.id, url: url, servedQuality: nil,
                                   sourceName: "QQ 音乐", cacheable: false,
                                   durationMS: track.durationMS > 0 ? track.durationMS : nil,
                                   createdAt: Date())
         }
         if let song = track.platformSong, song.source != .qq, song.source != .netease {
-            let urls = await PlatformMusicAPI.shared.songURLs(for: track, quality: quality)
-            guard let url = urls.first else { return nil }
+            guard let data = try? await PlatformMusicAPI.shared.songURLs(ids: [track.id], level: quality).first,
+                  let urlString = data.url, !urlString.isEmpty,
+                  let url = track.remotePlaybackURL(urlString) else { return nil }
             return PreresolvedURL(trackID: track.id, url: url, servedQuality: nil,
                                   sourceName: song.source.name, cacheable: false,
                                   durationMS: track.durationMS > 0 ? track.durationMS : nil,
@@ -2109,9 +2113,10 @@ final class PlayerService: ObservableObject {
         }
         guard track.isNetEaseResolvable else { return nil }
         guard let data = try? await MusicAPI.preferredSongURL(ids: [track.id], level: quality),
-              let url = data.firstPlayableURL else { return nil }
+              let urlString = data.url, !urlString.isEmpty,
+              let url = track.remotePlaybackURL(urlString) else { return nil }
         return PreresolvedURL(trackID: track.id, url: url,
-                              servedQuality: data.servedQuality,
+                              servedQuality: data.level,
                               sourceName: nil, cacheable: true,
                               durationMS: track.durationMS > 0 ? track.durationMS : nil,
                               createdAt: Date())
