@@ -27,17 +27,17 @@ struct IOSLibraryView: View {
     @EnvironmentObject private var settings: SettingsManager
     @State private var editingSmartPlaylistDraft: SmartPlaylist?
 
-    /// Anchored scroll position for the root ScrollView (pop-back jump,
-    /// chen's video 2026-12-03 20:46): returning from a playlist detail
-    /// in the embedded 创建的歌单 section, the whole 我的 page first
-    /// landed ~118pt too far down and ~0.3s later snapped back — the
-    /// system restores a stale absolute contentOffset while the
-    /// TabView / NavigationStack chrome is still settling. The
-    /// LibrarySectionView anchor (build 3) covers only the dedicated
-    /// 创建的歌单 page, not this root list, so it did not help here.
-    /// Anchoring to content (top / created-playlist row id) makes the
-    /// offset follow the rows.
-    @State private var rootScrollID: LibraryScrollID?
+    /// Scroll position for the root ScrollView (pop-back jump, chen's
+    /// video 2026-12-03 20:46): returning from a playlist detail in the
+    /// embedded 创建的歌单 section, the whole 我的 page first landed
+    /// ~118pt too far down and ~0.3s later snapped back. SwiftUI's
+    /// `.scrollPosition` anchor (build 5/6) did not hold it on device,
+    /// and Kumone / Coda keep their library position at the UIKit
+    /// level instead — Coda with a probe that saves the UIScrollView's
+    /// contentOffset and restores it. This keeper does the same for
+    /// this page: the probe watches the real scroll view and puts the
+    /// offset back (without animation) when the page comes back.
+    @StateObject private var offsetKeeper = ScrollOffsetKeeper()
     private let player = PlayerService.shared
 
     /// The liked list first, then the user's own playlists (the
@@ -82,7 +82,6 @@ struct IOSLibraryView: View {
                     }
                     .accessibilityLabel("设置")
                 }
-                .id(LibraryScrollID.top)
                 .padding(.horizontal, Theme.Layout.contentInset)
                 .padding(.top, Theme.Layout.pageTopPadding)
 
@@ -236,9 +235,8 @@ struct IOSLibraryView: View {
             // Same bottom breathing as the home page (contentInset − 8
             // below the clearance spacer).
             .padding(.bottom, Theme.Layout.contentInset - 8)
-            .scrollTargetLayoutIfAvailable()
+            .background(ScrollOffsetProbe(keeper: offsetKeeper))
         }
-        .scrollPositionIfAvailable(id: $rootScrollID)
         .task(id: account.provider.rawValue) {
             await smartPlaylists.refresh()
             await loadRecents()
@@ -511,7 +509,6 @@ struct IOSLibraryView: View {
                     .contentShape(Rectangle())
                     .padding(.vertical, Theme.Spacing.control)
                 }
-                .id(LibraryScrollID.playlist(playlist.id))
                 .buttonStyle(.plain)
                 if index < playlists.count - 1 {
                     Divider()
