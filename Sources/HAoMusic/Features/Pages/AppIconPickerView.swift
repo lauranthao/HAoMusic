@@ -30,11 +30,11 @@ enum AppIconOption: String, CaseIterable, Identifiable {
     var alternateIconName: String? {
         switch self {
         case .a1: return nil
-        case .a2: return "AppIcon-A2"
-        case .a3: return "AppIcon-A3"
-        case .a4: return "AppIcon-A4"
-        case .a5: return "AppIcon-A5"
-        case .a6: return "AppIcon-A6"
+        case .a2: return "AppIcon-Sunset"
+        case .a3: return "AppIcon-Jade"
+        case .a4: return "AppIcon-Starry"
+        case .a5: return "AppIcon-Amber"
+        case .a6: return "AppIcon-Orbit"
         }
     }
 
