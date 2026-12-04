@@ -1,5 +1,7 @@
 # HAo Music
 
+<p align="center"><img src="docs/assets/icon-1024.png" width="128" alt="HAo Music 图标"></p>
+
 一个 iPhone 听歌应用：多个音乐平台装进一个应用里。登录哪个平台，就看到哪个平台的样子——推荐、榜单、精选、搜索都跟着账号走，不用在几个应用之间来回切。
 
 ![iOS 16+](https://img.shields.io/badge/iOS-16.0%2B-black)
