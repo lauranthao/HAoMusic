@@ -64,6 +64,31 @@ final class AppIconTests: XCTestCase {
         }
     }
 
+    // MARK: - Build settings (the build 12 bug)
+
+    /// actool only compiles an alternate .appiconset into Assets.car when
+    /// its name is listed in ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES.
+    /// Build 12 registered A2–A6 in Info.plist but missed this setting, so
+    /// the icons never made it into the bundle and iOS showed the grid
+    /// placeholder after switching. Read the project file, not the plist:
+    /// the plist was fine and its test passed while the bug shipped.
+    func testAlternateIconsListedInBuildSettings() throws {
+        let testFile = URL(fileURLWithPath: #file)
+        let pbxproj = testFile
+            .deletingLastPathComponent() // HAoMusicTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // repo root
+            .appendingPathComponent("HAoMusic.xcodeproj/project.pbxproj")
+        let text = try String(contentsOf: pbxproj, encoding: .utf8)
+        let marker = "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES"
+        XCTAssertEqual(text.components(separatedBy: marker).count - 1, 2, "setting must be in both Debug and Release configs")
+        let range = try XCTUnwrap(text.range(of: marker))
+        let line = text[range.lowerBound...].prefix(while: { $0 != "\n" })
+        for name in ["AppIcon-A2", "AppIcon-A3", "AppIcon-A4", "AppIcon-A5", "AppIcon-A6"] {
+            XCTAssertTrue(line.contains(name), "build setting is missing alternate icon \(name)")
+        }
+    }
+
     // MARK: - Preview assets in the bundle
 
     func testPreviewImagesExistInBundle() {
