@@ -119,7 +119,7 @@ final class AppIconTests: XCTestCase {
         let fm = FileManager.default
         let entries = try fm.contentsOfDirectory(atPath: xcassets.path)
         let sets = Set(entries.filter { $0.hasPrefix("AppIcon-") && $0.hasSuffix(".appiconset") }
-            .map { String($0.dropSuffix(".appiconset")) })
+            .map { String($0.dropLast(".appiconset".count)) })
         XCTAssertEqual(sets, ["AppIcon-Sunset", "AppIcon-Jade", "AppIcon-Starry", "AppIcon-Amber", "AppIcon-Orbit"])
         for name in ["AppIcon-Sunset", "AppIcon-Jade", "AppIcon-Starry", "AppIcon-Amber", "AppIcon-Orbit"] {
             let dir = xcassets.appendingPathComponent("\(name).appiconset")
