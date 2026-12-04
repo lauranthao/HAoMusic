@@ -198,6 +198,10 @@ struct SettingsView: View {
                             .font(Theme.Typography.caption)
                     }
                 }
+                #if os(iOS)
+                // App 图标 (chen 2026-12-04): six presets, A1 primary.
+                AppIconPickerSection()
+                #endif
                 #if os(macOS)
                 // macOS only renders two now-playing layouts — 黑胶 and the
                 // regular page; the iOS 沉浸/简洁 options all fall back to the
