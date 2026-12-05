@@ -66,6 +66,9 @@
   }
   .phone img.shot { display: block; width: 100%; height: auto; border-radius: 30px; }
   .phone .shot-label { text-align: center; font-size: 14px; color: var(--muted); padding: 10px 0 4px; }
+  .phones.small .phone, .phones.gallery .phone { width: 182px; border-radius: 32px; }
+  .phones.small .phone img.shot, .phones.gallery .phone img.shot { border-radius: 24px; }
+  .phones.duo .phone { width: 260px; }
 
   /* ---- sections ---- */
   section { padding: 72px 0; }
@@ -231,6 +234,59 @@
         </div>
       </div>
       <p class="note">各平台可用功能不同，以应用内为准。</p>
+      <div class="phones small" aria-label="五个平台的首页">
+        <div class="phone">
+          <img class="shot" src="screenshots/home.jpg" alt="网易云音乐首页">
+          <div class="shot-label">网易云音乐</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/home-qq.jpg" alt="QQ 音乐首页">
+          <div class="shot-label">QQ 音乐</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/home-kugou.jpg" alt="酷狗音乐首页">
+          <div class="shot-label">酷狗音乐</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/home-qishui.jpg" alt="汽水音乐首页">
+          <div class="shot-label">汽水音乐</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/home-bodian.jpg" alt="波点音乐首页">
+          <div class="shot-label">波点音乐</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3b. 播放器 -->
+  <section>
+    <div class="wrap">
+      <p class="eyebrow">正在播放</p>
+      <h2>每张封面，都是一种颜色。</h2>
+      <p class="lead">播放页从专辑封面取色，背景跟着封面走。绿、蓝、红、黑、白，每首歌都有自己的颜色。</p>
+      <div class="phones small" aria-label="播放器截图">
+        <div class="phone">
+          <img class="shot" src="screenshots/player-1.jpg" alt="正在播放：才二十三">
+          <div class="shot-label">才二十三</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/player-2.jpg" alt="正在播放：九月底">
+          <div class="shot-label">九月底</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/player-3.jpg" alt="正在播放：主动">
+          <div class="shot-label">主动</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/player-4.jpg" alt="正在播放：好好的人">
+          <div class="shot-label">好好的人</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/player-5.jpg" alt="正在播放：七百年后">
+          <div class="shot-label">七百年后</div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -246,6 +302,28 @@
         <li>点歌词行跳转</li>
         <li>跟随播放进度</li>
       </ul>
+      <div class="phones small" aria-label="歌词页截图">
+        <div class="phone">
+          <img class="shot" src="screenshots/lyrics-1.jpg" alt="歌词：才二十三">
+          <div class="shot-label">才二十三</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/lyrics-2.jpg" alt="歌词：九月底">
+          <div class="shot-label">九月底</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/lyrics-3.jpg" alt="歌词：主动">
+          <div class="shot-label">主动</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/lyrics-4.jpg" alt="歌词：好好的人">
+          <div class="shot-label">好好的人</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/lyrics-5.jpg" alt="歌词：七百年后">
+          <div class="shot-label">七百年后</div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -293,6 +371,52 @@
         </div>
       </div>
       <p class="more-line">还有：均衡器、睡眠定时、锁屏显示第几首/共几首、应用内在线更新。没有启动动画，打开就是主界面。</p>
+      <div class="phones duo" aria-label="搜索与音质">
+        <div class="phone">
+          <img class="shot" src="screenshots/search.jpg" alt="搜索：一次搜五个平台">
+          <div class="shot-label">搜索：一次搜五个平台</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/quality.jpg" alt="音质：五档可选">
+          <div class="shot-label">音质：标准 / 较高 / 极高 / 无损 / Hi-Res</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5b. 截图 -->
+  <section id="screenshots">
+    <div class="wrap">
+      <p class="eyebrow">截图</p>
+      <h2>iPhone 上的样子。</h2>
+      <p class="lead">首页、播放器、歌词、搜索、我的、音质，都是应用实际截图。</p>
+      <div class="phones gallery" aria-label="应用截图">
+        <div class="phone">
+          <img class="shot" src="screenshots/home.jpg" alt="首页">
+          <div class="shot-label">首页</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/player-1.jpg" alt="播放器">
+          <div class="shot-label">播放器</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/lyrics-1.jpg" alt="歌词">
+          <div class="shot-label">歌词</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/search.jpg" alt="搜索">
+          <div class="shot-label">搜索</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/profile.jpg" alt="我的">
+          <div class="shot-label">我的</div>
+        </div>
+        <div class="phone">
+          <img class="shot" src="screenshots/quality.jpg" alt="音质">
+          <div class="shot-label">音质</div>
+        </div>
+      </div>
+      <p class="caption">iPhone 实际截图</p>
     </div>
   </section>
 

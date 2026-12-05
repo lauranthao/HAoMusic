@@ -16,9 +16,57 @@
 
 ## 截图
 
-| 首页 | 播放器 | 我的 | 本地音乐 | 喜欢的音乐 | 每日推荐 |
-|---|---|---|---|---|---|
-| <img src="docs/screenshots/home.jpg" width="180"> | <img src="docs/screenshots/player.jpg" width="180"> | <img src="docs/screenshots/profile.jpg" width="180"> | <img src="docs/screenshots/local.jpg" width="180"> | <img src="docs/screenshots/liked.jpg" width="180"> | <img src="docs/screenshots/daily.jpg" width="180"> |
+<p align="center"><img src="docs/screenshots/player-1.jpg" width="25%" alt="正在播放：才二十三"></p>
+
+### 所有曲库，一个入口。
+
+网易云音乐、QQ 音乐、酷狗音乐、汽水音乐、波点音乐，在同一个应用里搜索、收藏和播放，不用在五个应用之间来回切。扫码登录，可保存多个账号，在设置中随时切换。
+
+<p align="center">
+  <img src="docs/screenshots/home.jpg" width="19%" alt="网易云音乐首页">
+  <img src="docs/screenshots/home-qq.jpg" width="19%" alt="QQ 音乐首页">
+  <img src="docs/screenshots/home-kugou.jpg" width="19%" alt="酷狗音乐首页">
+  <img src="docs/screenshots/home-qishui.jpg" width="19%" alt="汽水音乐首页">
+  <img src="docs/screenshots/home-bodian.jpg" width="19%" alt="波点音乐首页">
+</p>
+<p align="center"><sub>网易云音乐 · QQ 音乐 · 酷狗音乐 · 汽水音乐 · 波点音乐</sub></p>
+
+### 每张封面，都是一种颜色。
+
+播放页从专辑封面取色，背景跟着封面走。绿、蓝、红、黑、白，每首歌都有自己的颜色。
+
+<p align="center">
+  <img src="docs/screenshots/player-1.jpg" width="19%" alt="正在播放：才二十三">
+  <img src="docs/screenshots/player-2.jpg" width="19%" alt="正在播放：九月底">
+  <img src="docs/screenshots/player-3.jpg" width="19%" alt="正在播放：主动">
+  <img src="docs/screenshots/player-4.jpg" width="19%" alt="正在播放：好好的人">
+  <img src="docs/screenshots/player-5.jpg" width="19%" alt="正在播放：七百年后">
+</p>
+<p align="center"><sub>才二十三 · 九月底 · 主动 · 好好的人 · 七百年后</sub></p>
+
+### 歌词，随音乐一起流动。
+
+点一下封面，歌词就出现在封面位置；点歌词行，直接跳到那一句。逐行同步，跟着播放进度走。
+
+<p align="center">
+  <img src="docs/screenshots/lyrics-1.jpg" width="19%" alt="歌词：才二十三">
+  <img src="docs/screenshots/lyrics-2.jpg" width="19%" alt="歌词：九月底">
+  <img src="docs/screenshots/lyrics-3.jpg" width="19%" alt="歌词：主动">
+  <img src="docs/screenshots/lyrics-4.jpg" width="19%" alt="歌词：好好的人">
+  <img src="docs/screenshots/lyrics-5.jpg" width="19%" alt="歌词：七百年后">
+</p>
+<p align="center"><sub>逐行同步 · 点封面切换 · 点歌词行跳转</sub></p>
+
+### 发现，从每天开始。
+
+每日推荐、精选歌单、排行榜。单曲、歌手、专辑、歌单，一次搜索全部呈现。
+
+<p align="center">
+  <img src="docs/screenshots/search.jpg" width="23%" alt="搜索：一次搜五个平台">
+  <img src="docs/screenshots/profile.jpg" width="23%" alt="我的">
+  <img src="docs/screenshots/quality.jpg" width="23%" alt="音质：五档可选">
+</p>
+<p align="center"><sub>搜索 · 我的 · 音质</sub></p>
 
 ## 听歌
 
